@@ -76,6 +76,17 @@ hello = call{op='hello', protocol=1}
 eq(hello.table.matched, false); eq(hello.game, 'flamme-rouge', 'a damaged table is still this game')
 has(table.concat(hello.table.problems, ' | '), 'Track tile K (098542) is missing.')
 has(table.concat(hello.table.problems, ' | '), 'Track tile B is 2.0 units from where the profile expects it.')
+-- A deck that was emptied and reshuffled comes back with a new GUID (TTS can't set one), so a pile on the deck
+-- spot stands in for it. Nothing is read from it.
+fresh()
+local oldDeck = obj('cc656c'); local spotPos = oldDeck.getPosition(); oldDeck.destruct()
+W.make{type='Deck', cards={115,116,117}, pos=spotPos, rot={x=0, y=0, z=180}}
+W.reads = {}
+hello = call{op='hello', protocol=1}
+eq(hello.table.matched, true, 'a rebuilt deck on its spot counts'); eq(#W.reads, 0, 'without reading it')
+W.at(spotPos.x, spotPos.z, 1.4)[1].destruct()
+hello = call{op='hello', protocol=1}
+eq(hello.table.matched, false); has(table.concat(hello.table.problems, ' | '), 'Red Rouleur deck (cc656c) is missing.')
 FakeTTS.new({}).install()
 hello = call{op='hello', protocol=1}
 eq(hello.game, 'unknown', 'a table without the profile objects is unknown'); eq(hello.table.matched, false)
@@ -278,7 +289,7 @@ eq(v.phase, 'finished'); eq(v.waitingFor, 'nothing'); eq(v.winner, 'human'); eq(
 eq(table.concat(v.finishOrder, ','), 'human-R,buddy-S,buddy-R,human-S')
 local fin = said('You win the race!'); assert(fin and fin.loud); has(fin.text, 'Finishing order: your Rouleur, Buddy\'s Sprinteur')
 has(v.note, 'You win the race!')
-eq(control('start').result, 'rejected', 'one race per table load')
+local again = control('start'); eq(again.result, 'rejected', 'one race per table load'); has(again.reason, 'This race is over')
 print('Table agent finish tests passed')
 
 -- Paired hidden state: the view is identical when only the human's hand, deck order or face-down cards differ,

@@ -123,6 +123,7 @@ end
 
 -- Race steps ----------------------------------------------------------------------------------------------------------
 function A.start(st, T, P)
+  if st.phase=='finished' then return false, 'This race is over. To race again, load the table again from the Workshop, then press Start.' end
   if st.phase~='setup' then return false, 'The race has already started.' end
   local problems = FRT.check(P, T)
   if #problems>0 then return attention(st, T, "This table doesn't match the Flamme Rouge profile, so Buddy can't race on it: "..problems[1]) end
@@ -139,7 +140,7 @@ function A.start(st, T, P)
   st.engine = FR.new{track=FR.avenueCorsoPaseo().track, matchId=st.matchId, first='human', physical=true, shuffle=function() end}
   st.buddy = {committed={}, decks={R={draw=15, recycled={}}, S={draw=15, recycled={}}}}
   for _,kind in ipairs(A.KINDS) do
-    local deck = T.get(P.teams[st.teams.buddy][kind].deck)
+    local deck = T.get(P.teams[st.teams.buddy][kind].deck) or near(T, FRT.spots(P, st.teams.buddy, kind).deck, 1.4)[1]
     if deck then st.buddy.decks[kind].draw = T.count(deck) end
   end
   st.phase, st.round, st.status, st.note = 'placement', 0, 'running', nil
