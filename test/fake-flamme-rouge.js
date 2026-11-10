@@ -1,7 +1,7 @@
 // A fake of Buddy's in-game agent that speaks protocol version 1 (docs/workshop-attach.md) over a
 // small, simplified race: no slipstream, no exhaustion cards in the decks, and scripted human play.
 // It's enough to drive the Node loop through placement, energy, moving and the finish.
-import { handledRequest } from './mock-tts.js';
+import { handledRequest, missingAgentReply } from './mock-tts.js';
 
 const kinds = ['R', 'S'];
 const buddyCycles = { R: [3, 4, 5, 6, 7], S: [2, 3, 4, 5, 9] };
@@ -217,7 +217,7 @@ export class FakeFlammeRouge {
 }
 
 // Wires a fake agent behind the mock TTS endpoint: the probe, the install and TTSBuddy.handle calls
-// are answered as the live game would, through return (5), print (2) and error (3) messages.
+// are answered as TTS 14.2.2 does: a return (5) with the request's returnID, prints (2) and error (3) messages.
 export function tableHandler(agent, { drop = () => false } = {}) {
   const state = { loaded: false, installs: 0 };
   const handler = async (message, tts) => {
@@ -226,18 +226,18 @@ export function tableHandler(agent, { drop = () => false } = {}) {
     const probe = /"tts-buddy-probe:([0-9a-f-]+):"/.exec(script);
     const install = /\nreturn "(tts-buddy-installed:[0-9a-f-]+)"$/.exec(script);
     const request = handledRequest(script);
-    if (probe) return tts.send({ messageID: 5, returnValue: `tts-buddy-probe:${probe[1]}:${state.loaded ? 'agent' : 'other'}` });
+    if (probe) return tts.reply(message, `tts-buddy-probe:${probe[1]}:${state.loaded ? 'agent' : 'other'}`);
     if (install) {
       state.loaded = true;
       state.installs++;
       await tts.send({ messageID: 2, message: 'TTS Buddy agent loaded' });
-      return tts.send({ messageID: 5, returnValue: install[1] });
+      return tts.reply(message, install[1]);
     }
-    if (!request) return tts.send({ messageID: 3, guid: '-1', error: 'unexpected script' });
-    if (!state.loaded) return tts.send({ messageID: 3, guid: '-1', error: "attempt to index a nil value (global 'TTSBuddy')" });
+    if (!request) return tts.fail(message, 'unexpected script');
+    if (!state.loaded) return tts.reply(message, missingAgentReply(script));
     const response = agent.handle(request);
     if (drop(request)) return;
-    return tts.send({ messageID: 5, returnValue: JSON.stringify({ ...response, callId: request.callId }) });
+    return tts.reply(message, JSON.stringify({ ...response, callId: request.callId }));
   };
   handler.state = state;
   return handler;

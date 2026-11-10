@@ -112,7 +112,7 @@ test('Signal Run still runs its own loop unchanged after recognition', async t =
     if (message.messageID === 3) {
       scripts.push(message.script);
       const nonce = /tts-buddy-probe:([0-9a-f-]+):/.exec(message.script)[1];
-      tts.send({ messageID: 5, returnValue: `tts-buddy-probe:${nonce}:signal-run` });
+      tts.reply(message, `tts-buddy-probe:${nonce}:signal-run`);
     }
     if (message.messageID === 2) {
       inspects.push(message.customMessage);

@@ -228,7 +228,7 @@ test('history gets each public round once and the finish once, with nothing from
 });
 
 test('losing the agent ends the session so Buddy can recognise the table again', async () => {
-  const client = scriptedClient({ view: () => { throw Error("Table script error: attempt to index a nil value (global 'TTSBuddy')"); } });
+  const client = scriptedClient({ view: () => { throw Object.assign(Error("Buddy's table agent is not loaded"), { agentMissing: true }); } });
   const { buddy } = session(client);
   await buddy.tick();
   assert.equal(buddy.lost, true);

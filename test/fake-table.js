@@ -1,6 +1,6 @@
 // A Tabletop Simulator stand-in at the bridge level, for recognition and session tests.
 // It answers Buddy's probe, installs, TTSBuddy.handle calls and Signal Run inspect messages.
-import { handledRequest } from './mock-tts.js';
+import { handledRequest, missingAgentReply } from './mock-tts.js';
 
 const probeNonce = /^-- TTS Buddy table probe\n[\s\S]*"tts-buddy-probe:([0-9a-f-]+):"/;
 const installMarker = /\nreturn "(tts-buddy-installed:[0-9a-f-]+)"$/;
@@ -29,10 +29,13 @@ export function fakeBridge({ table = 'workshop', agent, signalRunSnapshot, probe
         value = installed[1];
       } else if (request) {
         log.push({ kind: 'call', request });
-        if (!bridge.agentLoaded) throw Error("Table script error: attempt to index a nil value (global 'TTSBuddy')");
-        const response = await agent.handle(request);
-        if (response === undefined) throw Error('Table response timed out');
-        value = JSON.stringify({ ...response, callId: request.callId });
+        if (!bridge.agentLoaded) {
+          value = missingAgentReply(script);
+        } else {
+          const response = await agent.handle(request);
+          if (response === undefined) throw Error('Table response timed out');
+          value = JSON.stringify({ ...response, callId: request.callId });
+        }
       } else {
         throw Error('Unexpected script: ' + script.slice(0, 80));
       }

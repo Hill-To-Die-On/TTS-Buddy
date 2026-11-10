@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { AgentClient, executeTransport, loadAgentSource } from '../src/agent.js';
 import { asciiJson, luaString } from '../src/lua.js';
-import { connectedBridge, handledRequest } from './mock-tts.js';
+import { connectedBridge, handledRequest, missingAgentReply } from './mock-tts.js';
 
 function tempDir(t, prefix) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -44,10 +44,73 @@ test('JSON for Lua is plain ASCII, so non-ASCII text survives either Lua engine'
   assert.throws(() => luaString(42), /string/);
 });
 
+// Runs Buddy's call script in a real Lua interpreter, with the given TTSBuddy setup and a small JSON.encode.
+function runCallScript(t, script, setup) {
+  const dir = tempDir(t, 'tts-buddy-call-');
+  const file = join(dir, 'call.lua').replaceAll('\\', '/');
+  const runner = join(dir, 'runner.lua');
+  writeFileSync(file, script);
+  const encoder = [
+    'JSON = {encode = function(value)',
+    '  local keys = {} for key in pairs(value) do keys[#keys + 1] = key end table.sort(keys)',
+    '  local parts = {}',
+    '  for _, key in ipairs(keys) do',
+    '    local item = value[key]',
+    "    parts[#parts + 1] = string.format('%q', key) .. ':' .. (type(item) == 'string' and string.format('%q', item) or tostring(item))",
+    '  end',
+    "  return '{' .. table.concat(parts, ',') .. '}'",
+    'end}',
+  ].join('\n');
+  writeFileSync(runner, `${encoder}\n${setup}\nio.write(dofile('${file}'))\n`);
+  const result = spawnSync(process.execPath, ['node_modules/fengari-node-cli/src/lua-cli.js', runner], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+}
+
+// Captures the script executeTransport sends for one call.
+async function callScript(request) {
+  let script;
+  const transport = executeTransport({ execute: async sent => { script = sent; throw Error('captured'); } });
+  await assert.rejects(() => new AgentClient(transport).call(request));
+  return script;
+}
+
+test('the call script hands TTSBuddy.handle the request and returns its reply in real Lua', async t => {
+  const script = await callScript({ op: 'view' });
+  const reply = runCallScript(t, script, "TTSBuddy = {handle = function(text) return '{\"ok\":true,\"echo\":' .. string.format('%q', text) .. '}' end}");
+  const sent = JSON.parse(reply.echo);
+  assert.equal(sent.op, 'view');
+  assert.equal(sent.protocol, 1);
+  assert.deepEqual(handledRequest(script), sent);
+});
+
+test('the call script turns a Lua error into a JSON reply that keeps the call ID', async t => {
+  const script = await callScript({ op: 'view' });
+  const { callId } = handledRequest(script);
+  const failed = runCallScript(t, script, "TTSBuddy = {handle = function() error('boom') end}");
+  assert.equal(failed.ok, false);
+  assert.equal(failed.luaError, true);
+  assert.equal(failed.callId, callId);
+  assert.match(failed.error, /boom/);
+  const empty = runCallScript(t, script, 'TTSBuddy = {handle = function() end}');
+  assert.equal(empty.luaError, true);
+  assert.match(empty.error, /returned no text/);
+});
+
+test('the call script reports a missing agent instead of raising an error', async t => {
+  const script = await callScript({ op: 'view' });
+  const { callId } = handledRequest(script);
+  for (const setup of ['', 'TTSBuddy = {}', 'TTSBuddy = 7']) {
+    const reply = runCallScript(t, script, setup);
+    assert.deepEqual(reply, { ok: false, callId, agentMissing: true, error: "Buddy's table agent is not loaded" }, setup);
+  }
+  assert.equal(missingAgentReply(script), JSON.stringify({ ok: false, callId, agentMissing: true, error: "Buddy's table agent is not loaded" }));
+});
+
 test('call adds a call ID, sends it to TTSBuddy.handle and returns the matching reply', async t => {
   const { bridge, tts } = await connectedBridge(t, (message, tts) => {
     const request = handledRequest(message.script);
-    tts.send({ messageID: 5, returnValue: JSON.stringify({ ok: true, protocol: 1, callId: request.callId, game: 'flamme-rouge' }) });
+    tts.reply(message, JSON.stringify({ ok: true, protocol: 1, callId: request.callId, game: 'flamme-rouge' }));
   });
   const client = new AgentClient(executeTransport(bridge));
   const reply = await client.call({ op: 'hello' });
@@ -58,38 +121,57 @@ test('call adds a call ID, sends it to TTSBuddy.handle and returns the matching 
   assert.match(sent.callId, /^[0-9a-f-]{36}$/);
   assert.equal(reply.callId, sent.callId);
   assert.equal(tts.received[0].guid, '-1');
+  assert.ok(Number.isSafeInteger(tts.received[0].returnID));
 });
 
-test('a reply that echoes another call ID is ignored and the call times out', async t => {
+test('a reply that echoes another call ID is refused as unclear', async t => {
   const { bridge } = await connectedBridge(t, (message, tts) => {
-    tts.send({ messageID: 5, returnValue: JSON.stringify({ ok: true, callId: 'someone-else' }) });
-  }, { timeoutMs: 150 });
-  await assert.rejects(() => new AgentClient(executeTransport(bridge)).call({ op: 'view' }), /timed out/);
+    tts.reply(message, JSON.stringify({ ok: true, callId: 'someone-else' }));
+  });
+  await assert.rejects(() => new AgentClient(executeTransport(bridge)).call({ op: 'view' }), /Unclear table reply/);
 });
 
 test('a late reply to an earlier call is not taken as the answer to the next call', async t => {
-  const requests = [];
-  const { bridge, tts } = await connectedBridge(t, message => requests.push(handledRequest(message.script)), { timeoutMs: 150 });
+  const messages = [];
+  const { bridge, tts } = await connectedBridge(t, message => messages.push(message), { timeoutMs: 150 });
   const client = new AgentClient(executeTransport(bridge));
   await assert.rejects(() => client.call({ op: 'view' }), /timed out/);
   const second = client.call({ op: 'view' });
   await new Promise(resolve => setTimeout(resolve, 30));
-  await tts.send({ messageID: 5, returnValue: JSON.stringify({ ok: true, callId: requests[0].callId, revision: 1 }) });
-  await tts.send({ messageID: 5, returnValue: JSON.stringify({ ok: true, callId: requests[1].callId, revision: 2 }) });
+  const [first, next] = messages.map(message => ({ message, request: handledRequest(message.script) }));
+  await tts.reply(first.message, JSON.stringify({ ok: true, callId: first.request.callId, revision: 1 }));
+  await tts.reply(next.message, JSON.stringify({ ok: true, callId: next.request.callId, revision: 2 }));
   assert.equal((await second).revision, 2);
 });
 
-test('a table script error fails the call, and a reply without ok is unclear', async t => {
-  let mode = 'error';
+test('a Lua error, a missing agent and a reply without ok all fail the call clearly', async t => {
+  let mode;
   const { bridge } = await connectedBridge(t, (message, tts) => {
-    const request = handledRequest(message.script);
-    if (mode === 'error') tts.send({ messageID: 3, guid: '-1', error: "attempt to index a nil value (global 'TTSBuddy')" });
-    else tts.send({ messageID: 5, returnValue: JSON.stringify({ callId: request.callId }) });
+    const { callId } = handledRequest(message.script);
+    if (mode === 'lua') return tts.reply(message, JSON.stringify({ ok: false, callId, luaError: true, error: 'chunk_4:(12,3): boom' }));
+    if (mode === 'missing') return tts.reply(message, missingAgentReply(message.script));
+    if (mode === 'raised') return tts.fail(message, 'raised outside the pcall');
+    return tts.reply(message, JSON.stringify({ callId }));
   });
   const client = new AgentClient(executeTransport(bridge));
-  await assert.rejects(() => client.call({ op: 'view' }), /Table script error: .*TTSBuddy/);
+  mode = 'lua';
+  await assert.rejects(() => client.call({ op: 'view' }), /Table script error: chunk_4:\(12,3\): boom/);
+  mode = 'missing';
+  await assert.rejects(() => client.call({ op: 'view' }), error => error.agentMissing === true && /not loaded/.test(error.message));
+  mode = 'raised';
+  await assert.rejects(() => client.call({ op: 'view' }), /Table script error/);
   mode = 'no-ok';
   await assert.rejects(() => client.call({ op: 'view' }), /Unclear table reply/);
+});
+
+test('an agent reply of ok false is returned to the caller as it is', async t => {
+  const { bridge } = await connectedBridge(t, (message, tts) => {
+    const { callId } = handledRequest(message.script);
+    tts.reply(message, JSON.stringify({ ok: false, callId, error: 'Unknown op' }));
+  });
+  const reply = await new AgentClient(executeTransport(bridge)).call({ op: 'dance' });
+  assert.equal(reply.ok, false);
+  assert.equal(reply.error, 'Unknown op');
 });
 
 function writeAgent(t, manifest, files = {}) {
@@ -122,10 +204,17 @@ test('a missing or unsafe manifest gives a clear error', async t => {
 test('installing sends the agent source once and waits for its marker', async t => {
   const { bridge, tts } = await connectedBridge(t, (message, tts) => {
     const marker = /\nreturn "(tts-buddy-installed:[0-9a-f-]+)"$/.exec(message.script)?.[1];
-    tts.send({ messageID: 5, returnValue: marker ?? 'unexpected' });
+    tts.reply(message, marker ?? 'unexpected');
   });
   const client = new AgentClient(executeTransport(bridge));
   await client.install('TTSBuddy = TTSBuddy or {}');
   assert.equal(tts.received.length, 1);
   assert.match(tts.received[0].script, /^TTSBuddy = TTSBuddy or \{\}\nreturn "tts-buddy-installed:/);
+});
+
+test('an agent that fails to load fails the install at once', async t => {
+  const { bridge } = await connectedBridge(t, (message, tts) => tts.fail(message, 'chunk_9:(40,2): unexpected symbol'), { timeoutMs: 400 });
+  const started = Date.now();
+  await assert.rejects(() => new AgentClient(executeTransport(bridge)).install('this is not Lua'), /Table script error/);
+  assert.ok(Date.now() - started < 2000);
 });

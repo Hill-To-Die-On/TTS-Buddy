@@ -13,22 +13,23 @@ export function callbackMessage(raw, pending) {
   }
 }
 
-// What an inbound message means for a waiting "Execute Lua Code" request: its return value, a script
-// error, or nothing. Print messages (2) and everything else are ignored. An error from another
-// object's script names that object's GUID, so only Global errors (GUID "-1") fail the request.
+// What an inbound message means for a waiting "Execute Lua Code" request: its return value, a
+// failure, or nothing. On TTS 14.2.2 the return message (5) carries the request's returnID. If the
+// Lua raised an error, that return has no returnValue and a separate error message (3) without a
+// returnID follows, sometimes after the next request has gone out, so error messages never settle a
+// request. Print messages (2) and everything else are ignored too.
 export function executeOutcome(raw, pending) {
   try {
     const message = JSON.parse(raw);
-    if (!pending || pending.kind !== 'execute') return null;
-    if (message.messageID === 5) {
-      return Object.hasOwn(message, 'returnValue') && pending.accept(message.returnValue)
-        ? { value: message.returnValue }
-        : null;
+    if (!pending || pending.kind !== 'execute' || message?.messageID !== 5) return null;
+    const hasValue = Object.hasOwn(message, 'returnValue') && message.returnValue !== null;
+    if (message.returnID === undefined || message.returnID === null) {
+      // Without a returnID, only a value this request recognises can be its answer.
+      return hasValue && pending.accept(message.returnValue) ? { value: message.returnValue } : null;
     }
-    if (message.messageID === 3 && (message.guid === undefined || message.guid === '-1')) {
-      return { error: String(message.error ?? 'unknown error').slice(0, 300) };
-    }
-    return null;
+    if (Number(message.returnID) !== pending.returnId) return null;
+    if (!hasValue) return { error: 'Table script error (the Lua stopped with an error)' };
+    return pending.accept(message.returnValue) ? { value: message.returnValue } : { error: 'Unclear table reply' };
   } catch {
     return null;
   }
@@ -46,6 +47,11 @@ export class Bridge {
     this.maxMessageBytes = maxMessageBytes;
     this.maxScriptBytes = maxScriptBytes;
     this.pending = null;
+    // TTS echoes the returnID of each execute. Starting somewhere random keeps a late return from an
+    // earlier Buddy run from matching this run's first requests.
+    this.nextReturnId = 1 + Math.floor(Math.random() * 1_000_000);
+    // The latest inbound script error, kept for diagnostics only.
+    this.lastScriptError = null;
   }
 
   async start() {
@@ -73,6 +79,7 @@ export class Bridge {
   }
 
   receive(raw) {
+    this.noteScriptError(raw);
     const pending = this.pending;
     if (!pending) return;
     if (pending.kind === 'custom') {
@@ -81,8 +88,22 @@ export class Bridge {
       return;
     }
     const outcome = executeOutcome(raw, pending);
-    if (outcome?.error !== undefined) pending.reject(Error('Table script error: ' + outcome.error));
+    if (outcome?.error !== undefined) pending.reject(Error(outcome.error));
     else if (outcome) pending.resolve(outcome.value);
+  }
+
+  noteScriptError(raw) {
+    try {
+      const message = JSON.parse(raw);
+      if (message?.messageID !== 3) return;
+      this.lastScriptError = {
+        text: String(message.error ?? 'unknown error').replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 300),
+        guid: typeof message.guid === 'string' ? message.guid : null,
+        at: Date.now(),
+      };
+    } catch {
+      // Not JSON: nothing to note.
+    }
   }
 
   send(payload, pending, timeoutMs) {
@@ -111,13 +132,15 @@ export class Bridge {
     return this.send({ messageID: 2, customMessage: message }, { kind: 'custom', requestId: message.requestId }, this.timeoutMs);
   }
 
-  // "Execute Lua Code" on Global. Resolves with the first return value that `accept` claims, so a
-  // late return from an earlier request is never taken as this one's answer.
+  // "Execute Lua Code" on Global. TTS only answers when the request carries an integer returnID, and
+  // the answer is the return message with the same returnID. `accept` checks that the value is this
+  // request's (for example its call ID), so a late or stray return is never taken as the answer.
   async execute(script, { accept = () => true, timeoutMs = this.timeoutMs } = {}) {
     if (this.pending) throw Error('Request already in flight');
     if (typeof script !== 'string' || script.length === 0) throw Error('Missing Lua script');
     if (Buffer.byteLength(script, 'utf8') > this.maxScriptBytes) throw Error('Lua script too large to send');
-    return this.send({ messageID: 3, guid: '-1', script }, { kind: 'execute', accept }, timeoutMs);
+    const returnId = this.nextReturnId++;
+    return this.send({ messageID: 3, guid: '-1', script, returnID: returnId }, { kind: 'execute', accept, returnId }, timeoutMs);
   }
 
   close() {

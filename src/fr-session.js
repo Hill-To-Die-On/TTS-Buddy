@@ -7,8 +7,8 @@ export const flammeRougeCommands = ['start', 'ready', 'reveal', 'pause', 'resume
 const controlCommands = new Set(['start', 'ready', 'reveal', 'pause', 'resume']);
 const help = 'Commands: ' + flammeRougeCommands.join(', ') + '.';
 
-// The error Lua gives when the TTSBuddy global is gone, as after another table is loaded.
-const agentMissing = error => error.message.includes("nil value (global 'TTSBuddy')");
+// The call script reports when the TTSBuddy global is gone, as after another table is loaded.
+const agentMissing = error => error?.agentMissing === true;
 
 // A reply that settles a request: the agent applied or rejected it, or refused it as malformed.
 // Anything else (a timeout, a script error, a reply Buddy can't read) leaves it unclear.

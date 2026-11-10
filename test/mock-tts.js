@@ -32,6 +32,15 @@ export async function mockTts(t, onMessage = () => {}) {
         socket.on('error', resolve);
       });
     },
+    // The return message TTS 14.2.2 sends for an execute: the request's returnID and its value.
+    // A Lua error gives a return with no returnValue, then a separate error message without a returnID.
+    reply(request, returnValue) {
+      return tts.send({ messageID: 5, returnID: request.returnID, returnValue });
+    },
+    async fail(request, error) {
+      await tts.send({ messageID: 5, returnID: request.returnID });
+      return tts.send({ messageID: 3, guid: '-1', error, errorMessagePrefix: 'Error in Global Script: ' });
+    },
   };
   t.after(() => server.close());
   return tts;
@@ -47,10 +56,16 @@ export async function connectedBridge(t, onMessage, options = {}) {
   return { bridge, tts };
 }
 
-// Reads the request JSON out of `return TTSBuddy.handle("...")`, undoing the Lua string escapes.
+const unescapeLua = text => text.replace(/\\(\d{3}|.)/g, (_, escape) => /^\d{3}$/.test(escape) ? String.fromCharCode(Number(escape)) : escape);
+
+// Reads the request JSON out of Buddy's call script, `pcall(TTSBuddy.handle, "...")`, undoing the Lua string escapes.
 export function handledRequest(script) {
-  const match = /^return TTSBuddy\.handle\("((?:[^"\\]|\\.)*)"\)$/s.exec(script);
-  if (!match) return null;
-  const text = match[1].replace(/\\(\d{3}|.)/g, (_, escape) => /^\d{3}$/.test(escape) ? String.fromCharCode(Number(escape)) : escape);
-  return JSON.parse(text);
+  const match = /^-- TTS Buddy call\n[\s\S]*pcall\(TTSBuddy\.handle, "((?:[^"\\]|\\.)*)"\)/.exec(script ?? '');
+  return match ? JSON.parse(unescapeLua(match[1])) : null;
+}
+
+// What the call script returns when TTSBuddy isn't defined: the literal it carries for that case.
+export function missingAgentReply(script) {
+  const match = /then return "((?:[^"\\]|\\.)*)" end/.exec(script ?? '');
+  return match ? unescapeLua(match[1]) : null;
 }
