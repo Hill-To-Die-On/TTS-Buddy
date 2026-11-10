@@ -38,7 +38,7 @@ end
 
 function FR.new(o)
   local s = {game='flamme-rouge', matchId=o.matchId, revision=1, phase='placement', placing=o.first or 'human', round=0,
-    track=o.track, riders={}, decks={}, hands={}, committed={}, shuffle=o.shuffle}
+    track=o.track, riders={}, decks={}, hands={}, committed={}, shuffle=o.shuffle, physical=o.physical or nil}
   for _,id in ipairs(FR.riderIds) do
     local team, kind = string.match(id, '^(%a+)%-(%a)$')
     s.riders[id] = {team=team, kind=kind, pos=0, lane=0}
@@ -55,7 +55,7 @@ local function lanesAt(s, sq)
 end
 local function occupied(s, sq) return next(lanesAt(s, sq)) ~= nil end
 local function free(s, sq) local l=lanesAt(s, sq); return not (l[1] and l[2]) end
-local function settle(s, id, sq) local l=lanesAt(s, sq); s.riders[id].pos=sq; s.riders[id].lane=l[1] and 2 or 1 end
+local function settle(s, id, sq, lane) local l=lanesAt(s, sq); s.riders[id].pos=sq; s.riders[id].lane=lane or (l[1] and 2 or 1) end
 
 -- Riders from the front: furthest along first, right lane before left.
 local function frontToBack(s)
@@ -75,12 +75,14 @@ function FR.placementSquares(s)
   for sq=1,s.track.startArea do if free(s, sq) then out[#out+1]=sq end end
   return out
 end
-function FR.place(s, team, kind, sq)
+-- An optional lane keeps a rider where a player put it, if that lane is free.
+function FR.place(s, team, kind, sq, lane)
   local id = team..'-'..tostring(kind)
   local r = s.riders[id]
   if s.phase~='placement' or s.placing~=team or not r or r.pos~=0 or type(sq)~='number' or sq~=math.floor(sq)
     or sq<1 or sq>s.track.startArea or not free(s, sq) then return false end
-  settle(s, id, sq); s.revision = s.revision+1
+  if lane~=nil and ((lane~=1 and lane~=2) or lanesAt(s, sq)[lane]) then return false end
+  settle(s, id, sq, lane); s.revision = s.revision+1
   local function unplaced(t) for _,k in ipairs(KINDS) do if s.riders[t..'-'..k].pos==0 then return true end end return false end
   if not unplaced(team) then
     local other = team=='human' and 'buddy' or 'human'
@@ -92,7 +94,7 @@ end
 -- Energy phase: draw four for one rider, keep one face down, recycle the rest face up under that deck.
 function FR.draw(s, team, kind)
   local id = team..'-'..tostring(kind)
-  if s.phase~='energy' or s.hands[team] or not s.riders[id] or s.committed[id] then return false end
+  if s.physical or s.phase~='energy' or s.hands[team] or not s.riders[id] or s.committed[id] then return false end
   local d, cards = s.decks[id], {}
   while #cards<4 do
     if #d.draw==0 then
@@ -113,7 +115,7 @@ local function allCommitted(s)
 end
 function FR.commit(s, team, slot)
   local hand = s.hands[team]
-  if s.phase~='energy' or not hand or type(slot)~='number' or slot~=math.floor(slot) or not hand.cards[slot] then return false end
+  if s.physical or s.phase~='energy' or not hand or type(slot)~='number' or slot~=math.floor(slot) or not hand.cards[slot] then return false end
   local id = team..'-'..hand.rider
   local d = s.decks[id]
   s.committed[id] = table.remove(hand.cards, slot)
@@ -168,11 +170,17 @@ function FR.slipstream(s)
   end
 end
 
+-- Returns the exhausted riders. With physical decks the table deals the cards, so the deck model is left alone.
 function FR.exhaust(s)
+  local list = {}
   for _,id in ipairs(FR.riderIds) do
     local r, d = s.riders[id], s.decks[id]
-    if r.pos>0 and not occupied(s, r.pos+1) then d.recycled[#d.recycled+1]=FR.EXHAUSTION; d.exhausted=d.exhausted+1 end
+    if r.pos>0 and not occupied(s, r.pos+1) then
+      list[#list+1] = id
+      if not s.physical then d.recycled[#d.recycled+1]=FR.EXHAUSTION; d.exhausted=d.exhausted+1 end
+    end
   end
+  return list
 end
 
 -- Reveal, move from the front, then remove played cards. A crossing ends the race before the end phase.
@@ -183,20 +191,33 @@ function FR.resolveRound(s)
     if value then
       local from = s.riders[id].pos
       moveRider(s, id, value)
-      moves[#moves+1] = {rider=id, card=value, from=from, to=s.riders[id].pos}
+      moves[#moves+1] = {rider=id, card=value, from=from, to=s.riders[id].pos, lane=s.riders[id].lane}
     end
   end
-  for id in pairs(s.committed) do s.decks[id].played=s.decks[id].played+1 end
+  if not s.physical then for id in pairs(s.committed) do s.decks[id].played=s.decks[id].played+1 end end
   s.committed = {}
-  s.lastRound = {round=s.round, moves=moves}
+  s.lastRound = {round=s.round, moves=moves, exhausted={}}
   for _,r in pairs(s.riders) do
     if r.pos>s.track.finishLine then
       s.phase='finished'; s.finishOrder=frontToBack(s); s.winner=s.riders[s.finishOrder[1]].team
       return
     end
   end
-  FR.slipstream(s); FR.exhaust(s)
+  FR.slipstream(s); s.lastRound.exhausted = FR.exhaust(s)
   s.round = s.round+1; s.phase = 'energy'
+end
+
+-- Physical decks: all four riders' cards were turned over on the table. values maps every rider ID to its card.
+function FR.revealed(s, values)
+  if not s.physical or s.phase~='energy' or type(values)~='table' or next(s.committed) then return false end
+  for _,id in ipairs(FR.riderIds) do
+    local v = values[id]
+    if type(v)~='number' or v~=math.floor(v) or v<1 or v>9 then return false end
+  end
+  for _,id in ipairs(FR.riderIds) do s.committed[id] = values[id] end
+  s.revision = s.revision+1
+  FR.resolveRound(s)
+  return true
 end
 
 function FR.legal(s, team)
