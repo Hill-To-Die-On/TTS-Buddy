@@ -104,13 +104,21 @@ function FRT.check(P, T)
       if angleOff(t.rot.y, tile.rotY)>3 then problems[#problems+1] = 'Track tile '..string.upper(tile.letter)..' is turned differently from the profile.' end
     end
   end
+  -- A deck that was emptied and reshuffled during a race has a new GUID (TTS can't set one), so any pile on the
+  -- deck's spot counts. Nothing is read from the pile.
+  local function pileAt(spot)
+    for _,obj in ipairs(T.objects()) do
+      if (T.isCard(obj) or T.isDeck(obj)) and G.distance(T.position(obj), spot)<=1.4 then return obj end
+    end
+  end
   for _,teamName in ipairs({'blue','red','black','green'}) do
     local team = P.teams[teamName]
     need(team.board, team.label..' player board')
     for _,kind in ipairs({'R','S'}) do
       local rider = kind=='R' and 'Rouleur' or 'Sprinteur'
       need(team[kind].figurine, team.label..' '..rider..' figurine')
-      need(team[kind].deck, team.label..' '..rider..' deck')
+      if T.get(team[kind].deck) or pileAt(FRT.spots(P, teamName, kind).deck) then found, total = found+1, total+1
+      else need(team[kind].deck, team.label..' '..rider..' deck') end
     end
   end
   need(P.exhaustion.R.deck, 'Rouleur exhaustion deck')

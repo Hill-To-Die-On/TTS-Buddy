@@ -76,6 +76,17 @@ hello = call{op='hello', protocol=1}
 eq(hello.table.matched, false); eq(hello.game, 'flamme-rouge', 'a damaged table is still this game')
 has(table.concat(hello.table.problems, ' | '), 'Track tile K (098542) is missing.')
 has(table.concat(hello.table.problems, ' | '), 'Track tile B is 2.0 units from where the profile expects it.')
+-- A deck that was emptied and reshuffled comes back with a new GUID (TTS can't set one), so a pile on the deck
+-- spot stands in for it. Nothing is read from it.
+fresh()
+local oldDeck = obj('cc656c'); local spotPos = oldDeck.getPosition(); oldDeck.destruct()
+W.make{type='Deck', cards={115,116,117}, pos=spotPos, rot={x=0, y=0, z=180}}
+W.reads = {}
+hello = call{op='hello', protocol=1}
+eq(hello.table.matched, true, 'a rebuilt deck on its spot counts'); eq(#W.reads, 0, 'without reading it')
+W.at(spotPos.x, spotPos.z, 1.4)[1].destruct()
+hello = call{op='hello', protocol=1}
+eq(hello.table.matched, false); has(table.concat(hello.table.problems, ' | '), 'Red Rouleur deck (cc656c) is missing.')
 FakeTTS.new({}).install()
 hello = call{op='hello', protocol=1}
 eq(hello.game, 'unknown', 'a table without the profile objects is unknown'); eq(hello.table.matched, false)
@@ -176,6 +187,22 @@ assert(act(v, action(v, 'draw', 'rider', 'S').id).result=='applied')
 v = view(); eq(table.concat(v.you.hand.cards, ','), '2,3,4,5')
 assert(act(v, action(v, 'commit', 'slot', 4).id).result=='applied')
 v = view(); eq(v.waitingFor, 'human-cards'); has(v.note, 'Reveal')
+-- Before the reveal only what anyone at the table can see counts: one face-down card at rest with the right back.
+-- The card's data, and so its value, is not read until the reveal.
+local rCard = at(FRT.spots(P, 'red', 'R').commit, 'Card')[1]
+local function wasRead(card) for _,read in ipairs(W.reads) do if read.guid==card.guid then return true end end return false end
+assert(not wasRead(rCard), "the human's face-down card is not read before the reveal")
+-- Another team's Sprinteur card has the same back, so it looks right from the table. The reveal catches it.
+local stranger = W.make{type='Card', cardId=712, pos={x=0, y=1, z=0}}
+humanCommit(stranger, 'red', 'S')
+v = view(); eq(v.humanCommitted.S, true, 'a card with the right back looks right from the table')
+assert(not wasRead(stranger) and not wasRead(rCard), 'still nothing read')
+r = control('reveal'); eq(r.result, 'rejected')
+v = view(); eq(v.status, 'attention'); has(v.note, "isn't one of your Sprinteur's cards")
+eq(stranger.is_face_down, true); eq(rCard.is_face_down, true, 'nothing is turned over'); eq(v.round, 1)
+eq(view().status, 'attention', 'the note stays while that card is on the spot')
+stranger.destruct()
+eq(view().humanCommitted.S, false, 'the spot is empty again, so the note stays until a proper card is down')
 local wrong = pick(hand, 115)
 humanCommit(wrong, 'red', 'S')
 v = view(); eq(v.humanCommitted.S, false, 'a Rouleur card on the Sprinteur spot')
@@ -278,7 +305,7 @@ eq(v.phase, 'finished'); eq(v.waitingFor, 'nothing'); eq(v.winner, 'human'); eq(
 eq(table.concat(v.finishOrder, ','), 'human-R,buddy-S,buddy-R,human-S')
 local fin = said('You win the race!'); assert(fin and fin.loud); has(fin.text, 'Finishing order: your Rouleur, Buddy\'s Sprinteur')
 has(v.note, 'You win the race!')
-eq(control('start').result, 'rejected', 'one race per table load')
+local again = control('start'); eq(again.result, 'rejected', 'one race per table load'); has(again.reason, 'This race is over')
 print('Table agent finish tests passed')
 
 -- Paired hidden state: the view is identical when only the human's hand, deck order or face-down cards differ,
@@ -287,9 +314,9 @@ local function pairedRun(redR, redS, commitR, commitS)
   fresh{decks={['red-R']=redR, ['red-S']=redS}}
   toEnergy()
   local hR = humanDraw('red', 'R', 4)
-  humanCommit(pick(hR, commitR), 'red', 'R')
+  local downR = pick(hR, commitR); humanCommit(downR, 'red', 'R')
   local hS = humanDraw('red', 'S', 4)
-  humanCommit(pick(hS, commitS), 'red', 'S')
+  local downS = pick(hS, commitS); humanCommit(downS, 'red', 'S')
   local pv = view()
   assert(act(pv, action(pv, 'draw', 'rider', 'R').id).result=='applied'); pv = view()
   assert(act(pv, action(pv, 'commit', 'slot', 2).id).result=='applied')
@@ -297,6 +324,7 @@ local function pairedRun(redR, redS, commitR, commitS)
   for _,read in ipairs(W.reads) do
     assert(read.inHand~='Red', 'read a card in the human\'s hand')
     assert(read.type~='Deck' or (read.guid~=P.teams.red.R.deck and read.guid~=P.teams.red.S.deck), 'read the human\'s deck')
+    assert(read.guid~=downR.guid and read.guid~=downS.guid, 'read the human\'s face-down card before the reveal')
   end
   return text
 end

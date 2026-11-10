@@ -71,10 +71,16 @@ function smallEnough(size) {
   return Number.isFinite(size) && size > 0 && size <= maxModelBytes;
 }
 
-function ollamaCandidate(model, size) {
+// Loading a second model while another is in memory can starve the game of graphics memory (seen live: loading
+// Ollama's copy beside a large model already in LM Studio froze Tabletop Simulator). So a suitable model that is
+// already loaded comes first: the Ollama default if it is loaded, then a loaded LM Studio model, and only then the
+// Ollama default that would have to be loaded.
+function ollamaCandidate(model, size, loaded = false) {
   return {
     label: 'Ollama ' + model,
-    priority: model === defaultModel ? 0 : 3,
+    name: model,
+    needsLoad: !loaded,
+    priority: model !== defaultModel ? 3 : loaded ? 0 : 1.5,
     size,
     prepare: async () => prepared(
       (snapshot, timeoutMs) => chooseOllama(snapshot, { model, timeoutMs, contextLength }),
@@ -88,6 +94,8 @@ function lmCandidate(model, key) {
   const instance = model.loaded_instances?.find(item => item?.id)?.id;
   return {
     label: 'LM Studio ' + model.key,
+    name: model.key,
+    needsLoad: !instance,
     priority: instance ? 1 : /(?:^|\/)qwen3-4b-instruct-2507$/i.test(model.key) ? 2 : 3,
     size: model.size_bytes,
     prepare: async () => {
@@ -127,8 +135,9 @@ export async function selectLocalPlayer({
   report = () => {}, progress = () => () => {}, confirmDownload, pull = pullOllama,
   lmStudioKey, unslothKey,
 } = {}) {
-  const [ollamaModels, lmModels, unslothModels] = await Promise.all([
+  const [ollamaModels, ollamaLoaded, lmModels, unslothModels] = await Promise.all([
     inventory('Ollama', ollama + '/api/tags', 'models', undefined, report),
+    request(ollama + '/api/ps').then(data => Array.isArray(data.models) ? data.models : [], () => []),
     inventory('LM Studio', lmStudio + '/api/v1/models', 'models', lmStudioKey, report),
     inventory('Unsloth Studio', unsloth + '/v1/models', 'data', unslothKey, report),
   ]);
@@ -137,7 +146,8 @@ export async function selectLocalPlayer({
   for (const model of ollamaModels ?? []) {
     if (!textModel(model.name) || !smallEnough(model.size) || model.remote_host || model.remote_model ||
         !/^(?:qwen|llama|gemma|mistral|phi|granite|smollm)/i.test(model.details?.family ?? '')) continue;
-    candidates.push(ollamaCandidate(model.name, model.size));
+    const loaded = ollamaLoaded.some(entry => entry?.name === model.name || entry?.model === model.name);
+    candidates.push(ollamaCandidate(model.name, model.size, loaded));
   }
   for (const model of lmModels ?? []) {
     if (model.type !== 'llm' || !['gguf', 'mlx'].includes(model.format) ||
@@ -175,10 +185,32 @@ export async function selectLocalPlayer({
     report(candidate.label + ' failed the startup check (' + failure + ').');
   }
 
+  // Models already in memory, whatever they are. A large one leaves no room for another: loading beside it can
+  // freeze Tabletop Simulator, so Buddy then only uses a suitable model that is already loaded.
+  const inMemory = [
+    ...ollamaLoaded.map(entry => ({ provider: 'Ollama', name: String(entry?.name ?? entry?.model ?? ''), size: Number(entry?.size) || 0 })),
+    ...(lmModels ?? []).filter(entry => entry?.loaded_instances?.some(item => item?.id))
+      .map(entry => ({ provider: 'LM Studio', name: String(entry.key ?? ''), size: Number(entry.size_bytes) || 0 })),
+  ].filter(entry => entry.name);
+  const large = inMemory.find(entry => entry.size > maxModelBytes);
+  const gigabytes = bytes => Math.round(bytes / 1e9);
+
   candidates.sort((a, b) => a.priority - b.priority || a.size - b.size);
   for (const candidate of candidates.slice(0, 3)) {
+    if (candidate.needsLoad) {
+      if (large) continue;
+      const others = inMemory.filter(entry => entry.name !== candidate.name);
+      if (others.length) {
+        report(`${others[0].provider} already has ${others[0].name} loaded. Loading ${candidate.label} as well can slow Tabletop Simulator down. If the game stutters, unload the other model.`);
+      }
+    }
     const player = await tryModel(candidate);
     if (player) return player;
+  }
+  if (large) {
+    report(`${large.provider} has ${large.name} loaded (about ${gigabytes(large.size)} GB). Buddy won't load another model beside it, because that can freeze Tabletop Simulator.`);
+    report('Unload that model, load a small one such as qwen3-4b-instruct-2507 yourself, or start with --baseline.');
+    return undefined;
   }
 
   const offer = ollamaModels && downloads.find(({ model }) => !ollamaModels.some(entry => entry.name === model));

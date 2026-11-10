@@ -62,8 +62,10 @@ local function placeFigurine(st, T, P, id, pos, lane)
   if obj and point then T.move(obj, {x=point.x, y=point.y+0.35, z=point.z}) end
 end
 
--- The human's card for one rider: exactly one face-down card at rest on the commit spot, from that rider's deck.
--- Only the deck it belongs to is checked; its value isn't looked up until the reveal turns it over.
+-- The human's card for one rider, judged only by what anyone at the table can see: exactly one face-down card at
+-- rest on the commit spot, with that kind of rider's back (the exhaustion deck for that rider shows it). Nothing
+-- is read from the card itself until the reveal, which then checks it came from the right deck.
+local function wrongDeck(kind) local rider = 'your '..A.RIDER[kind]; return 'The card on '..rider.."'s spot isn't one of "..rider.."'s cards. Swap it for one from the right deck." end
 local function humanCard(st, T, P, kind)
   local spot = FRT.spots(P, st.teams.human, kind).commit
   local found = near(T, spot, A.SPOT_REACH)
@@ -73,9 +75,9 @@ local function humanCard(st, T, P, kind)
   local card = found[1]
   if not T.settled(card) then return nil, 'Let go of the card on '..rider.."'s spot first." end
   if not T.faceDown(card) then return nil, 'The card on '..rider.."'s spot should be face down." end
-  if not FRT.belongs(P, T.cardId(card), st.teams.human, kind) then
-    return nil, 'The card on '..rider.."'s spot isn't one of "..rider.."'s cards. Swap it for one from the right deck."
-  end
+  local ex = T.get(P.exhaustion[kind].deck)
+  local want, got = ex and T.back(ex), T.back(card)
+  if want and got and want~=got then return nil, wrongDeck(kind) end
   return card
 end
 
@@ -123,6 +125,7 @@ end
 
 -- Race steps ----------------------------------------------------------------------------------------------------------
 function A.start(st, T, P)
+  if st.phase=='finished' then return false, 'This race is over. To race again, load the table again from the Workshop, then press Start.' end
   if st.phase~='setup' then return false, 'The race has already started.' end
   local problems = FRT.check(P, T)
   if #problems>0 then return attention(st, T, "This table doesn't match the Flamme Rouge profile, so Buddy can't race on it: "..problems[1]) end
@@ -139,7 +142,7 @@ function A.start(st, T, P)
   st.engine = FR.new{track=FR.avenueCorsoPaseo().track, matchId=st.matchId, first='human', physical=true, shuffle=function() end}
   st.buddy = {committed={}, decks={R={draw=15, recycled={}}, S={draw=15, recycled={}}}}
   for _,kind in ipairs(A.KINDS) do
-    local deck = T.get(P.teams[st.teams.buddy][kind].deck)
+    local deck = T.get(P.teams[st.teams.buddy][kind].deck) or near(T, FRT.spots(P, st.teams.buddy, kind).deck, 1.4)[1]
     if deck then st.buddy.decks[kind].draw = T.count(deck) end
   end
   st.phase, st.round, st.status, st.note = 'placement', 0, 'running', nil
@@ -287,12 +290,24 @@ function A.reveal(st, T, P)
     if not card then return attention(st, T, why, 'reveal') end
     cards['buddy-'..kind] = card
   end
-  -- Everything checks out: turn all four over, then read the values.
+  -- This is the reveal, so the human's cards may now be read: each must come from that rider's own deck. A card
+  -- from another deck needs a person, and nothing is turned over.
+  local ids = {}
+  for _,kind in ipairs(A.KINDS) do
+    local card = cards['human-'..kind]
+    ids['human-'..kind] = T.cardId(card)
+    if not FRT.belongs(P, ids['human-'..kind], st.teams.human, kind) then
+      st.wrongCard = T.guid(card)
+      return attention(st, T, wrongDeck(kind)..' Then press Reveal again.', 'reveal')
+    end
+  end
+  st.wrongCard = nil
+  -- Everything checks out: turn all four over and play the values.
   local values, played = {}, {}
   for _,id in ipairs(FR.riderIds) do
     local card = cards[id]
     if T.faceDown(card) then T.flip(card) end
-    values[id] = FRT.cardValue(P, T.cardId(card))
+    values[id] = FRT.cardValue(P, ids[id] or T.cardId(card))
     local side = string.match(id, '^(%a+)')
     played[#played+1] = {guid=T.guid(card), team=st.teams[side]}
   end
@@ -379,7 +394,10 @@ local function recheck(st, T, P)
   local fixed = false
   if st.attentionKind=='placement' then fixed = startPositions(st, T, P)
   elseif st.attentionKind=='reveal' then
-    fixed = humanCard(st, T, P, 'R')~=nil and humanCard(st, T, P, 'S')~=nil and buddyCard(st, T, P, 'R')~=nil and buddyCard(st, T, P, 'S')~=nil
+    local human = {humanCard(st, T, P, 'R'), humanCard(st, T, P, 'S')}
+    fixed = human[1]~=nil and human[2]~=nil and buddyCard(st, T, P, 'R')~=nil and buddyCard(st, T, P, 'S')~=nil
+    -- A card the reveal found in the wrong deck keeps the note up until it has gone.
+    for _,card in ipairs(human) do if st.wrongCard and T.guid(card)==st.wrongCard then fixed = false end end
   end
   if fixed then settleStatus(st); bump(st) end
 end
