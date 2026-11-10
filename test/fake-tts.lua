@@ -44,6 +44,18 @@ function FakeTTS.new(opts)
       return {Name=obj.name}
     end
     obj.destruct = function() unregister(obj); return true end
+    -- The images, as TTS reports them without the card ID: a card's own, or one entry per sheet for a deck.
+    -- Rouleur and Sprinteur cards (and their exhaustion cards) have different backs; every team shares them.
+    local function images(id)
+      local sheet = math.floor((id or 0)/100)
+      local back = ({[1]='back-rouleur', [5]='back-rouleur', [7]='back-sprinteur', [6]='back-sprinteur'})[sheet] or 'back-other'
+      return {face='sheet-'..sheet, back=back, width=10, height=7, sideways=false, unique_back=false}
+    end
+    obj.getCustomObject = function()
+      if obj.type=='Card' then return images(obj.cardId) end
+      if obj.type=='Deck' then return {images(obj.cards[1])} end
+      return {}
+    end
     if obj.type=='Deck' then
       obj.getQuantity = function() return #obj.cards end
       obj.shuffle = function() W.shuffle(obj.cards); return true end

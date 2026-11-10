@@ -27,6 +27,13 @@ function Workshop.tts()
     local data = obj.getData and obj.getData()
     return data and tonumber(data.CardID)
   end
+  -- The back image anyone at the table can see, without the card ID: a card's own, or a deck's first sheet.
+  function T.back(obj)
+    local ok, c = pcall(function() return obj.getCustomObject() end)
+    if not ok or type(c)~='table' then return nil end
+    if type(c.back)=='string' then return c.back end
+    if type(c[1])=='table' and type(c[1].back)=='string' then return c[1].back end
+  end
   function T.count(obj)
     if T.isDeck(obj) then return obj.getQuantity() end
     return 1
