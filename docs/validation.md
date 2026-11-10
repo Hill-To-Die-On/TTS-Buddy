@@ -108,6 +108,28 @@ Not yet checked live:
 
 The launcher tests need `NoDefaultCurrentDirectoryInExePath` unset in shells that set it (see [CONTRIBUTING](../CONTRIBUTING.md#troubleshooting-the-tests)).
 
+## Flamme Rouge on the Workshop table
+
+Checked on 10 November 2026 on the development PC, with TTS 14.2.2 and the Workshop game Flamme Rouge [ENG] [RUS] freshly loaded in Singleplayer. The design is in the [build plan](workshop-attach.md).
+
+**Automated.** On the merged branch, `npm test` passed 125 Node tests and every Lua suite. They cover:
+- the execute-and-return transport against a mock TTS endpoint, including an error message, a late reply, a wrong call ID and a timeout;
+- table recognition, checked against the real Signal Run script;
+- the Flamme Rouge view validator, both Buddies and the session loop, with a whole simulated race driven to the finish;
+- the table profile, the track geometry (even spacing, including across tile joins), the agent against a fake table, and the same view when only the player's hand, decks or face-down cards differ.
+
+**Live attach probe (read only).** Lua sent with "Execute Lua Code" kept its globals and functions between calls, and `Wait.time` callbacks ran. A request without a `returnID` got no reply. A Lua error came back as a return with no value plus a separate error message. The table had 117 objects and a stub Global script, with the host at White.
+
+**Live agent run.** The 66 KB agent loaded as one chunk and matched the table with no problems. With the host at White, `start` reported that the seat has no place on this table. With the host moved to Red, one full round ran:
+- Buddy's four drawn cards landed in the Green hand zone, and its chosen cards went face down on its spots.
+- Face-down cards placed for the Red team were recognised.
+- The reveal turned all four over. The moves, a double slipstream, exhaustion for both of Buddy's riders, exhaustion cards on the recycle spots and played cards on the discard spots all matched the rules engine.
+- Square positions on the live tiles matched the profile to within 0.013 units, and figurines rested on the tiles.
+
+That run found three problems, each fixed with a test first: a card moved smoothly out of a hand zone was pulled back, `os.time()` returned a fraction that leaked into the match ID, and an emptied deck was still listed for one more frame. Afterwards the table was compared with a snapshot taken before the run: the same objects and positions, with only the card order inside six decks changed. Nothing was saved.
+
+**Merged launcher.** `node src/index.js --baseline` from the merged branch printed "Buddy joined Flamme Rouge (deterministic, table agent flamme-rouge-agent/1)", and `status` and `stop` worked. No race was started in that check.
+
 ## Outstanding gates
 
 - Ask independent testers whether they would play again.

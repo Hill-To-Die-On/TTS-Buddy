@@ -63,3 +63,24 @@ The launcher keeps an interactive window open after a startup error. Read the me
 If the table chat shows a Global Lua error during load and **New match** is missing, preserve any match you want to keep. Load a fresh copy of the supplied Signal Run save in a separate slot. Once it loads, **New match** is the leftmost button in the center panel.
 
 Run `npm ci` once to install the pinned development-only Lua test harness, then `npm test`. The application uses Node built-ins at runtime.
+
+## Flamme Rouge on the Workshop table (early test build)
+
+Buddy can also race you at Flamme Rouge on the Workshop table **Flamme Rouge [ENG] [RUS]**. You need to be subscribed to that Workshop game yourself, because Buddy doesn't include any of it. This is an early build, and [validation](validation.md) says what has and hasn't been checked on the live table.
+
+1. In Tabletop Simulator, start Singleplayer and load the game from **Games → Workshop**. Use the Workshop copy as it loads, not a saved table that has been rearranged.
+2. Sit at Blue, Red, Brown or Green (click your name at the top right and choose **Change Color**). White has no seat on this table, and Buddy will ask you to move if you start from there.
+3. Run `start-buddy.cmd`, or `start-buddy.cmd --baseline` for the rules-based Buddy. It works out which game is on the table. Wait for **Buddy joined Flamme Rouge**.
+4. Press **Start race with Buddy** at the bottom right of the screen, or type `start` in the Buddy window. Buddy takes the seat across the table and outlines a spot in front of each deck: yellow for your cards, grey for its own.
+5. Drag your two riders onto the start squares behind the start line, then press **My riders are placed** (or type `ready`). Buddy snaps them into their lanes and places its own.
+6. Each round, for each of your riders: draw four cards from that rider's deck (hover over the deck and press 4), put one face down on its yellow spot, and put the other three face up in a pile behind the deck. When both cards are down, press **My cards are down: reveal** (or type `reveal`).
+7. Buddy turns the cards over, moves all four riders from the front, applies slipstream and hands out exhaustion cards, saying what it's doing in the chat. Exhaustion cards for your riders land face up on your piles behind the decks. When a deck runs out, shuffle its pile and use that as the new deck.
+8. The race ends when a rider crosses the finish line. To race again, load the Workshop game afresh.
+
+Buddy window commands on this table are start, ready, reveal, pause, resume, status and stop.
+
+Things to know:
+- Buddy plays its own cards from its own decks into its seat's hand, and puts its choices face down on the grey spots. Please leave those where they are.
+- Buddy never reads your hand, and it doesn't use the value of a face-down card until it's turned over.
+- If something isn't right when you press a button (a rider off the start squares, a card missing from a spot), Buddy says what to fix and changes nothing.
+- Buddy loads a small helper into the running game. It never changes the Workshop game on disk. The helper isn't kept if you save the table, so start a race from a fresh load.

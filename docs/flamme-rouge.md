@@ -44,7 +44,7 @@ Two rulings the rulebook leaves open:
 
 **Tutorial lessons.** `tts/flamme-rouge/tutorial.lua` has eight lessons, with practice steps for choosing energy and catching a slipstream. See [tutorial mode](tutorial.md).
 
-**Course.** The rulebook sets Avenue Corso Paseo as tiles `a` to `u` in order, lower-case side up. The tile shapes in the Workshop save give the types: `a` start, `u` finish, `b c d f l m n` straights, and the twelve other letters turns. The course data assumes the following, all still to check on the live table:
+**Course.** The rulebook sets Avenue Corso Paseo as tiles `a` to `u` in order, lower-case side up. The tile shapes in the Workshop save give the types: `a` start, `u` finish, `b c d f l m n` straights, and the twelve other letters turns. The Workshop table's tile images confirm the course data:
 - 6 squares on the start, finish and straight tiles and 2 on turns, 78 squares in all;
 - 5 squares behind the start line;
 - the finish line 5 squares before the end;
@@ -54,10 +54,12 @@ Two rulings the rulebook leaves open:
 - a catalogue of the 21 track tiles with A to U labels and both faces side by side, plus all 21 already laid out in the middle on one face;
 - eight rider figurines, an R and an S in each of red, blue, green and black;
 - eight rider decks of 15 and two exhaustion decks of 30;
-- four single cards that look like player boards;
-- a deck of six plus one loose card, probably the stage cards.
+- four player boards (locked tokens) and eight locked reference cards beside them;
+- a deck of six stage cards plus one laid out.
 
-Which face is lower case, which deck belongs to which rider and the card values all need a look at the live table, because nothing is labelled.
+Nothing is labelled, so the faces, deck owners and card values were worked out from the cached images and checked on the live table. The results are in the [build plan](workshop-attach.md#what-the-cached-save-shows).
+
+**On the Workshop table.** Buddy now attaches to the loaded table, recognises it, and plays its team on the real pieces while marshalling the race. The [build plan](workshop-attach.md) has the design and the protocol, the [quick start](quick-start.md#flamme-rouge-on-the-workshop-table-early-test-build) says how to play, and [validation](validation.md) says what has been checked live.
 
 ## Joining the Workshop table
 

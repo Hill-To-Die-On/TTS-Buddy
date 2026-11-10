@@ -53,7 +53,7 @@ The private 0.1.0 ZIP contains the exact runtime and save that finished a script
 - [x] M2 · Verify hidden-information filtering, interrupted actions, pause, takeover and resync. #mvp <!-- rm:mvp-turn-safety -->
 - [x] M3 · Package and verify the personal-use Windows MVP. #mvp <!-- rm:mvp-personal-package -->
 - [ ] External pilot · Collect independent feedback, complete distribution review and tag the accepted pilot build. #mvp <!-- rm:mvp-pilot -->
-- [ ] Flamme Rouge · Verify the local table, lock the introductory course and test the rules and private commitments. #post-mvp <!-- rm:flamme-rouge-rules -->
+- [x] Flamme Rouge · Verify the local table, lock the introductory course and test the rules and private commitments. #post-mvp <!-- rm:flamme-rouge-rules -->
 - [ ] Flamme Rouge · Finish a live race against a deterministic Buddy and verify recovery during the reveal phase. #post-mvp <!-- rm:flamme-rouge-baseline -->
 - [ ] Flamme Rouge · Finish a live head-to-head race with a local model and rerun Signal Run checks. #post-mvp <!-- rm:flamme-rouge-model -->
 - [ ] Tutorial · Play through the Signal Run tutorial live in TTS, with a local model explaining each step. #post-mvp <!-- rm:tutorial-signal-run-live -->

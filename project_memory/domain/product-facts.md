@@ -22,7 +22,7 @@ With a local model, Buddy sends one explanation per step. It's at most 240 chara
 
 The runner (`tts/tutorial.lua`) is game-agnostic, so each game registers its own lessons. Flamme Rouge has eight lessons ready for its table. [Tutorial mode](../../docs/tutorial.md)
 
-## Flamme Rouge Adapter (In Progress)
+## Flamme Rouge on the Workshop Table (Test Build)
 
 The rules engine (`tts/flamme-rouge/rules.lua`) covers two teams on Avenue Corso Paseo:
 - placement behind the start line, with each team placing both riders and the human first by default;
@@ -33,9 +33,25 @@ The rules engine (`tts/flamme-rouge/rules.lua`) covers two teams on Avenue Corso
 - finish order, with the right lane breaking ties;
 - the ascent cap of 5 and the descent minimum of 5.
 
-A rider with no cards at all plays an exhaustion card, because the rulebook doesn't cover it. The course data assumes 78 squares, 5 behind the start line and the finish line 5 squares before the end. Those square counts and line positions are still to check on the live table. The rules aren't connected to a TTS table yet. [Progress](../../docs/flamme-rouge.md#progress)
+A rider with no cards at all plays an exhaustion card, because the rulebook doesn't cover it. The course is 78 squares, with 5 behind the start line and the finish line after square 73. The Workshop table's tile images confirm that, and that the course is flat. [Progress](../../docs/flamme-rouge.md#progress)
 
-2026-11-10 · Flamme Rouge targets its existing Workshop table (Flamme Rouge [ENG] [RUS]), as the first test of Buddy joining a Workshop game it didn't come with. The proposed approach: attach to the loaded table at runtime, survey its pieces with a human-confirmed mapping, and leave the mod itself unedited. It's set out in the [plan](../../docs/flamme-rouge.md#joining-the-workshop-table).
+2026-11-10 · Flamme Rouge targets its existing Workshop table (Flamme Rouge [ENG] [RUS], Workshop ID 1203556563), as the first test of Buddy joining a Workshop game it didn't come with. The design, protocol and table facts are in the [build plan](../../docs/workshop-attach.md).
+
+**How Buddy joins the Workshop table.**
+- The launcher works out which table is loaded before it starts any model or makes any move. Signal Run runs as before. On the Flamme Rouge Workshop table Buddy loads its Lua agent into the running game through "Execute Lua Code" and checks the table against its profile. Any other table gets a message and no actions, and is checked again every 3 seconds.
+- The agent's files are listed in `tts/flamme-rouge/agent-files.json`. Loading it needs no reload and never changes the Workshop file. It isn't kept if the table is saved.
+- The player sits at Blue, Red, Brown or Green, and Buddy takes the seat directly across (Blue with Brown, Red with Green). White has no seat on this table, so Buddy asks the player to move.
+- The player plays with the normal controls: riders onto the start squares, then each round one face-down card per rider on an outlined spot. Signals are an on-screen button or the Buddy window commands `start`, `ready` and `reveal`. `pause`, `resume`, `status` and `stop` also work.
+- Buddy draws its own physical cards into its seat's hand, commits face down, then reveals, moves all four riders, applies slipstream, deals exhaustion cards and removes played cards, announcing each step in chat.
+- One race per table load. To race again, load the Workshop game afresh.
+- `--baseline` gives the rules-based Buddy: frontmost free start squares, its highest card below 7 away from the finish, and its biggest card in the run-in or when a card crosses the line. With a local model, the model chooses only the cards, from lettered options built from the validated view.
+- History adds a public record per round and one per finish for Flamme Rouge. Nothing private to Buddy is written.
+
+**Table facts worth keeping.**
+- Rouleur card IDs are 100 to 119 and Sprinteur IDs 700 to 719, five per team in the order black, blue, green, red. Values run in ID order (3 to 7, and 2, 3, 4, 5, 9), except the black Rouleur, whose IDs 100 to 104 are 7, 3, 4, 5, 6. Exhaustion cards (IDs 500 and 601) are worth 2.
+- A custom token's size in the game is 3.732 × scale ÷ √(image width × image height) world units per image pixel. At rotation 0 the image's right edge points to -x and its bottom edge to +z. This was fitted from this table and should carry over to other Workshop tables.
+- An execute request needs an integer `returnID` to get any reply. Lua errors come back separately with no ID, so calls are wrapped in `pcall`.
+- Seen live in TTS 14.2.2: a hand zone pulls back a card moved with a smooth move, `os.time()` returns a fraction, cards stacked by script merge into decks, and figurines report their type as "Tileset".
 
 ## Decisions
 

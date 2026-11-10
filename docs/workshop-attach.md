@@ -46,13 +46,15 @@ Each board is locked and has two snap points, one under each rider deck.
 | Green | `5774f5` | `ac6543` (110 to 114) | `f5d04e` | `f34152` (710 to 714) |
 | Black | `8f9e93` | `d7275f` (100 to 104) | `7d92b6` | `42a980` (700 to 704) |
 
-Assumed, to confirm from the card sheet image or the live cards: IDs run in value order, so a Rouleur deck is 3, 4, 5, 6, 7 and a Sprinteur deck is 2, 3, 4, 5, 9.
+Confirmed from the cached card sheet images: every Sprinteur deck runs 2, 3, 4, 5, 9 in ID order, and the blue, green and red Rouleur decks run 3, 4, 5, 6, 7. The black Rouleur deck is the exception: IDs 100 to 104 are 7, 3, 4, 5, 6. Exhaustion cards are worth 2.
 
 **Exhaustion decks.** `c76457` (30 cards, ID 500) has the Rouleur back and `5f23f9` (30 cards, ID 601) has the Sprinteur back. They sit at -3.7, 13.1 and 1.0, 13.1.
 
-**Other cards.** A deck of six stage cards (`f9fd25`, IDs 300 to 305) and one stage card laid out (`acba2d`, ID 305). Eight loose cards beside the boards (IDs 400 to 403), purpose unknown.
+**Other cards.** A deck of six stage cards (`f9fd25`, IDs 300 to 305) and one stage card laid out (`acba2d`, ID 305). Eight loose cards beside the boards (IDs 400 to 403) are locked reference cards showing what each rider's deck holds.
 
-**Track.** All 21 tiles are laid out and locked in the middle of the table, each on the face in the catalogue's left column. From A to U they run as one connected course, so this looks like Avenue Corso Paseo already built. Assumed: the left-column face is the lower-case side. Straights, the start and the finish are scale 2.06 and about 12.5 units long (about 2.1 per square if they hold six). Turns are scale 1.56 and rotate in 45 degree steps.
+**Track.** All 21 tiles are laid out and locked in the middle of the table, each on the face in the catalogue's left column. From A to U they run as one connected course, and the tile images confirm it is Avenue Corso Paseo already built: every tile shows its lower-case face, and none has ascent or descent squares. The start, the finish and the straights have 6 squares each and the turns have 2, which makes 78. The start line comes after square 5 and the finish line after square 73. Riders enter each tile at its tab and leave at its notch. Turns come in a sharp 90 degree shape (`e g i` left, `o j p` right) and a wide 45 degree shape (`h q t` left, `k r s` right).
+
+**Measured geometry.** A custom token's size in the game is 3.732 × scale ÷ √(image width × image height) world units per image pixel, and at rotation 0 the image's right edge points to -x and its bottom edge to +z. That rule was fitted, not found in any documentation. With it the 20 tile joins chain with an average gap of 0.075 units. Square centres are 2.07 to 2.16 apart on long tiles, 2.37 on turns and 1.94 to 2.50 across joins, and the two lanes are about 1.05 apart. On the live table the squares matched the profile to within 0.013 units.
 
 | Tile | GUID | x, z | rotY | Tile | GUID | x, z | rotY |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -128,16 +130,32 @@ An `act` is rejected unless Buddy is running, `matchId` and `revision` match and
 - `you` is Buddy's private information: `you.hand` is only present while Buddy holds drawn cards. Nothing in the view describes the player's hand, deck order or face-down cards. `humanCommitted` only says whether a card is down.
 - `announcements` holds the latest public lines with rising `seq` numbers. Node prints the ones it hasn't seen.
 
+## Protocol details settled during the build
+
+Both sides agreed these while building, and the tests on each side depend on them.
+
+- The manifest is a bare JSON array of paths. The joined files load as one chunk, so they must not end with a top-level `return`.
+- Every response echoes `callId`, including error replies. `TTSBuddy.handle` never raises: a failure comes back as `{"ok": false, "error": "..."}`. The reply fields `luaError` and `agentMissing` belong to Node's wrapper, so the agent doesn't use them.
+- Before `start`, `matchId` is an empty string, `seats` is null and riders are at position 0.
+- `reason` is always a string, empty when a request was applied. An `act` or `control` without a `requestId` gets `ok: false`.
+- The player putting a card down doesn't change the revision, so it can't reject a move Buddy is about to make. The revision changes with the engine, the phase, the status and Buddy's hand.
+- A `reveal` with a card missing or wrong is `rejected`, sets `status` to `attention` with the reason as the note and changes nothing on the table. Placement and reveal problems clear by themselves once the table is put right. `resume` clears any attention.
+- While paused, in attention or busy, `legalActions` is empty and acts are rejected.
+- `start` works once per table load. Buddy takes the seat directly across: Blue with Brown, Red with Green.
+- Each entry in `lastRound.moves` also carries `lane`. Every `commit` action carries `rider` and `card`.
+- Node refuses a whole view, and takes no action, if a field has the wrong type or a value outside the lists above. Adding a value means changing both sides.
+- Node keeps polling `view` while paused so the agent keeps ticking. After an unclear reply it re-sends the same `requestId`, and pauses after three tries.
+
 ## Open questions for the spike
 
 Questions 1 and 2 were answered on 10 November 2026 with a read-only probe on the live Workshop table (117 objects, stub Global script, host seated at White). So the execute route works and the "Save & Play" fallback isn't needed.
 
 1. **Answered: yes.** Lua sent with "Execute Lua Code" to Global (`guid` "-1") keeps its globals and functions between calls, and the return message carries a string result back. `JSON.encode` is available.
 2. **Answered: yes for `Wait.time`.** A callback scheduled from executed code ran half a second later. `Wait.frames` wasn't tried.
-3. Can executed code add working controls: `UI.setXml` with `onClick`, or `createButton` on a spawned object with a click function in Global?
-4. Do event handlers defined this way ever fire (`onExternalMessage`, `onObjectDrop`)? If not, polling through execute is enough.
+3. **Answered: yes, short of a real click.** `UI.setXml` applies on the next frame, `createButton` works on a spawned object, and `Global.call` reaches a function defined by executed code, which is the lookup a click uses. Nobody has clicked the button yet. The original question: can executed code add working controls: `UI.setXml` with `onClick`, or `createButton` on a spawned object with a click function in Global?
+4. **Answered: yes.** `onObjectSpawn`, `onPlayerChangeColor` and `onExternalMessage` defined by executed code all fire, and `Wait.frames` runs too. The original question: do event handlers defined this way ever fire (`onExternalMessage`, `onObjectDrop`)? If not, polling through execute is enough.
 5. If none of that holds, does "Save & Play" with Buddy's script as Global work on a Workshop table without touching the Workshop file, and what does the reload reset?
-6. What do the card and tile images show? Confirm card values per ID, the squares on each tile type, which end of each tile comes first and where the start and finish lines are.
+6. **Answered** in "What the cached save shows" above. The original question: what do the card and tile images show? Confirm card values per ID, the squares on each tile type, which end of each tile comes first and where the start and finish lines are.
 
 ## Stages
 
