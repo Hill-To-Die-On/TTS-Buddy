@@ -71,10 +71,14 @@ function smallEnough(size) {
   return Number.isFinite(size) && size > 0 && size <= maxModelBytes;
 }
 
-function ollamaCandidate(model, size) {
+// Loading a second model while another is in memory can starve the game of graphics memory (seen live: loading
+// Ollama's copy beside a large model already in LM Studio froze Tabletop Simulator). So a suitable model that is
+// already loaded comes first: the Ollama default if it is loaded, then a loaded LM Studio model, and only then the
+// Ollama default that would have to be loaded.
+function ollamaCandidate(model, size, loaded = false) {
   return {
     label: 'Ollama ' + model,
-    priority: model === defaultModel ? 0 : 3,
+    priority: model !== defaultModel ? 3 : loaded ? 0 : 1.5,
     size,
     prepare: async () => prepared(
       (snapshot, timeoutMs) => chooseOllama(snapshot, { model, timeoutMs, contextLength }),
@@ -127,8 +131,9 @@ export async function selectLocalPlayer({
   report = () => {}, progress = () => () => {}, confirmDownload, pull = pullOllama,
   lmStudioKey, unslothKey,
 } = {}) {
-  const [ollamaModels, lmModels, unslothModels] = await Promise.all([
+  const [ollamaModels, ollamaLoaded, lmModels, unslothModels] = await Promise.all([
     inventory('Ollama', ollama + '/api/tags', 'models', undefined, report),
+    request(ollama + '/api/ps').then(data => Array.isArray(data.models) ? data.models : [], () => []),
     inventory('LM Studio', lmStudio + '/api/v1/models', 'models', lmStudioKey, report),
     inventory('Unsloth Studio', unsloth + '/v1/models', 'data', unslothKey, report),
   ]);
@@ -137,7 +142,8 @@ export async function selectLocalPlayer({
   for (const model of ollamaModels ?? []) {
     if (!textModel(model.name) || !smallEnough(model.size) || model.remote_host || model.remote_model ||
         !/^(?:qwen|llama|gemma|mistral|phi|granite|smollm)/i.test(model.details?.family ?? '')) continue;
-    candidates.push(ollamaCandidate(model.name, model.size));
+    const loaded = ollamaLoaded.some(entry => entry?.name === model.name || entry?.model === model.name);
+    candidates.push(ollamaCandidate(model.name, model.size, loaded));
   }
   for (const model of lmModels ?? []) {
     if (model.type !== 'llm' || !['gguf', 'mlx'].includes(model.format) ||

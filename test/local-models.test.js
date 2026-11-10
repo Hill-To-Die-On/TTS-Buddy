@@ -170,3 +170,39 @@ test('headless startup neither downloads nor suggests pulling an already install
   assert.equal(await selectLocalPlayer({ pull: assert.fail, report: line => logs.push(line) }), undefined);
   assert.doesNotMatch(logs.join('\n'), /ollama pull/);
 });
+
+// Loading a second model while another is in memory can starve the game of graphics memory (seen live: with a
+// large model already loaded in LM Studio, loading Ollama's copy froze Tabletop Simulator). So a suitable model
+// that is already loaded comes before one that would have to be loaded.
+test('a model already loaded in LM Studio is used before loading the Ollama default', async t => {
+  const logs = [];
+  const requests = mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [ollama + '/api/generate']: () => assert.fail('Ollama should not be asked to load its model'),
+    [lmStudio + '/api/v1/models']: () => ({ models: [{ ...lmModel, loaded_instances: [{ id: 'already-loaded' }] }] }),
+    [lmStudio + '/api/v1/models/load']: () => assert.fail('nothing new should be loaded'),
+    [lmStudio + '/v1/chat/completions']: body => {
+      assert.equal(body.model, 'already-loaded');
+      const choices = body.response_format.json_schema.schema.properties.choice.enum;
+      return chatReply(choices.length === 1 ? 'A' : 'B');
+    },
+  });
+  const player = await selectLocalPlayer({ report: line => logs.push(line), confirmDownload: assert.fail });
+  assert.match(player.label, /^LM Studio qwen3-4b/);
+  assert.equal(requests.filter(({ url }) => url.endsWith('/generate')).length, 0);
+  assert.doesNotMatch(logs.join('\n'), /Ollama/);
+});
+
+test('the Ollama default still comes first when it is the model already loaded', async t => {
+  const requests = mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [{ name: defaultModel, model: defaultModel }] }),
+    [ollama + '/api/generate']: () => ({ response: '{"choice":"B"}' }),
+    [lmStudio + '/api/v1/models']: () => ({ models: [{ ...lmModel, loaded_instances: [{ id: 'also-loaded' }] }] }),
+    [lmStudio + '/v1/chat/completions']: () => assert.fail('LM Studio should not be tried'),
+  });
+  const player = await selectLocalPlayer({ confirmDownload: assert.fail });
+  assert.match(player.label, /^Ollama /);
+  assert.equal(requests.filter(({ url }) => url.endsWith('/generate')).length, 1);
+});
