@@ -1,0 +1,101 @@
+# Joining a Workshop table: build plan
+
+Written 10 November 2026. This is the working plan for getting Buddy to play Flamme Rouge on its existing Workshop table. It expands the outline in [flamme-rouge.md](flamme-rouge.md#joining-the-workshop-table). Decisions here are settled unless the spike proves one impossible. Anything marked "assumed" or "open" still needs checking.
+
+## Goal
+
+A player loads the Workshop game **Flamme Rouge [ENG] [RUS]** (Workshop ID 1203556563) in Singleplayer, sits at one of its seats and runs `start-buddy.cmd`. Buddy recognises the table, takes another seat and plays the Avenue Corso Paseo race to the finish on the real pieces. The player plays their own team with the normal Tabletop Simulator controls.
+
+This is the first test of the wider aim: Buddy joins a Workshop game it didn't come with, as an opponent now and as a teammate or games master later, and can teach the game. So keep the game-specific parts (rules, table profile, lessons) apart from the parts every game will need (attach, survey, transport, session loop).
+
+## Decisions
+
+1. **Attach at runtime, never edit the mod.** Buddy's host connects over the localhost External Editor API and loads its Lua agent into the running game. The Workshop file on disk is never changed and Buddy never saves over anything.
+2. **Nothing from the mod goes into Git.** No save JSON, images, card text or rulebook text. A table profile (object GUIDs, tile order, measured geometry, card ID to value map) is fine to commit, because it's our own description of the table.
+3. **The player plays normally. Buddy plays its team and marshals the race.** Each round the player draws four cards for a rider by hand, puts one face down on that rider's commit spot and recycles the rest, then does the same for the other rider. Buddy does the same for its team with its own physical cards. Buddy then turns all four cards over, moves every rider, applies slipstream, hands out exhaustion cards, removes the played cards and says what happened. Moving all riders from one place keeps the positions correct and the rules checked.
+4. **Positions live in the rules engine. Cards live on the table.** `tts/flamme-rouge/rules.lua` stays the authority for rider positions, round phase, movement, slipstream, exhaustion and the finish. The physical decks are the authority for cards, so the engine needs a way to accept a revealed value for a rider without modelling that rider's deck. Figurines are placed from engine positions and put back if nudged.
+5. **Hidden information.** The agent never reads the player's hand, and never reads a face-down card before the reveal. Buddy's model input is built from `FlammeRouge.view` plus Buddy's own drawn cards and nothing else. Add paired hidden-state tests for whatever is sent to the model, as for Signal Run.
+6. **Execute and return.** Node calls functions on a `TTSBuddy` table in the game through "Execute Lua Code" (message 3) and reads the result from the return message (message 5). Arguments and results are JSON strings, because TTS 14.2.2 dropped nested tables in callbacks. Every request that changes the table carries a request ID and the expected revision, and a repeated request returns the first result without acting again.
+7. **Recognise the table first.** Before any model request or move, the launcher works out which supported table is loaded: Signal Run (through its existing `inspect` message) or the Flamme Rouge Workshop table (by matching the profile). An unknown table gets a clear message and no actions. Signal Run must keep working unchanged.
+8. **Seats.** The player uses whichever of the table's four seats they're sitting at. Buddy takes the seat on the opposite side by default. If the player is at a colour with no seat on this table (White, for example), Buddy asks them to pick one.
+9. **Player signals.** The player tells Buddy "my riders are placed" and "my cards are down". Use the most reliable control the spike finds (an on-screen button, a button on a spawned marker, or detecting two face-down cards at rest). The same signals must also work as commands typed in the Buddy window.
+10. **Teaching comes after playing.** Once a full race works, add a guided first round: before each phase Buddy explains what's about to happen, using the lesson text in `tts/flamme-rouge/tutorial.lua`.
+11. **Test first.** Keep agent logic in pure Lua functions that the Fengari suites can run against a small fake of the TTS API, with original fixtures. Node code is tested against a mock endpoint. Anything that needs the live game is checked by hand and written up in [validation.md](validation.md).
+
+## What the cached save shows
+
+Read from the local Workshop cache on 10 November 2026 (`Documents\My Games\Tabletop Simulator\Mods\Workshop\1203556563.json`). The save was made with TTS v10.0.2, has a stub Global script and no object names. GUIDs should be stable for this version of the mod, but the profile check must confirm them on the live table.
+
+**Seats (hand zones).** Blue, Red, Brown and Green. There is no White seat.
+
+| Seat | Hand zone (x, z) | Team pieces | Player board |
+| --- | --- | --- | --- |
+| Blue | -16.4, 27.7 | blue riders | `844a47` at -16.3, 18.6 |
+| Red | 16.5, 27.9 | red riders | `1ea711` at 16.7, 18.8 |
+| Brown | -16.6, -27.9 | black riders | `7f9b46` at -16.6, -20.2 |
+| Green | 18.1, -27.9 | green riders | `b74a50` at 17.8, -19.9 |
+
+Each board is locked and has two snap points, one under each rider deck.
+
+**Riders and decks.** Figurines are nicknamed `R` and `S` and tinted in the team colour. Each starts in front of its own deck. Rouleur decks share one card sheet and back, Sprinteur decks another. Every deck has five card IDs, three of each.
+
+| Team | Rouleur figurine | Rouleur deck (card IDs) | Sprinteur figurine | Sprinteur deck (card IDs) |
+| --- | --- | --- | --- | --- |
+| Red | `774445` | `cc656c` (115 to 119) | `c64aa4` | `7f1879` (715 to 719) |
+| Blue | `46a058` | `132dfd` (105 to 109) | `e64389` | `b2dd8c` (705 to 709) |
+| Green | `5774f5` | `ac6543` (110 to 114) | `f5d04e` | `f34152` (710 to 714) |
+| Black | `8f9e93` | `d7275f` (100 to 104) | `7d92b6` | `42a980` (700 to 704) |
+
+Assumed, to confirm from the card sheet image or the live cards: IDs run in value order, so a Rouleur deck is 3, 4, 5, 6, 7 and a Sprinteur deck is 2, 3, 4, 5, 9.
+
+**Exhaustion decks.** `c76457` (30 cards, ID 500) has the Rouleur back and `5f23f9` (30 cards, ID 601) has the Sprinteur back. They sit at -3.7, 13.1 and 1.0, 13.1.
+
+**Other cards.** A deck of six stage cards (`f9fd25`, IDs 300 to 305) and one stage card laid out (`acba2d`, ID 305). Eight loose cards beside the boards (IDs 400 to 403), purpose unknown.
+
+**Track.** All 21 tiles are laid out and locked in the middle of the table, each on the face in the catalogue's left column. From A to U they run as one connected course, so this looks like Avenue Corso Paseo already built. Assumed: the left-column face is the lower-case side. Straights, the start and the finish are scale 2.06 and about 12.5 units long (about 2.1 per square if they hold six). Turns are scale 1.56 and rotate in 45 degree steps.
+
+| Tile | GUID | x, z | rotY | Tile | GUID | x, z | rotY |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A start | `b86d5a` | 20.25, 8.39 | 270 | L | `91a071` | -9.51, 1.73 | 270 |
+| B | `f9f35d` | 7.79, 8.35 | 90 | M | `df10a7` | 2.86, 1.57 | 271 |
+| C | `38eda2` | -4.82, 8.35 | 90 | N | `6479d3` | 15.42, 1.27 | 271 |
+| D (rotZ 180) | `96e8da` | -17.40, 8.35 | 90 | O turn | `bb5d9b` | 24.25, 0.56 | 181 |
+| E turn | `a8f255` | -26.24, 7.80 | 180 | P turn | `711867` | 24.51, -4.22 | 271 |
+| F | `90c824` | -27.09, -0.71 | 0 | Q turn | `239d1e` | 20.06, -5.23 | 225 |
+| G turn | `ef3544` | -26.59, -9.62 | 90 | R turn | `339d7a` | 16.19, -8.05 | 270 |
+| H turn | `e15555` | -22.17, -10.27 | 45 | S turn | `eecb53` | 11.43, -8.45 | 315 |
+| I turn | `e7de40` | -18.50, -6.73 | 315 | T turn | `937ed2` | 7.59, -5.61 | 270 |
+| J turn | `6e0da1` | -20.90, -2.40 | 45 | U finish | `0401b8` | -1.22, -5.11 | 90 |
+| K turn | `098542` | -18.20, 1.21 | 90 | | | | |
+
+A catalogue of all 42 tile faces sits off to the side at x above 70, with A to U text labels.
+
+## Open questions for the spike
+
+1. Does Lua sent with "Execute Lua Code" to Global (`guid` "-1") keep its globals between calls, and does the return message carry a string result back?
+2. Do `Wait.time` and `Wait.frames` callbacks scheduled from executed code run later?
+3. Can executed code add working controls: `UI.setXml` with `onClick`, or `createButton` on a spawned object with a click function in Global?
+4. Do event handlers defined this way ever fire (`onExternalMessage`, `onObjectDrop`)? If not, polling through execute is enough.
+5. If none of that holds, does "Save & Play" with Buddy's script as Global work on a Workshop table without touching the Workshop file, and what does the reload reset?
+6. What do the card and tile images show? Confirm card values per ID, the squares on each tile type, which end of each tile comes first and where the start and finish lines are.
+
+## Stages
+
+**A. Spike and transport.** Answer the open questions on the live game. Add an execute-and-return transport next to the existing bridge, tested against a mock TTS endpoint. Record the evidence.
+
+**B. Flamme Rouge on the Workshop table.**
+- The table profile for this mod, and a check that the live table matches it.
+- Track geometry: a world position for each square and lane, worked out from the tile positions. Check it with numbers: neighbouring squares are evenly spaced, including across tile joins.
+- The agent: seats, placement, Buddy's physical draws and commits, the player's commit spots, reveal, moving riders, slipstream, exhaustion cards, removing played cards and announcements.
+- The engine change for revealed values.
+- The Node side: table recognition, the Flamme Rouge loop, a rules-based Buddy first and then the local model.
+- A full live race against the rules-based Buddy, then one against the model. Signal Run's suite still passes.
+
+**C. Guided first round.** Buddy explains each phase as the player's first round goes along.
+
+## Done means
+
+- `npm test` passes, including the Signal Run suites.
+- From a freshly loaded Workshop table, the documented steps reach the finish of a race against the rules-based Buddy with no manual repair, and the result is announced.
+- Nothing from the mod is in Git.
+- The quick start says how to play it, and [validation.md](validation.md) says what was checked live and what wasn't.
