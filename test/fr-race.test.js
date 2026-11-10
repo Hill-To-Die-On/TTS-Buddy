@@ -61,7 +61,7 @@ test('a whole simulated race reaches the finish with the rules-based Buddy over 
   assert.equal(finish[0].winner, agent.winner);
   assert.ok(lines.includes('The race is on.'));
   assert.ok(lines.some(line => /won the race/.test(line)));
-  assert.ok(lines.every(line => !/—/.test(line)));
+  assert.ok(lines.every(line => !/\u2014/.test(line)));
 });
 
 test('Buddy places on the frontmost squares and plays its big cards in the run-in', async t => {

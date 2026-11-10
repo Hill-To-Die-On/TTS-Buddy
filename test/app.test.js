@@ -68,7 +68,36 @@ test('start-buddy --baseline races Flamme Rouge to the finish with the rules-bas
   assert.equal(records.at(-1).type, 'finish');
   assert.equal(records.at(-1).winner, agent.winner);
   assert.doesNotMatch(readFileSync(historyFile, 'utf8'), /"hand"|"committed"|"decks"|recycled/);
-  assert.ok(lines.every(line => !/—/.test(line) || /^Score Human/.test(line)), 'no em dashes in new text');
+  assert.ok(lines.every(line => !/\u2014/.test(line) || /^Score Human/.test(line)), 'no em dashes in new text');
+});
+
+test('when the agent disappears mid-race Buddy recognises the table again, reinstalls and carries on', async t => {
+  const agent = new FakeFlammeRouge();
+  const handler = tableHandler(agent);
+  const { stdin, lines, run } = await launch(t, handler);
+  let answered = '';
+  let reloaded = false;
+  const human = setInterval(() => {
+    if (!reloaded && agent.round === 2) {
+      reloaded = true;
+      handler.state.loaded = false;
+    }
+    const waiting = agent.waitingFor();
+    const command = { start: 'start', 'human-placement': 'ready', 'human-cards': 'reveal' }[waiting];
+    const key = `${agent.round}:${waiting}`;
+    if (command && key !== answered && lines.some(line => /Buddy joined Flamme Rouge/.test(line)) && handler.state.loaded) {
+      answered = key;
+      stdin.write(command + '\n');
+    }
+  }, 5);
+  t.after(() => clearInterval(human));
+  await until(() => lines.some(line => /won the race/.test(line)), 'the finish');
+  clearInterval(human);
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+  assert.equal(handler.state.installs, 2);
+  assert.equal(lines.filter(line => /Buddy joined Flamme Rouge/.test(line)).length, 2);
+  assert.ok(lines.some(line => /lost touch with its helper/.test(line)));
 });
 
 const signalRunSetup = {

@@ -62,6 +62,7 @@ export async function runBuddy({
   const recogniser = new Recogniser({ bridge, ...(loadSource && { loadSource }) });
   const context = { bridge, log, error, appendHistory, setLine, isStopped, stop, sleep, pollMs };
   let player;
+  let previous;
   try {
     listen();
     while (!stopped) {
@@ -83,8 +84,8 @@ export async function runBuddy({
         await runSignalRun({ ...context, player });
         break;
       }
-      const outcome = await runFlammeRouge({ ...context, player, client: recogniser.client, hello: table.hello });
-      if (outcome !== 'lost') break;
+      previous = await runFlammeRouge({ ...context, player, client: recogniser.client, hello: table.hello, previous });
+      if (!previous.lost) break;
       log('Buddy lost touch with its helper on the table and will look at the table again.');
     }
     return 0;
@@ -197,8 +198,9 @@ async function runSignalRun({ bridge, player, log, appendHistory, setLine, isSto
 }
 
 // Flamme Rouge on its Workshop table. With a model, Buddy picks its cards through the selected
-// provider; with --baseline (or no model), the rules-based Buddy plays.
-async function runFlammeRouge({ client, hello, player, log, appendHistory, setLine, stop, sleep, pollMs }) {
+// provider; with --baseline (or no model), the rules-based Buddy plays. Returns the session, which
+// says whether it ended because the table agent was lost.
+async function runFlammeRouge({ client, hello, player, previous, log, appendHistory, setLine, stop, sleep, pollMs }) {
   const choose = player.pick
     ? view => chooseFlammeRougeModel(view, player.pick)
     : async view => chooseRulesBased(view);
@@ -208,5 +210,7 @@ async function runFlammeRouge({ client, hello, player, log, appendHistory, setLi
     session.command(line);
   });
   log(`Buddy joined Flamme Rouge (${player.label}, table agent ${hello.agent}). Commands: ${flammeRougeCommands.join(', ')}.`);
-  return session.run({ pollMs, sleep });
+  if (previous) session.carryOver(previous);
+  await session.run({ pollMs, sleep });
+  return session;
 }

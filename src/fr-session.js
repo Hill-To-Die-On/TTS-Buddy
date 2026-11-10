@@ -7,6 +7,9 @@ export const flammeRougeCommands = ['start', 'ready', 'reveal', 'pause', 'resume
 const controlCommands = new Set(['start', 'ready', 'reveal', 'pause', 'resume']);
 const help = 'Commands: ' + flammeRougeCommands.join(', ') + '.';
 
+// The error Lua gives when the TTSBuddy global is gone, as after another table is loaded.
+const agentMissing = error => error.message.includes("nil value (global 'TTSBuddy')");
+
 // A reply that settles a request: the agent applied or rejected it, or refused it as malformed.
 // Anything else (a timeout, a script error, a reply Buddy can't read) leaves it unclear.
 const settled = reply => reply !== null && (reply.ok === false || reply.result === 'applied' || reply.result === 'rejected');
@@ -60,6 +63,17 @@ export class FlammeRougeSession {
     this.generation++;
     this.rejections = 0;
     if (this.pendingAct) this.pendingAct.attempts = 0;
+  }
+
+  // After the table is recognised again, a pause and an unconfirmed move carry over, so re-attaching
+  // never lets Buddy act without the player's resume or before the earlier move is settled.
+  carryOver(previous) {
+    this.pendingAct = previous.pendingAct;
+    this.controls = previous.controls;
+    if (previous.mode === 'paused') {
+      this.pause();
+      this.log('Buddy is still paused. Type resume to carry on.');
+    }
   }
 
   // A command typed in the Buddy window. Table commands are queued and sent on the next tick, so
@@ -133,7 +147,7 @@ export class FlammeRougeSession {
     try {
       return await this.client.call(request);
     } catch (error) {
-      if (/TTSBuddy/.test(error.message)) this.lost = true;
+      if (agentMissing(error)) this.lost = true;
       return null;
     }
   }
@@ -189,7 +203,7 @@ export class FlammeRougeSession {
       raw = await this.client.call({ op: 'view' });
     } catch (error) {
       this.pollFailures++;
-      if (/TTSBuddy/.test(error.message)) this.lost = true;
+      if (agentMissing(error)) this.lost = true;
       if (this.pollFailures === 2) this.log('Buddy lost contact with the table and is trying again.');
       if (this.pollFailures >= this.maxPollFailures) this.lost = true;
       return null;

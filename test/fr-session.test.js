@@ -252,3 +252,30 @@ test('a view Buddy cannot read is reported once and nothing is done with it', as
   assert.equal(lines.filter(line => /could not read/.test(line)).length, 1);
   assert.equal(buddy.lost, false);
 });
+
+test('a session that loses the table while paused hands its pause and unconfirmed move to the next one', async () => {
+  const client = scriptedClient({ view: () => view(), act: () => { throw Error('Table response timed out'); } });
+  const { buddy: first } = session(client, async () => '5:draw:S', { maxResends: 1 });
+  await first.tick();
+  assert.equal(first.mode, 'paused');
+  const sent = acts(client)[0];
+
+  const later = scriptedClient({ view: () => view(), act: applied });
+  const { buddy: next, lines } = session(later, async () => assert.fail('chose a new move before the old one was settled'));
+  next.carryOver(first);
+  assert.equal(next.mode, 'paused');
+  assert.match(lines.join('\n'), /still paused/);
+  await next.tick();
+  assert.equal(acts(later).length, 0, 'still paused after re-attaching');
+  next.command('resume');
+  await next.tick();
+  assert.equal(acts(later)[0].requestId, sent.requestId);
+  assert.equal(acts(later)[0].actionId, '5:draw:S');
+});
+
+test('an error from inside the agent is not mistaken for a lost agent', async () => {
+  const client = scriptedClient({ view: () => { throw Error("Table script error: attempt to call field 'tick' of TTSBuddy (a nil value)"); } });
+  const { buddy } = session(client, undefined, { maxPollFailures: 5 });
+  await buddy.tick();
+  assert.equal(buddy.lost, false);
+});
