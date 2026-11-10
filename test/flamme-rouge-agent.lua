@@ -97,6 +97,16 @@ eq(v0.track.length, 78); eq(v0.track.startArea, 5); eq(v0.track.finishLine, 73)
 eq(#v0.riders, 4); eq(v0.riders[1].id, 'human-R'); eq(v0.riders[1].pos, 0)
 has(text0, '"legalActions":[]'); has(text0, '"winner":null'); has(text0, '"seats":null')
 has(W.xml, 'onClick="TTSBuddyClick"'); has(W.xml, 'Start race')
+-- TTSBuddy.handle never raises: a failure anywhere, even while writing the reply, comes back as ok:false.
+local realHello = A.hello
+A.hello = function() error('boom') end
+local failed = call{op='hello', protocol=1, callId='e1'}; eq(failed.ok, false); eq(failed.callId, 'e1'); has(failed.error, 'boom')
+A.hello = function() return {bad=function() end} end
+local okCall, raw = pcall(TTSBuddy.handle, J.encode({op='hello', protocol=1, callId='e2'}))
+assert(okCall, 'handle raised: '..tostring(raw))
+local unwritable = J.decode(raw); eq(unwritable.ok, false); eq(unwritable.callId, 'e2'); eq(unwritable.protocol, 1)
+assert(pcall(TTSBuddy.handle, nil) and J.decode(TTSBuddy.handle(nil)).ok==false, 'a missing request is an error reply')
+A.hello = realHello
 print('Table agent protocol tests passed')
 
 -- Seats: the human is the host's colour and Buddy sits across. A colour with no seat needs attention.
