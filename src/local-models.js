@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
-import { chooseChatModel, chooseOllama } from './player.js';
+import { chooseChatModel, chooseOllama, pickChat, pickOllama } from './player.js';
 import { explainChat, explainOllama } from './tutor.js';
 
-// A prepared player chooses moves and can also explain tutorial steps with the same model.
-const withExplain = (choose, explain) => Object.assign(choose, { explain });
+// A prepared player chooses Signal Run moves, explains tutorial steps and answers any game's
+// lettered question (pick) with the same model.
+const prepared = (choose, explain, pick) => Object.assign(choose, { explain, pick });
 
 const ollama = 'http://127.0.0.1:11434';
 const lmStudio = 'http://127.0.0.1:1234';
@@ -75,9 +76,10 @@ function ollamaCandidate(model, size) {
     label: 'Ollama ' + model,
     priority: model === defaultModel ? 0 : 3,
     size,
-    prepare: async () => withExplain(
+    prepare: async () => prepared(
       (snapshot, timeoutMs) => chooseOllama(snapshot, { model, timeoutMs, contextLength }),
       step => explainOllama(step, { model, contextLength }),
+      question => pickOllama(question, { model, contextLength }),
     ),
   };
 }
@@ -97,9 +99,10 @@ function lmCandidate(model, key) {
         if (loaded.status !== 'loaded' || !loaded.instance_id) throw Error('model did not load');
         id = loaded.instance_id;
       }
-      return withExplain(
+      return prepared(
         (snapshot, timeoutMs) => chooseChatModel(snapshot, { model: id, baseUrl: lmStudio, key, timeoutMs, structured: true }),
         step => explainChat(step, { model: id, baseUrl: lmStudio, key, structured: true }),
+        question => pickChat(question, { model: id, baseUrl: lmStudio, key, structured: true }),
       );
     },
   };
@@ -148,9 +151,10 @@ export async function selectLocalPlayer({
       label: 'Unsloth Studio ' + model.id,
       priority: 2,
       size: 0,
-      prepare: async () => withExplain(
+      prepare: async () => prepared(
         (snapshot, timeoutMs) => chooseChatModel(snapshot, { model: model.id, baseUrl: unsloth, key: unslothKey, timeoutMs }),
         step => explainChat(step, { model: model.id, baseUrl: unsloth, key: unslothKey }),
+        question => pickChat(question, { model: model.id, baseUrl: unsloth, key: unslothKey }),
       ),
     });
   }
@@ -162,7 +166,7 @@ export async function selectLocalPlayer({
     try {
       const choose = await candidate.prepare();
       if (await choose(probe, probeTimeout) !== '1:2') throw Error('missed the winning move');
-      return { label: candidate.label, choose: snapshot => choose(snapshot), explain: choose.explain };
+      return { label: candidate.label, choose: snapshot => choose(snapshot), explain: choose.explain, pick: choose.pick };
     } catch (error) {
       failure = problem(error);
     } finally {

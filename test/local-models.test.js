@@ -132,6 +132,35 @@ test('a failed installed model offers a smaller alternative and declining leaves
   assert.match(logs.join('\n'), /ollama pull qwen2\.5:1\.5b/);
 });
 
+test('the selected provider also answers lettered questions from other games', async t => {
+  const question = { prompt: 'Pick a card for Flamme Rouge.', letters: ['A', 'B', 'C'], name: 'flamme_rouge_turn' };
+  const requests = mockServers(t, {
+    [lmStudio + '/api/v1/models']: () => ({ models: [{ ...lmModel, loaded_instances: [{ id: 'loaded-1' }] }] }),
+    [lmStudio + '/v1/chat/completions']: body => {
+      const choices = body.response_format.json_schema.schema.properties.choice.enum;
+      return chatReply(choices.length === 3 ? 'C' : choices.length === 1 ? 'A' : 'B');
+    },
+  });
+  const player = await selectLocalPlayer({ confirmDownload: assert.fail });
+  assert.equal(await player.pick(question), 'C');
+  const asked = requests.at(-1).body;
+  assert.equal(asked.response_format.json_schema.name, 'flamme_rouge_turn');
+  assert.match(asked.messages[0].content, /^Pick a card for Flamme Rouge\.\nUse the exact format/);
+});
+
+test('an Ollama provider picks letters with the same reduced context', async t => {
+  mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/generate']: body => {
+      assert.equal(body.options.num_ctx, 2048);
+      const choices = body.format.properties.choice.enum;
+      return { response: JSON.stringify({ choice: choices.length === 3 ? 'Z' : 'B' }) };
+    },
+  });
+  const player = await selectLocalPlayer({ confirmDownload: assert.fail });
+  await assert.rejects(() => player.pick({ prompt: 'x', letters: ['A', 'B', 'C'], name: 'flamme_rouge_turn' }), /Invalid model response/);
+});
+
 test('headless startup neither downloads nor suggests pulling an already installed model', async t => {
   const logs = [];
   mockServers(t, {

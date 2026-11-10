@@ -69,19 +69,35 @@ export function chooseBaseline(snapshot) {
   return ranked.map(card => `${snapshot.revision}:${card.slot}`).find(id => snapshot.legalActions.includes(id));
 }
 
-export function parseModelChoice(text, snapshot) {
+// Every game asks a local model the same kind of question: a prompt with lettered options, answered
+// with JSON naming one of the offered letters.
+export const optionLetters = count => Array.from({ length: count }, (_, index) => String.fromCharCode(65 + index));
+
+function choiceSchema(letters) {
+  return {
+    type: 'object',
+    properties: { choice: { type: 'string', enum: letters } },
+    required: ['choice'],
+    additionalProperties: false,
+  };
+}
+
+export function parseChoice(text, letters) {
   let response;
   try {
     response = JSON.parse(text);
   } catch {
     throw Error('Invalid model response');
   }
-  if (!response || typeof response.choice !== 'string' || !/^[A-Z]$/.test(response.choice)) {
+  if (!response || typeof response.choice !== 'string' || !/^[A-Z]$/.test(response.choice) || !letters.includes(response.choice)) {
     throw Error('Invalid model response');
   }
-  const actionId = snapshot.legalActions[response.choice.charCodeAt(0) - 65];
-  if (!actionId) throw Error('Invalid model response');
-  return actionId;
+  return response.choice;
+}
+
+export function parseModelChoice(text, snapshot) {
+  const letter = parseChoice(text, optionLetters(snapshot.legalActions.length));
+  return snapshot.legalActions[letter.charCodeAt(0) - 65];
 }
 
 export function publicDescription(snapshot) {
@@ -121,28 +137,29 @@ function modelTurn(snapshot) {
     `${option.letter}: ${option.card} -> Buddy ${option.buddy}, Human ${option.human}${option.buddy >= 7 ? ' (Buddy wins)' : ''}`
   ).join('\n');
   const prompt = `You are Buddy in Signal Run. First to 7 points wins. Choose the best legal action; take an immediate win. Jam reduces the human score by 1, minimum zero. Current score: Buddy ${snapshot.scores.buddy}, Human ${snapshot.scores.human}. Results after each legal play:\n${lines}\nReturn JSON with choice equal to one letter.`;
-  const schema = {
-    type: 'object',
-    properties: { choice: { type: 'string', enum: options.map(option => option.letter) } },
-    required: ['choice'],
-    additionalProperties: false,
-  };
-  return { prompt, schema };
+  return { prompt, letters: options.map(option => option.letter), name: 'signal_run_turn' };
 }
 
-export async function chooseOllama(snapshot, {
+const actionFor = (snapshot, letter) => snapshot.legalActions[letter.charCodeAt(0) - 65];
+
+// Asks an Ollama model to pick one of the question's letters.
+export async function pickOllama({ prompt, letters }, {
   model, timeoutMs = 30000, baseUrl = 'http://127.0.0.1:11434', contextLength,
 } = {}) {
   if (!model) throw Error('Choose a local Ollama model');
-  const { prompt, schema } = modelTurn(snapshot);
   const data = await generateOllama(baseUrl, timeoutMs, {
     model,
-    format: schema,
+    format: choiceSchema(letters),
     options: { temperature: 0, num_predict: 40, ...(contextLength && { num_ctx: contextLength }) },
     ...(contextLength && { think: false }),
     prompt,
   });
-  return parseModelChoice(data.response, snapshot);
+  return parseChoice(data.response, letters);
+}
+
+export async function chooseOllama(snapshot, options = {}) {
+  if (!options.model) throw Error('Choose a local Ollama model');
+  return actionFor(snapshot, await pickOllama(modelTurn(snapshot), options));
 }
 
 // One OpenAI-style chat completion against a local server (LM Studio or Unsloth Studio).
@@ -169,11 +186,15 @@ export async function chatComplete({ model, baseUrl, key, timeoutMs = 30000, con
   return data.choices?.[0]?.message?.content;
 }
 
-export async function chooseChatModel(snapshot, { model, baseUrl, key, timeoutMs = 30000, structured }) {
-  const { prompt, schema } = modelTurn(snapshot);
+// Asks an OpenAI-style local server (LM Studio or Unsloth Studio) to pick one of the question's letters.
+export async function pickChat({ prompt, letters, name }, { model, baseUrl, key, timeoutMs = 30000, structured }) {
   const content = await chatComplete({
-    model, baseUrl, key, timeoutMs, schema, structured, name: 'signal_run_turn', maxTokens: 96,
+    model, baseUrl, key, timeoutMs, schema: choiceSchema(letters), structured, name, maxTokens: 96,
     content: prompt + '\nUse the exact format {"choice":"<letter>"}, replacing <letter> with your chosen option.',
   });
-  return parseModelChoice(content, snapshot);
+  return parseChoice(content, letters);
+}
+
+export async function chooseChatModel(snapshot, options) {
+  return actionFor(snapshot, await pickChat(modelTurn(snapshot), options));
 }

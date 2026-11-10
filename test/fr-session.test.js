@@ -1,0 +1,299 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { chooseRulesBased } from '../src/flamme-rouge.js';
+import { FlammeRougeSession } from '../src/fr-session.js';
+
+const rider = (id, pos) => ({ id, team: id.split('-')[0], kind: id.split('-')[1], pos, lane: 1 });
+const view = (overrides = {}) => ({
+  ok: true, protocol: 1, game: 'flamme-rouge', matchId: 'm1', revision: 5,
+  phase: 'energy', status: 'running', busy: false, round: 1, waitingFor: 'buddy', note: 'Buddy is drawing.',
+  track: { length: 30, startArea: 5, finishLine: 25 },
+  riders: [rider('human-R', 4), rider('human-S', 3), rider('buddy-R', 5), rider('buddy-S', 5)],
+  you: { committed: {}, decks: {} },
+  legalActions: [{ id: '5:draw:R', type: 'draw', rider: 'R' }, { id: '5:draw:S', type: 'draw', rider: 'S' }],
+  announcements: [],
+  ...overrides,
+});
+
+// A client whose answers come from a script: one function per op, given the request.
+function scriptedClient(handlers) {
+  const calls = [];
+  return {
+    calls,
+    async call(request) {
+      calls.push(request);
+      const handler = handlers[request.op];
+      if (!handler) throw Error('Table response timed out');
+      return handler(request);
+    },
+  };
+}
+
+const applied = request => ({ ok: true, result: 'applied', revision: request.revision + 1 });
+
+function session(client, choose = async current => chooseRulesBased(current), options = {}) {
+  const lines = [];
+  const records = [];
+  const buddy = new FlammeRougeSession(client, choose, { log: line => lines.push(line), record: entry => records.push(entry), ...options });
+  return { buddy, lines, records };
+}
+
+const acts = client => client.calls.filter(request => request.op === 'act');
+
+test('Buddy acts on its turn with a new request ID and the view\'s match and revision', async () => {
+  const client = scriptedClient({ view: () => view(), act: applied });
+  const { buddy } = session(client);
+  await buddy.tick();
+  const [act] = acts(client);
+  assert.equal(act.actionId, '5:draw:R');
+  assert.equal(act.matchId, 'm1');
+  assert.equal(act.revision, 5);
+  assert.match(act.requestId, /^[0-9a-f-]{36}$/);
+  await buddy.tick();
+  const second = acts(client)[1];
+  assert.notEqual(second.requestId, act.requestId);
+});
+
+test('Buddy never acts while the table is paused or busy, or with nothing to do', async () => {
+  for (const change of [{ status: 'paused' }, { status: 'attention' }, { busy: true }, { legalActions: [] }]) {
+    const client = scriptedClient({ view: () => view(change), act: applied });
+    const { buddy } = session(client, async () => assert.fail('chose while it should wait'));
+    await buddy.tick();
+    assert.equal(acts(client).length, 0, JSON.stringify(change));
+  }
+});
+
+test('Buddy never acts while paused, but keeps watching the table', async () => {
+  const client = scriptedClient({ view: () => view(), act: applied });
+  const { buddy } = session(client);
+  buddy.command('pause');
+  await buddy.tick();
+  assert.equal(acts(client).length, 0);
+  assert.ok(client.calls.some(request => request.op === 'view'));
+});
+
+test('a decision that went stale while the model was thinking is dropped', async () => {
+  let release;
+  const client = scriptedClient({ view: () => view(), act: applied });
+  const { buddy } = session(client, () => new Promise(resolve => { release = resolve; }));
+  const turn = buddy.tick();
+  await new Promise(resolve => setImmediate(resolve));
+  buddy.command('pause');
+  release('5:draw:R');
+  await turn;
+  assert.equal(acts(client).length, 0, 'paused while thinking');
+
+  let revision = 5;
+  const moving = scriptedClient({ view: () => view({ revision, legalActions: [{ id: `${revision}:draw:R`, type: 'draw', rider: 'R' }] }), act: applied });
+  const { buddy: other } = session(moving, async current => { revision = 6; return current.legalActions[0].id; });
+  await other.tick();
+  assert.equal(acts(moving).length, 0, 'the table moved on while Buddy was thinking');
+});
+
+test('a lost reply re-sends the same request and never a different action', async () => {
+  let lose = 2;
+  let applies = 0;
+  const seen = new Set();
+  const client = scriptedClient({
+    view: () => view(),
+    act: request => {
+      if (!seen.has(request.requestId)) { seen.add(request.requestId); applies++; }
+      if (lose-- > 0) throw Error('Table response timed out');
+      return applied(request);
+    },
+  });
+  let decisions = 0;
+  const { buddy } = session(client, async current => { decisions++; return current.legalActions[decisions % 2].id; });
+  await buddy.tick();
+  await buddy.tick();
+  await buddy.tick();
+  const sent = acts(client);
+  assert.equal(sent.length, 3);
+  assert.equal(new Set(sent.map(request => request.requestId)).size, 1);
+  assert.equal(new Set(sent.map(request => request.actionId)).size, 1);
+  assert.equal(decisions, 1);
+  assert.equal(applies, 1);
+  assert.equal(buddy.mode, 'running');
+});
+
+test('after repeated unclear replies Buddy pauses, and on resume asks about the same move first', async () => {
+  let answer = false;
+  const client = scriptedClient({ view: () => view(), act: request => { if (!answer) throw Error('timed out'); return applied(request); } });
+  const { buddy, lines } = session(client, async () => '5:draw:S', { maxResends: 2 });
+  await buddy.tick();
+  await buddy.tick();
+  assert.equal(buddy.mode, 'paused');
+  assert.match(lines.join('\n'), /did not confirm/);
+  await buddy.tick();
+  assert.equal(acts(client).length, 2, 'nothing is sent while paused');
+  answer = true;
+  buddy.command('resume');
+  await buddy.tick();
+  const sent = acts(client);
+  assert.equal(sent.length, 3);
+  assert.equal(sent[2].requestId, sent[0].requestId);
+  assert.equal(sent[2].actionId, '5:draw:S');
+});
+
+test('a rejected move is not an error: Buddy looks again, and pauses only if it keeps happening', async () => {
+  const client = scriptedClient({ view: () => view(), act: () => ({ ok: true, result: 'rejected', reason: 'stale revision', revision: 6 }) });
+  const { buddy, lines } = session(client, undefined, { maxRejections: 3 });
+  await buddy.tick();
+  assert.equal(buddy.mode, 'running');
+  await buddy.tick();
+  await buddy.tick();
+  assert.equal(buddy.mode, 'paused');
+  assert.equal(new Set(acts(client).map(request => request.requestId)).size, 3, 'each look gets a new request');
+  assert.match(lines.join('\n'), /stale revision/);
+});
+
+test('a model failure or an action that was not offered pauses Buddy without acting', async () => {
+  for (const choose of [async () => { throw Error('Invalid model response'); }, async () => '5:fly']) {
+    const client = scriptedClient({ view: () => view(), act: applied });
+    const { buddy, lines } = session(client, choose);
+    await buddy.tick();
+    assert.equal(buddy.mode, 'paused');
+    assert.equal(acts(client).length, 0);
+    assert.match(lines.join('\n'), /resume/);
+  }
+});
+
+test('new announcements and note changes are printed once', async () => {
+  let current = view({ legalActions: [], announcements: [{ seq: 1, text: 'Round 1 begins.' }] });
+  const client = scriptedClient({ view: () => current });
+  const { buddy, lines } = session(client);
+  await buddy.tick();
+  await buddy.tick();
+  current = view({ legalActions: [], note: 'Buddy is drawing.', announcements: [{ seq: 1, text: 'Round 1 begins.' }, { seq: 2, text: 'Buddy drew for its Rouleur.' }] });
+  await buddy.tick();
+  assert.deepEqual(lines, ['Round 1 begins.', 'Buddy is drawing.', 'Buddy drew for its Rouleur.']);
+});
+
+test('window commands map to control requests, and an unclear reply re-sends the same request', async () => {
+  let lose = 1;
+  const client = scriptedClient({
+    view: () => view({ legalActions: [] }),
+    control: request => {
+      if (request.command === 'ready' && lose-- > 0) throw Error('timed out');
+      return { ok: true, result: 'applied', revision: 6 };
+    },
+  });
+  const { buddy, lines } = session(client);
+  for (const command of ['start', 'ready', 'reveal']) buddy.command(command);
+  await buddy.tick();
+  await buddy.tick();
+  const controls = client.calls.filter(request => request.op === 'control');
+  assert.deepEqual(controls.map(request => request.command), ['start', 'ready', 'ready', 'reveal']);
+  assert.equal(controls[1].requestId, controls[2].requestId);
+  assert.equal(new Set(controls.map(request => request.requestId)).size, 3);
+  assert.match(lines.join('\n'), /accepted start/);
+});
+
+test('pause and resume are local first and also sent to the table; status and stop stay local', async () => {
+  const client = scriptedClient({ view: () => view({ legalActions: [] }), control: () => ({ ok: true, result: 'applied', revision: 6 }) });
+  const { buddy, lines } = session(client);
+  buddy.command('status');
+  assert.match(lines.at(-1), /no view of the table yet/i);
+  await buddy.tick();
+  buddy.command('pause');
+  assert.equal(buddy.mode, 'paused');
+  buddy.command('resume');
+  assert.equal(buddy.mode, 'running');
+  buddy.command('status');
+  assert.match(lines.at(-1), /Round 1: choosing cards/);
+  buddy.command('dance');
+  assert.match(lines.at(-1), /Commands: start, ready, reveal, pause, resume, status, stop/);
+  buddy.command('stop');
+  assert.equal(buddy.stopped, true);
+  await buddy.tick();
+  assert.deepEqual(client.calls.filter(request => request.op === 'control').map(request => request.command), ['pause', 'resume']);
+});
+
+test('history gets each public round once and the finish once, with nothing from Buddy\'s hand', async () => {
+  const you = { hand: { rider: 'S', cards: [9, 9, 9, 9] }, committed: { R: 7 }, decks: { R: { draw: 3, recycled: [6, 6] } } };
+  const lastRound = { round: 1, moves: [{ rider: 'buddy-R', card: 5, from: 5, to: 10 }], exhausted: ['human-S'] };
+  let current = view({ legalActions: [], you, lastRound });
+  const client = scriptedClient({ view: () => current });
+  const { buddy, records } = session(client);
+  await buddy.tick();
+  await buddy.tick();
+  current = view({ legalActions: [], you, lastRound, phase: 'finished', winner: 'buddy', finishOrder: ['buddy-R', 'human-R'] });
+  await buddy.tick();
+  await buddy.tick();
+  assert.deepEqual(records.map(entry => entry.type), ['round', 'finish']);
+  assert.deepEqual(records[0].moves, lastRound.moves);
+  assert.deepEqual(records[0].exhausted, ['human-S']);
+  assert.equal(records[1].winner, 'buddy');
+  assert.doesNotMatch(JSON.stringify(records.map(({ time, ...entry }) => entry)), /"hand"|"committed"|"decks"|recycled|\b9\b|\b7\b/);
+});
+
+test('losing the agent ends the session so Buddy can recognise the table again', async () => {
+  const client = scriptedClient({ view: () => { throw Object.assign(Error("Buddy's table agent is not loaded"), { agentMissing: true }); } });
+  const { buddy } = session(client);
+  await buddy.tick();
+  assert.equal(buddy.lost, true);
+
+  const silent = scriptedClient({});
+  const { buddy: quiet, lines } = session(silent, undefined, { maxPollFailures: 3 });
+  await quiet.tick();
+  await quiet.tick();
+  assert.equal(quiet.lost, false);
+  await quiet.tick();
+  assert.equal(quiet.lost, true);
+  assert.equal(lines.filter(line => /lost contact/i.test(line)).length, 1);
+});
+
+test('a view Buddy cannot read is reported once and nothing is done with it', async () => {
+  const client = scriptedClient({ view: () => ({ ...view(), phase: 'sprinting' }), act: applied });
+  const { buddy, lines } = session(client);
+  await buddy.tick();
+  await buddy.tick();
+  assert.equal(acts(client).length, 0);
+  assert.equal(lines.filter(line => /could not read/.test(line)).length, 1);
+  assert.equal(buddy.lost, false);
+});
+
+test('a session that loses the table while paused hands its pause and unconfirmed move to the next one', async () => {
+  const client = scriptedClient({ view: () => view(), act: () => { throw Error('Table response timed out'); } });
+  const { buddy: first } = session(client, async () => '5:draw:S', { maxResends: 1 });
+  await first.tick();
+  assert.equal(first.mode, 'paused');
+  const sent = acts(client)[0];
+
+  const later = scriptedClient({ view: () => view(), act: applied });
+  const { buddy: next, lines } = session(later, async () => assert.fail('chose a new move before the old one was settled'));
+  next.carryOver(first);
+  assert.equal(next.mode, 'paused');
+  assert.match(lines.join('\n'), /still paused/);
+  await next.tick();
+  assert.equal(acts(later).length, 0, 'still paused after re-attaching');
+  next.command('resume');
+  await next.tick();
+  assert.equal(acts(later)[0].requestId, sent.requestId);
+  assert.equal(acts(later)[0].actionId, '5:draw:S');
+});
+
+test('an error from inside the agent is not mistaken for a lost agent', async () => {
+  const client = scriptedClient({ view: () => { throw Error("Table script error: attempt to call field 'tick' of TTSBuddy (a nil value)"); } });
+  const { buddy } = session(client, undefined, { maxPollFailures: 5 });
+  await buddy.tick();
+  assert.equal(buddy.lost, false);
+});
+
+test('a table that needs the player says so clearly, once each time it happens', async () => {
+  const seat = 'Sit at Red, Blue, Brown or Green. White has no seat at this table.';
+  let current = view({ legalActions: [], status: 'attention', note: seat });
+  const client = scriptedClient({ view: () => current, act: applied });
+  const { buddy, lines } = session(client, async () => assert.fail('acted while the table needed the player'));
+  await buddy.tick();
+  await buddy.tick();
+  current = view({ legalActions: [], note: 'Type start to begin.' });
+  await buddy.tick();
+  current = view({ legalActions: [], status: 'attention', note: 'Type start to begin.' });
+  await buddy.tick();
+  assert.deepEqual(lines, [
+    `Buddy needs you at the table: ${seat}`,
+    'Type start to begin.',
+    'Buddy needs you at the table: Type start to begin.',
+  ]);
+});
