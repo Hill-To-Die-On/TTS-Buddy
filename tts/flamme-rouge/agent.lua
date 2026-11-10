@@ -135,7 +135,7 @@ function A.start(st, T, P)
   st.seats = {human=host, buddy=P.opposite[host]}
   st.teams = {human=P.seatTeam[host], buddy=P.seatTeam[st.seats.buddy]}
   st.squares = FRT.squares(P, transforms)
-  st.matchId = 'fr-'..tostring(os.time())..'-'..tostring(math.random(100000, 999999))
+  st.matchId = string.format('fr-%d-%d', math.floor(os.time()), math.random(100000, 999999))
   st.engine = FR.new{track=FR.avenueCorsoPaseo().track, matchId=st.matchId, first='human', physical=true, shuffle=function() end}
   st.buddy = {committed={}, decks={R={draw=15, recycled={}}, S={draw=15, recycled={}}}}
   for _,kind in ipairs(A.KINDS) do
@@ -249,13 +249,14 @@ local function commit(st, T, P, slot)
   local chosen = hand.cards[slot]
   local d = st.buddy.decks[kind]
   local stack = 0
+  -- Instant moves: a hand zone keeps re-laying out its cards, so a smooth move never leaves the hand (seen live).
   for i,c in ipairs(hand.cards) do
     local obj = T.get(c.guid)
     if i==slot then
-      if obj then T.place(obj, lift(spots.commit, P.tableY+0.3), rotY, true, true) end
+      if obj then T.place(obj, lift(spots.commit, P.tableY+0.3), rotY, true, false) end
     else
       stack = stack+1
-      if obj then T.place(obj, lift(spots.recycle, P.tableY+0.2+0.1*stack), rotY, false, true) end
+      if obj then T.place(obj, lift(spots.recycle, P.tableY+0.2+0.1*stack), rotY, false, false) end
       d.recycled[#d.recycled+1] = c.value
     end
   end

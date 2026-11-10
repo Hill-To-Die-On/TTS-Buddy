@@ -5,7 +5,7 @@ local bundle = assert(arg and arg[1], 'run this through src/run-lua.js, which bu
 dofile(bundle)
 dofile('test/fake-tts.lua')
 local J, P, FRT, A = Workshop.json, FlammeRougeProfile, FlammeRougeTable, FlammeRougeAgent
-os.time = function() return 1794310000 end
+os.time = function() return 1794310000.63625 end -- MoonSharp's os.time() has a fraction (seen live)
 local function eq(a,b,label) assert(a==b,(label or 'value')..': '..tostring(a)..' ~= '..tostring(b)) end
 local function has(text, part, label) assert(type(text)=='string' and string.find(text, part, 1, true), (label or 'text')..': "'..tostring(text)..'" lacks "'..part..'"') end
 local squares = FRT.squares(P, FRT.profileTransforms(P))
@@ -124,7 +124,7 @@ fresh()
 r = control('start', 's1'); eq(r.result, 'applied'); eq(r.reason, '', 'an applied request has an empty reason')
 v = view()
 eq(v.phase, 'placement'); eq(v.waitingFor, 'human-placement'); eq(v.seats.human, 'Red'); eq(v.seats.buddy, 'Green')
-has(v.matchId, 'fr-1794310000-')
+has(v.matchId, 'fr-1794310000-'); assert(not string.find(v.matchId, '.', 1, true), 'whole seconds in the match ID')
 eq(#W.lines, 4, 'all four commit spots are outlined')
 local again = control('start', 's1'); eq(again.result, 'applied'); eq(again.revision, r.revision, 'a repeated request returns the first result')
 eq(view().revision, v.revision, 'and does nothing else')

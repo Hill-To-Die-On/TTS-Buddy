@@ -27,7 +27,8 @@ function FakeTTS.new(opts)
     obj.getGUID = function() return obj.guid end
     obj.getPosition = function() return copy(obj.pos) end
     obj.setPosition = function(v) obj.pos=vec(v); return true end
-    obj.setPositionSmooth = function(v) obj.pos=vec(v); return true end
+    -- As on the live table: a hand zone keeps re-laying out its cards, so only an instant move takes one out.
+    obj.setPositionSmooth = function(v) if not (obj.type=='Card' and W.handOf(obj)) then obj.pos=vec(v) end; return true end
     obj.getRotation = function() return copy(obj.rot) end
     obj.setRotation = function(v) setRot(v); return true end
     obj.setRotationSmooth = function(v) setRot(v); return true end
