@@ -1,0 +1,11 @@
+[
+  "tts/workshop/json.lua",
+  "tts/workshop/geometry.lua",
+  "tts/workshop/protocol.lua",
+  "tts/workshop/tts.lua",
+  "tts/flamme-rouge/rules.lua",
+  "tts/flamme-rouge/profile.lua",
+  "tts/flamme-rouge/workshop-table.lua",
+  "tts/flamme-rouge/agent.lua",
+  "tts/flamme-rouge/main.lua"
+]

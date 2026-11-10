@@ -1,0 +1,98 @@
+-- A thin, game-independent wrapper over the Tabletop Simulator API, read at call time so the same code runs in
+-- TTS and against the fake table in the tests. Object methods use TTS's dot-call style.
+Workshop = Workshop or {}
+
+local function vec(v) if v then return {x=v.x or v[1] or 0, y=v.y or v[2] or 0, z=v.z or v[3] or 0} end end
+local function kind(obj) return obj.type or obj.tag end
+
+function Workshop.tts()
+  local T = {}
+  function T.get(guid) if getObjectFromGUID then return getObjectFromGUID(guid) end end
+  function T.objects()
+    if getObjects then return getObjects() end
+    if getAllObjects then return getAllObjects() end
+    return {}
+  end
+  function T.guid(obj) return obj.getGUID() end
+  function T.position(obj) return vec(obj.getPosition()) end
+  function T.transform(obj)
+    local s = vec(obj.getScale()) or {x=1}
+    return {pos=vec(obj.getPosition()), rot=vec(obj.getRotation()), scale=s.x}
+  end
+  function T.isCard(obj) return kind(obj)=='Card' end
+  function T.isDeck(obj) return kind(obj)=='Deck' end
+  function T.faceDown(obj) return obj.is_face_down==true end
+  function T.settled(obj) return obj.resting~=false and obj.held_by_color==nil end
+  function T.cardId(obj)
+    local data = obj.getData and obj.getData()
+    return data and tonumber(data.CardID)
+  end
+  function T.count(obj)
+    if T.isDeck(obj) then return obj.getQuantity() end
+    return 1
+  end
+  -- Place an object at rest: position {x,y,z}, rotY, and face down or face up (cards).
+  function T.place(obj, pos, rotY, faceDown, smooth)
+    local rot = {x=0, y=rotY or 0, z=faceDown and 180 or 0}
+    if smooth and obj.setPositionSmooth then
+      obj.setRotationSmooth(rot, false, true); obj.setPositionSmooth(pos, false, true)
+    else
+      obj.setRotation(rot); obj.setPosition(pos)
+    end
+  end
+  function T.move(obj, pos) if obj.setPositionSmooth then obj.setPositionSmooth(pos, false, true) else obj.setPosition(pos) end end
+  function T.flip(obj) obj.flip() end
+  -- Take the top card of a deck (or a loose card itself) and put it at pos, face up or down.
+  function T.takeTop(pile, pos, rotY, faceDown)
+    if T.isDeck(pile) then
+      return pile.takeObject({position=pos, rotation={x=0, y=rotY or 0, z=faceDown and 180 or 0}, smooth=false, top=true})
+    end
+    T.place(pile, pos, rotY, faceDown, false)
+    return pile
+  end
+  function T.shuffle(obj) if T.isDeck(obj) then obj.shuffle() end end
+  function T.group(list)
+    if #list<2 or not group then return list[1] end
+    local out = group(list)
+    return (type(out)=='table' and out[1]) or list[1]
+  end
+  function T.hasHand(colour)
+    local p = Player and Player[colour]
+    if not p or not p.getHandTransform then return false end
+    local ok, t = pcall(p.getHandTransform)
+    return ok and t~=nil
+  end
+  function T.hand(colour)
+    local p = Player and Player[colour]
+    local ok, t = pcall(function() return p.getHandTransform() end)
+    if ok and t then local pos, rot = vec(t.position), vec(t.rotation); return {x=pos.x, y=pos.y, z=pos.z, rotY=rot.y} end
+  end
+  function T.host()
+    if not (Player and Player.getPlayers) then return nil end
+    for _,p in ipairs(Player.getPlayers()) do if p.host then return p.color end end
+  end
+  function T.say(text, loud)
+    if loud and broadcastToAll then broadcastToAll(text, {1, 1, 1})
+    elseif printToAll then printToAll(text, {0.9, 0.9, 0.9}) end
+  end
+  function T.now()
+    if Time and Time.time then return Time.time end
+    return os.clock()
+  end
+  function T.later(fn, seconds)
+    if Wait and Wait.time then return pcall(Wait.time, fn, seconds) end
+    return false
+  end
+  function T.lines(lines)
+    if Global and Global.setVectorLines then pcall(Global.setVectorLines, lines) end
+  end
+  function T.existingLines()
+    if Global and Global.getVectorLines then
+      local ok, lines = pcall(Global.getVectorLines)
+      if ok and type(lines)=='table' then return lines end
+    end
+    return {}
+  end
+  function T.ui(xml) if UI and UI.setXml then pcall(UI.setXml, xml) end end
+  return T
+end

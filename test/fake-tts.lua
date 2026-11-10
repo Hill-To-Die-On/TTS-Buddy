@@ -1,0 +1,157 @@
+-- A small fake of the Tabletop Simulator API for the table agent tests: objects with positions, rotations, GUIDs,
+-- face-down state, card IDs, decks and hand zones. Builds an original fixture of the Flamme Rouge table from the
+-- profile (deck orders are chosen by each test). Object methods use TTS's dot-call style.
+FakeTTS = {}
+
+local function copy(v) if type(v)~='table' then return v end local out={} for k,x in pairs(v) do out[k]=copy(x) end return out end
+local function vec(v) return {x=v.x or v[1] or 0, y=v.y or v[2] or 0, z=v.z or v[3] or 0} end
+local function downOf(rot) local z=(rot.z or 0)%360; return z>90 and z<270 end
+
+function FakeTTS.new(opts)
+  opts = opts or {}
+  local W = {objects={}, byGuid={}, time=0, said={}, lines=nil, xml=nil, reads={}, nextGuid=1, hands={}, players=opts.players or {{color='Red', host=true}}, waits={}}
+
+  function W.newGuid() W.nextGuid=W.nextGuid+1; return string.format('f%05d', W.nextGuid) end
+  local function register(obj) W.objects[#W.objects+1]=obj; W.byGuid[obj.guid]=obj; return obj end
+  local function unregister(obj)
+    W.byGuid[obj.guid]=nil
+    for i,o in ipairs(W.objects) do if o==obj then table.remove(W.objects, i); break end end
+  end
+  W.shuffle = function(list) end
+
+  function W.make(o)
+    local obj = {guid=o.guid or W.newGuid(), type=o.type, name=o.name or o.type, resting=true, held_by_color=nil,
+      pos=vec(o.pos), rot=vec(o.rot or {x=0,y=0,z=0}), scale=o.scale or 1, cardId=o.cardId, cards=o.cards and copy(o.cards), locked=o.locked}
+    obj.is_face_down = downOf(obj.rot)
+    local function setRot(v) obj.rot=vec(v); obj.is_face_down=downOf(obj.rot) end
+    obj.getGUID = function() return obj.guid end
+    obj.getPosition = function() return copy(obj.pos) end
+    obj.setPosition = function(v) obj.pos=vec(v); return true end
+    obj.setPositionSmooth = function(v) obj.pos=vec(v); return true end
+    obj.getRotation = function() return copy(obj.rot) end
+    obj.setRotation = function(v) setRot(v); return true end
+    obj.setRotationSmooth = function(v) setRot(v); return true end
+    obj.getScale = function() return {x=obj.scale, y=1, z=obj.scale} end
+    obj.flip = function() setRot({x=obj.rot.x, y=obj.rot.y, z=obj.is_face_down and 0 or 180}); return true end
+    obj.getData = function()
+      W.reads[#W.reads+1] = {guid=obj.guid, faceDown=obj.is_face_down, inHand=W.handOf(obj), type=obj.type, cardId=obj.cardId}
+      if obj.type=='Card' then return {Name='Card', CardID=obj.cardId} end
+      if obj.type=='Deck' then return {Name='Deck', DeckIDs=copy(obj.cards)} end
+      return {Name=obj.name}
+    end
+    obj.destruct = function() unregister(obj); return true end
+    if obj.type=='Deck' then
+      obj.getQuantity = function() return #obj.cards end
+      obj.shuffle = function() W.shuffle(obj.cards); return true end
+      obj.takeObject = function(p)
+        p = p or {}
+        local id = table.remove(obj.cards, 1)
+        local card = W.make{type='Card', cardId=id, pos=p.position or obj.pos, rot=p.rotation or obj.rot}
+        if #obj.cards==1 then
+          obj.remainder = W.make{type='Card', cardId=obj.cards[1], pos=obj.pos, rot=obj.rot}
+          unregister(obj)
+        end
+        return card
+      end
+    end
+    return register(obj)
+  end
+
+  -- Hand zones: boxes on the table. A card inside one is in that colour's hand.
+  function W.addHand(colour, h) W.hands[colour]={x=h.x, y=h.y, z=h.z, rotY=h.rotY, sx=h.sx or 14, sz=h.sz or 3.6} end
+  function W.handOf(obj)
+    for colour,h in pairs(W.hands) do
+      if math.abs(obj.pos.x-h.x)<=h.sx/2 and math.abs(obj.pos.z-h.z)<=h.sz/2 then return colour end
+    end
+  end
+  function W.handObjects(colour)
+    local out = {}
+    for _,o in ipairs(W.objects) do if o.type=='Card' and W.handOf(o)==colour then out[#out+1]=o end end
+    return out
+  end
+
+  function W.at(x, z, r, kind)
+    local out = {}
+    for _,o in ipairs(W.objects) do
+      if (not kind or o.type==kind) and math.sqrt((o.pos.x-x)^2+(o.pos.z-z)^2)<=(r or 1) then out[#out+1]=o end
+    end
+    table.sort(out, function(a,b) return a.pos.y>b.pos.y end)
+    return out
+  end
+
+  function W.install()
+    getObjectFromGUID = function(guid) return W.byGuid[guid] end
+    getObjects = function() local out={} for i,o in ipairs(W.objects) do out[i]=o end return out end
+    getAllObjects = nil
+    broadcastToAll = function(text) W.said[#W.said+1]={text=text, loud=true} end
+    printToAll = function(text) W.said[#W.said+1]={text=text, loud=false} end
+    Time = {time=W.time}
+    Wait = opts.wait and {time=function(fn, s) W.waits[#W.waits+1]={fn=fn, at=W.time+s}; return #W.waits end} or nil
+    Global = {getVectorLines=function() return copy(W.lines or {}) end, setVectorLines=function(l) W.lines=copy(l) end}
+    UI = {setXml=function(xml) W.xml=xml end}
+    group = function(list)
+      local ids, first = {}, list[1]
+      for _,o in ipairs(list) do
+        if o.type=='Deck' then for _,id in ipairs(o.cards) do ids[#ids+1]=id end else ids[#ids+1]=o.cardId end
+      end
+      local deck = W.make{type='Deck', cards=ids, pos=first.pos, rot=first.rot}
+      for _,o in ipairs(list) do unregister(o) end
+      return {deck}
+    end
+    Player = {getPlayers=function()
+      local out = {}
+      for _,p in ipairs(W.players) do out[#out+1]={color=p.color, host=p.host, seated=true} end
+      return out
+    end}
+    for colour,h in pairs(W.hands) do
+      Player[colour] = {color=colour,
+        getHandTransform=function() return {position={x=h.x, y=h.y, z=h.z}, rotation={x=0, y=h.rotY, z=0}, scale={x=h.sx, y=7, z=h.sz}} end,
+        getHandObjects=function() return W.handObjects(colour) end}
+    end
+  end
+
+  function W.advance(seconds)
+    W.time = W.time+seconds
+    if Time then Time.time = W.time end
+    local due = {}
+    for i=#W.waits,1,-1 do if W.waits[i].at<=W.time then due[#due+1]=table.remove(W.waits, i) end end
+    for i=#due,1,-1 do due[i].fn() end
+  end
+  return W
+end
+
+-- The Flamme Rouge table from the profile. decks = {['red-R']={ids top first}, ...} overrides the default order.
+function FakeTTS.flammeRouge(P, opts)
+  opts = opts or {}
+  local W = FakeTTS.new(opts)
+  for _,t in ipairs(P.tiles) do
+    W.make{guid=t.guid, type='Tile', name='Custom_Token', pos={x=t.x, y=P.tableY, z=t.z}, rot={x=0, y=t.rotY, z=t.rotZ}, scale=t.scale, locked=true}
+  end
+  local function blockIds(team, kind)
+    for _,b in ipairs(P.cardBlocks) do
+      if b.team==team and b.kind==kind then
+        local ids = {}
+        for copyNo=1,3 do for i=1,#b.values do ids[#ids+1]=b.first+i-1 end end
+        return ids
+      end
+    end
+  end
+  for team,t in pairs(P.teams) do
+    W.make{guid=t.board, type='Board', name='Custom_Token', pos={x=t.R.deckPos.x/2+t.S.deckPos.x/2, y=P.tableY, z=t.R.deckPos.z}, locked=true}
+    local facing = t.toward==-1 and 0 or 180
+    for _,kind in ipairs({'R','S'}) do
+      local r = t[kind]
+      W.make{guid=r.figurine, type='Figurine', name='Figurine_Custom', pos={x=r.start.x, y=P.tableY, z=r.start.z}}
+      W.make{guid=r.deck, type='Deck', cards=(opts.decks and opts.decks[team..'-'..kind]) or blockIds(team, kind),
+        pos={x=r.deckPos.x, y=P.tableY+0.2, z=r.deckPos.z}, rot={x=0, y=facing, z=180}}
+    end
+  end
+  for kind,e in pairs(P.exhaustion) do
+    local ids = {} for i=1,30 do ids[i]=e.cardId end
+    W.make{guid=e.deck, type='Deck', cards=ids, pos={x=e.pos.x, y=P.tableY+0.2, z=e.pos.z}, rot={x=0, y=180, z=180}}
+  end
+  -- A reference card at each end of one board, as on the real table.
+  W.make{type='Card', cardId=400, pos={x=10.46, y=P.tableY, z=18.83}, locked=true}
+  for colour,h in pairs(P.hands) do W.addHand(colour, {x=h.x, y=h.y, z=h.z, rotY=h.rotY}) end
+  return W
+end

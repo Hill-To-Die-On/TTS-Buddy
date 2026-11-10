@@ -1,6 +1,30 @@
 import {spawnSync} from 'node:child_process';
-for (const [file,marker] of [['test/rules.lua','Rule preview checks passed'],['test/table.lua','Signal Run tutorial table tests passed'],['test/presentation.lua','Physical marker presentation tests passed'],['test/tutorial.lua','Flamme Rouge tutorial tests passed'],['test/flamme-rouge.lua','20 seeded Flamme Rouge races passed']]) {
- const result=spawnSync(process.execPath,['node_modules/fengari-node-cli/src/lua-cli.js',file],{encoding:'utf8'});
- process.stdout.write(result.stdout || ''); process.stderr.write(result.stderr || '');
- if(result.error || result.status!==0 || !(result.stdout || '').includes(marker)) process.exit(1);
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+
+// The Flamme Rouge table agent is tested as the single chunk Buddy's host sends to the game: the files listed in
+// tts/flamme-rouge/agent-files.json, read in order and joined with newlines.
+const agentFiles = JSON.parse(readFileSync('tts/flamme-rouge/agent-files.json', 'utf8'));
+const bundleDir = mkdtempSync(join(tmpdir(), 'tts-buddy-agent-'));
+const bundle = join(bundleDir, 'flamme-rouge-agent.lua');
+writeFileSync(bundle, agentFiles.map(file => readFileSync(file, 'utf8')).join('\n'));
+
+const suites = [
+  ['test/rules.lua', 'Rule preview checks passed'],
+  ['test/table.lua', 'Signal Run tutorial table tests passed'],
+  ['test/presentation.lua', 'Physical marker presentation tests passed'],
+  ['test/tutorial.lua', 'Flamme Rouge tutorial tests passed'],
+  ['test/flamme-rouge.lua', '20 seeded Flamme Rouge races passed'],
+  ['test/workshop.lua', 'Workshop geometry tests passed'],
+  ['test/flamme-rouge-table.lua', 'Workshop seat and spot tests passed'],
+  ['test/flamme-rouge-agent.lua', 'Table agent control tests passed', [bundle]],
+];
+let failed = false;
+for (const [file, marker, args = []] of suites) {
+  const result = spawnSync(process.execPath, ['node_modules/fengari-node-cli/src/lua-cli.js', file, ...args], {encoding: 'utf8'});
+  process.stdout.write(result.stdout || ''); process.stderr.write(result.stderr || '');
+  if (result.error || result.status !== 0 || !(result.stdout || '').includes(marker)) { failed = true; break; }
 }
+rmSync(bundleDir, {recursive: true, force: true});
+if (failed) process.exit(1);
