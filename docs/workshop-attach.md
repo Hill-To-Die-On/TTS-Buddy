@@ -76,6 +76,11 @@ The table side and the Node side are built separately against this contract. Cha
 
 **Entry point.** The agent defines one global table, `TTSBuddy`, with `TTSBuddy.handle(requestJson)`, which takes a JSON string and returns a JSON string. Node sends `return TTSBuddy.handle(<Lua string>)` through "Execute Lua Code" and reads the string from the return message. Only one request is in flight at a time. Every request has `op` and `protocol: 1`, and every response has `ok` and echoes `callId` when the request carried one, so Node can match a reply to its request.
 
+**What the live game requires** (checked on the loaded Workshop table, TTS 14.2.2, 10 November 2026):
+- An execute request must carry an integer `returnID`. TTS then replies with message 5 carrying the same `returnID` and the `returnValue`. Without a `returnID` there is no reply at all. Use a fresh `returnID` per request to match replies.
+- If the Lua raises an error, the return message arrives with no `returnValue`, and a separate error message (inbound message 3) follows with the text but no `returnID`. So the script Node sends wraps the call in `pcall` and returns the error as a JSON value. An inbound error message is a diagnostic, never the reply to a request.
+- `print` output arrives as inbound message 2 and is ignored.
+
 **Agent source.** `tts/flamme-rouge/agent-files.json` lists, in load order, the Lua files that make up the agent, as paths from the repository root. Node reads those files, joins them with newlines and sends the result once when it attaches. Loading it twice must be harmless.
 
 **Fallback.** If executed code turns out not to persist, the same agent is installed as the Global script by "Save & Play", and `onExternalMessage` passes `requestJson` to `TTSBuddy.handle` and sends back `{callId, responseJson}`. Node hides the difference behind one `call(request)` function.
@@ -125,8 +130,10 @@ An `act` is rejected unless Buddy is running, `matchId` and `revision` match and
 
 ## Open questions for the spike
 
-1. Does Lua sent with "Execute Lua Code" to Global (`guid` "-1") keep its globals between calls, and does the return message carry a string result back?
-2. Do `Wait.time` and `Wait.frames` callbacks scheduled from executed code run later?
+Questions 1 and 2 were answered on 10 November 2026 with a read-only probe on the live Workshop table (117 objects, stub Global script, host seated at White). So the execute route works and the "Save & Play" fallback isn't needed.
+
+1. **Answered: yes.** Lua sent with "Execute Lua Code" to Global (`guid` "-1") keeps its globals and functions between calls, and the return message carries a string result back. `JSON.encode` is available.
+2. **Answered: yes for `Wait.time`.** A callback scheduled from executed code ran half a second later. `Wait.frames` wasn't tried.
 3. Can executed code add working controls: `UI.setXml` with `onClick`, or `createButton` on a spawned object with a click function in Global?
 4. Do event handlers defined this way ever fire (`onExternalMessage`, `onObjectDrop`)? If not, polling through execute is enough.
 5. If none of that holds, does "Save & Play" with Buddy's script as Global work on a Workshop table without touching the Workshop file, and what does the reload reset?
