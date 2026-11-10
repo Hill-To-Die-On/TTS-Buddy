@@ -34,7 +34,14 @@ test('model loading leaves redirected output free of animation', () => {
   stop();
 });
 
-function runLauncher(t, { entry, nodeInstalled = true } = {}) {
+test('the real entry point starts and explains missing settings without opening a port', () => {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('TTS_BUDDY_')));
+  const result = spawnSync(process.execPath, ['src/index.js'], { env, encoding: 'utf8', timeout: 10000, windowsHide: true });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /Set TTS_BUDDY_MODEL to an installed local Ollama model, or start with --baseline\./);
+});
+
+function runLauncher(t, { entry, nodeInstalled = true, args = [] } = {}) {
   const parent = realpathSync(tmpdir());
   const workspace = mkdtempSync(join(parent, 'tts-buddy-launcher-'));
   t.after(() => {
@@ -50,7 +57,7 @@ function runLauncher(t, { entry, nodeInstalled = true } = {}) {
   const systemDir = join(process.env.SystemRoot, 'System32');
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== 'path'));
   env.Path = nodeInstalled ? `${dirname(process.execPath)};${systemDir}` : systemDir;
-  return spawnSync(join(systemDir, 'cmd.exe'), ['/d', '/c', 'start-buddy.cmd'], {
+  return spawnSync(join(systemDir, 'cmd.exe'), ['/d', '/c', 'start-buddy.cmd', ...args], {
     cwd: workspace,
     env,
     encoding: 'utf8',
@@ -83,4 +90,11 @@ test('Windows launcher retains the error and exit code with redirected output', 
   assert.match(result.stdout, /Starting TTS Buddy/);
   assert.match(result.stderr, /Model startup failed/);
   assert.doesNotMatch(result.stdout, /Press Enter/);
+});
+
+test('Windows launcher passes --baseline through to Buddy for either game', windowsOnly, t => {
+  const result = runLauncher(t, { entry: 'console.log(JSON.stringify(process.argv.slice(2)));', args: ['--baseline'] });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /\["--local","--baseline"\]/);
 });

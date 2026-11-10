@@ -20,12 +20,14 @@ export async function mockTts(t, onMessage = () => {}) {
   const tts = {
     port: server.address().port,
     received,
+    // A port number, or a function that returns one once Buddy's bridge is listening.
     set callbackPort(port) { callbackPort = port; },
     // TTS opens a new connection for each message it sends.
     send(message) {
       const text = typeof message === 'string' ? message : JSON.stringify(message);
+      const port = typeof callbackPort === 'function' ? callbackPort() : callbackPort;
       return new Promise(resolve => {
-        const socket = net.createConnection({ host: '127.0.0.1', port: callbackPort }, () => socket.end(text));
+        const socket = net.createConnection({ host: '127.0.0.1', port }, () => socket.end(text));
         socket.on('close', resolve);
         socket.on('error', resolve);
       });

@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PassThrough, Writable } from 'node:stream';
+import test from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { runBuddy } from '../src/app.js';
+import { Bridge } from '../src/bridge.js';
+import { FakeFlammeRouge, tableHandler } from './fake-flamme-rouge.js';
+import { mockTts } from './mock-tts.js';
+
+async function until(predicate, what, timeoutMs = 8000) {
+  const end = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() > end) throw Error('Timed out waiting for ' + what);
+    await sleep(5);
+  }
+}
+
+// Buddy as the launcher runs it, against a mock TTS endpoint on ephemeral ports.
+async function launch(t, onMessage, options = {}) {
+  const tts = await mockTts(t, onMessage);
+  const bridge = new Bridge({ callbackPort: 0, ttsPort: tts.port, timeoutMs: 300 });
+  tts.callbackPort = () => bridge.server.address().port;
+  const dir = mkdtempSync(join(tmpdir(), 'tts-buddy-app-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const stdin = new PassThrough();
+  const lines = [];
+  const historyFile = join(dir, 'history.jsonl');
+  const run = runBuddy({
+    argv: ['--local', '--baseline'], env: {}, stdin, stdout: new Writable({ write: (_chunk, _encoding, done) => done() }),
+    log: line => lines.push(String(line)), error: line => lines.push(String(line)), bridge,
+    loadSource: async () => 'TTSBuddy = TTSBuddy or {}', pollMs: 5, recheckMs: 5, historyFile,
+    selectPlayer: async () => assert.fail('the baseline needs no model'),
+    ...options,
+  });
+  return { tts, stdin, lines, run, historyFile };
+}
+
+test('start-buddy --baseline races Flamme Rouge to the finish with the rules-based Buddy', async t => {
+  const agent = new FakeFlammeRouge();
+  const handler = tableHandler(agent);
+  const { stdin, lines, run, historyFile } = await launch(t, handler);
+  let answered = '';
+  const human = setInterval(() => {
+    const waiting = agent.waitingFor();
+    const command = { start: 'start', 'human-placement': 'ready', 'human-cards': 'reveal' }[waiting];
+    const key = `${agent.round}:${waiting}`;
+    if (command && key !== answered && lines.some(line => /Buddy joined Flamme Rouge/.test(line))) {
+      answered = key;
+      stdin.write(command + '\n');
+    }
+  }, 5);
+  t.after(() => clearInterval(human));
+  await until(() => lines.some(line => /won the race/.test(line)), 'the finish');
+  clearInterval(human);
+  stdin.write('status\n');
+  await until(() => lines.some(line => /race finished/.test(line)), 'the status line');
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+
+  assert.equal(handler.state.installs, 1);
+  assert.match(lines.join('\n'), /Buddy joined Flamme Rouge \(deterministic, table agent fake-agent 1\)\. Commands: start, ready, reveal, pause, resume, status, stop\./);
+  const records = readFileSync(historyFile, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  assert.ok(records.length >= 2);
+  assert.ok(records.every(entry => entry.game === 'flamme-rouge'));
+  assert.equal(records.at(-1).type, 'finish');
+  assert.equal(records.at(-1).winner, agent.winner);
+  assert.doesNotMatch(readFileSync(historyFile, 'utf8'), /"hand"|"committed"|"decks"|recycled/);
+  assert.ok(lines.every(line => !/—/.test(line) || /^Score Human/.test(line)), 'no em dashes in new text');
+});
+
+const signalRunSetup = {
+  protocol: 1, matchId: '', revision: 0, phase: 'setup', activeSeat: 'human', scores: { human: 0, buddy: 0 },
+  hand: {}, legalActions: {}, previews: {}, status: 'paused',
+};
+
+test('Signal Run still runs its own loop unchanged after recognition', async t => {
+  const inspects = [];
+  const scripts = [];
+  const { stdin, lines, run } = await launch(t, (message, tts) => {
+    if (message.messageID === 3) {
+      scripts.push(message.script);
+      const nonce = /tts-buddy-probe:([0-9a-f-]+):/.exec(message.script)[1];
+      tts.send({ messageID: 5, returnValue: `tts-buddy-probe:${nonce}:signal-run` });
+    }
+    if (message.messageID === 2) {
+      inspects.push(message.customMessage);
+      tts.send({ messageID: 4, customMessage: { requestId: message.customMessage.requestId, snapshotJson: JSON.stringify(signalRunSetup) } });
+    }
+  });
+  await until(() => inspects.length >= 2, 'Signal Run inspections');
+  stdin.write('dance\n');
+  await until(() => lines.includes('Commands: pause, resume, stop'), 'the Signal Run help');
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+  assert.ok(lines.includes('Buddy started (deterministic). Commands: pause, resume, stop. Use the table controls for takeover.'));
+  assert.equal(scripts.length, 1, 'only the probe ran as Lua');
+  assert.ok(inspects.every(message => message.type === 'inspect' && message.protocol === 1));
+});
+
+test('an unknown table gets one clear message, no model start and no actions, and stop still works', async t => {
+  let selected = false;
+  const agent = {
+    handle: request => request.op === 'hello'
+      ? { ok: true, protocol: 1, agent: 'a', game: 'unknown', table: { matched: false, problems: {} } }
+      : assert.fail('Buddy sent ' + request.op + ' to an unknown table'),
+  };
+  const handler = tableHandler(agent);
+  let probes = 0;
+  const { stdin, lines, run } = await launch(t, (message, tts) => {
+    if (/tts-buddy-probe/.test(message.script ?? '')) probes++;
+    return handler(message, tts);
+  }, { argv: ['--local'], selectPlayer: async () => { selected = true; return undefined; } });
+  await until(() => probes >= 4, 'repeated checks');
+  stdin.write('start\n');
+  await until(() => lines.some(line => /looking for a table it can play/.test(line)), 'the waiting reply');
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+  assert.equal(selected, false, 'no model is started before a supported table is found');
+  assert.equal(lines.filter(line => /isn't one Buddy can play yet/.test(line)).length, 1);
+  assert.equal(handler.state.installs, 1);
+});
+
+test('without a model or --baseline Buddy explains what to set, as before', async () => {
+  const lines = [];
+  const bridge = { start: async () => assert.fail('no bridge before the settings are checked') };
+  assert.equal(await runBuddy({ argv: [], env: {}, bridge, error: line => lines.push(line), log: line => lines.push(line) }), 1);
+  assert.deepEqual(lines, ['Set TTS_BUDDY_MODEL to an installed local Ollama model, or start with --baseline.']);
+});
+
+test('a busy callback port is reported clearly', async () => {
+  const lines = [];
+  const bridge = { start: async () => { throw Error('EADDRINUSE'); }, close() {} };
+  assert.equal(await runBuddy({ argv: ['--baseline'], env: {}, bridge, error: line => lines.push(line) }), 1);
+  assert.deepEqual(lines, ['Cannot listen on 127.0.0.1:39998. Close another external editor or Buddy instance.']);
+});
