@@ -70,6 +70,59 @@ Assumed, to confirm from the card sheet image or the live cards: IDs run in valu
 
 A catalogue of all 42 tile faces sits off to the side at x above 70, with A to U text labels.
 
+## Protocol between Node and the table agent (version 1)
+
+The table side and the Node side are built separately against this contract. Change it here first if it has to change.
+
+**Entry point.** The agent defines one global table, `TTSBuddy`, with `TTSBuddy.handle(requestJson)`, which takes a JSON string and returns a JSON string. Node sends `return TTSBuddy.handle(<Lua string>)` through "Execute Lua Code" and reads the string from the return message. Only one request is in flight at a time. Every request has `op` and `protocol: 1`, and every response has `ok` and echoes `callId` when the request carried one, so Node can match a reply to its request.
+
+**Agent source.** `tts/flamme-rouge/agent-files.json` lists, in load order, the Lua files that make up the agent, as paths from the repository root. Node reads those files, joins them with newlines and sends the result once when it attaches. Loading it twice must be harmless.
+
+**Fallback.** If executed code turns out not to persist, the same agent is installed as the Global script by "Save & Play", and `onExternalMessage` passes `requestJson` to `TTSBuddy.handle` and sends back `{callId, responseJson}`. Node hides the difference behind one `call(request)` function.
+
+**Requests.**
+
+| `op` | Fields | Response |
+| --- | --- | --- |
+| `hello` | | `agent` (version string), `game` (`flamme-rouge` or `unknown`), `table` with `matched` (boolean) and `problems` (list of strings) |
+| `view` | | The view below. Node polls this about once a second, and the agent may use each call as its tick for watching the table. |
+| `act` | `requestId`, `matchId`, `revision`, `actionId` | `result` (`applied` or `rejected`), `reason`, `revision`. A repeated `requestId` returns the first result and does nothing else. |
+| `control` | `requestId`, `command` | `result`, `reason`, `revision`. Commands: `start`, `ready`, `reveal`, `pause`, `resume`. |
+
+An `act` is rejected unless Buddy is running, `matchId` and `revision` match and `actionId` is in the current `legalActions`. `ready` means the player's riders are placed. `reveal` means the player's cards are down.
+
+**View.**
+
+```json
+{
+  "ok": true, "protocol": 1, "game": "flamme-rouge",
+  "matchId": "fr-1794310000-123456", "revision": 17,
+  "phase": "setup", "status": "running", "busy": false, "round": 0,
+  "waitingFor": "start",
+  "note": "One plain sentence saying what happens next.",
+  "seats": { "human": "Red", "buddy": "Blue" },
+  "track": { "length": 78, "startArea": 5, "finishLine": 73 },
+  "riders": [ { "id": "human-R", "team": "human", "kind": "R", "pos": 0, "lane": 0 } ],
+  "humanCommitted": { "R": false, "S": false },
+  "you": {
+    "hand": { "rider": "R", "cards": [3, 5, 6, 7] },
+    "committed": { "R": null, "S": 4 },
+    "decks": { "R": { "draw": 8, "recycled": [3, 3, 4] }, "S": { "draw": 11, "recycled": [] } }
+  },
+  "legalActions": [ { "id": "17:commit:2", "type": "commit", "rider": "R", "slot": 2, "card": 5 } ],
+  "lastRound": { "round": 2, "moves": [ { "rider": "buddy-S", "card": 9, "from": 4, "to": 13 } ], "exhausted": ["human-R"] },
+  "announcements": [ { "seq": 5, "text": "Round 2: Buddy's Sprinteur played a 9." } ],
+  "winner": null, "finishOrder": null
+}
+```
+
+- `phase` is `setup`, `placement`, `energy`, `moving` or `finished`. `status` is `running`, `paused` or `attention` (something needs a person, explained in `note`).
+- `waitingFor` is `start`, `human-placement`, `human-cards`, `buddy`, `table` (pieces are moving) or `nothing`.
+- `busy` is true while pieces are moving. No action is accepted then.
+- `legalActions` is empty unless Buddy has to act now. Action types are `place` (with `rider` and `square`), `draw` (with `rider`) and `commit` (with `rider`, `slot` and `card`). IDs start with the revision, for example `3:place:R:4`, `17:draw:R` and `18:commit:2`. Node treats the ID as opaque and decides from the other fields.
+- `you` is Buddy's private information: `you.hand` is only present while Buddy holds drawn cards. Nothing in the view describes the player's hand, deck order or face-down cards. `humanCommitted` only says whether a card is down.
+- `announcements` holds the latest public lines with rising `seq` numbers. Node prints the ones it hasn't seen.
+
 ## Open questions for the spike
 
 1. Does Lua sent with "Execute Lua Code" to Global (`guid` "-1") keep its globals between calls, and does the return message carry a string result back?
