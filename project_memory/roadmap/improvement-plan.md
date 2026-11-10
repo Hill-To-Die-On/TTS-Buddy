@@ -58,7 +58,8 @@ The private 0.1.0 ZIP contains the exact runtime and save that finished a script
 - [ ] Flamme Rouge · Finish a live head-to-head race with a local model and rerun Signal Run checks. #post-mvp <!-- rm:flamme-rouge-model -->
 - [ ] Tutorial · Play through the Signal Run tutorial live in TTS, with a local model explaining each step. #post-mvp <!-- rm:tutorial-signal-run-live -->
 - [ ] Tutorial · Give every game adapter its own lessons, starting with Flamme Rouge on its table. #post-mvp <!-- rm:tutorial-every-game -->
-- [ ] Workshop tables · Attach Buddy to a loaded Workshop table at runtime, survey its pieces and save a confirmed table profile, starting with Flamme Rouge. #post-mvp <!-- rm:workshop-attach-survey -->
+- [x] Workshop tables · Attach Buddy to a loaded Workshop table at runtime, survey its pieces and save a confirmed table profile, starting with Flamme Rouge. #post-mvp <!-- rm:workshop-attach-survey -->
+- [ ] Workshop tables · Survey a table Buddy has no profile for, with the player confirming the mapping. #post-mvp <!-- rm:workshop-survey-unknown-table -->
 - [ ] Tutorial · Teach through a guided first round on the live table, starting with Flamme Rouge. #post-mvp <!-- rm:tutorial-guided-round -->
 <!-- atlasmind:roadmap-items:end -->
 

@@ -112,7 +112,7 @@ The launcher tests need `NoDefaultCurrentDirectoryInExePath` unset in shells tha
 
 Checked on 10 November 2026 on the development PC, with TTS 14.2.2 and the Workshop game Flamme Rouge [ENG] [RUS] freshly loaded in Singleplayer. The design is in the [build plan](workshop-attach.md).
 
-**Automated.** On the merged branch, `npm test` passed 125 Node tests and every Lua suite. They cover:
+**Automated.** On the merged branch, `npm test` passed 131 Node tests and every Lua suite. They cover:
 - the execute-and-return transport against a mock TTS endpoint, including an error message, a late reply, a wrong call ID and a timeout;
 - table recognition, checked against the real Signal Run script;
 - the Flamme Rouge view validator, both Buddies and the session loop, with a whole simulated race driven to the finish;
@@ -129,6 +129,24 @@ Checked on 10 November 2026 on the development PC, with TTS 14.2.2 and the Works
 That run found three problems, each fixed with a test first: a card moved smoothly out of a hand zone was pulled back, `os.time()` returned a fraction that leaked into the match ID, and an emptied deck was still listed for one more frame. Afterwards the table was compared with a snapshot taken before the run: the same objects and positions, with only the card order inside six decks changed. Nothing was saved.
 
 **Merged launcher.** `node src/index.js --baseline` from the merged branch printed "Buddy joined Flamme Rouge (deterministic, table agent flamme-rouge-agent/1)", and `status` and `stop` worked. No race was started in that check.
+
+**Full live race against the rules-based Buddy.** Run with `node test/live/fr-race.mjs --live --baseline`. The driver runs Buddy's real launcher and plays the human side through a scripted stand-in inside the game, which uses only the public view and its own hand. No person was at the table.
+- The race finished in 14 rounds and 220 seconds. The human side won: its Rouleur broke away and crossed the line on square 74. Buddy's Rouleur was on 64 and both Sprinteurs on 52, so only one rider crossed.
+- There were no interventions, pauses or rejected moves. After every round, each figurine was on its lane point (within 0.3 units) and the commit spots were clear, so the table and the rules engine never disagreed.
+- The human decks reshuffled in rounds 4, 7, 10 and 13, and Buddy reshuffled 8 times.
+- Buddy's four actions per round took 4.8 to 6.9 seconds, the moves took 6.9 to 9.6 seconds and a whole round took 12.6 to 16.4 seconds.
+- The history file gained 14 round records and a finish record.
+- Afterwards the table was put back and checked: 15 cards face down in each rider deck, 30 in each exhaustion deck, the host at White, and no outlines, buttons or globals left. The four red and green rider decks have new GUIDs, because a rebuilt deck gets one.
+
+That race led to two fixes, each with a test first. The table check now accepts a rebuilt deck on its spot. Typing `start` after a finish now says the race is over and to load the table again.
+
+**Local-model race: not run.** With a 27B model already loaded in LM Studio (about 21 of 24 GB of graphics memory in use), Buddy's start-up check tried to load Ollama's model as well, timed out after 60 seconds and then loaded a small model in LM Studio. Tabletop Simulator slowed to about 11 seconds per call and stopped responding. Nothing was saved, and the race had only reached the start. Buddy's model check was changed because of this (see the [quick start](quick-start.md#prerequisites)): it now prefers a model that's already loaded and loads nothing beside a large one. The local-model race is still to run.
+
+**Not checked by a person yet.**
+- Clicking the on-screen button. The handler lookup a click uses does work.
+- How the riders sit in the turns, by eye. The numbers match.
+- Whether Buddy's hand looks hidden from the player's seat.
+- Several riders crossing the line in one live round, and recovery from a problem during a live reveal. Both are covered by automated tests only.
 
 ## Outstanding gates
 

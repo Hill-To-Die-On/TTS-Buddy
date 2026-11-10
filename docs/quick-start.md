@@ -9,6 +9,7 @@ If you have the personal-use MVP ZIP, start with its `START HERE.txt` and use th
 - Node.js 24 and Tabletop Simulator for Windows.
 - For a model opponent, run at least one local server from the table below.
 - Close other TTS external editors and Buddy instances. One program can listen on port 39998 at a time.
+- Keep graphics memory free for the game. Buddy uses a model that is already loaded if it can. If a large model (over 6 GB) is loaded in Ollama or LM Studio, Buddy won't load another beside it, because that can freeze Tabletop Simulator. Unload the large model, load a small one yourself or use `--baseline`.
 
 | Provider | Setup |
 | --- | --- |
@@ -75,7 +76,7 @@ Buddy can also race you at Flamme Rouge on the Workshop table **Flamme Rouge [EN
 5. Drag your two riders onto the start squares behind the start line, then press **My riders are placed** (or type `ready`). Buddy snaps them into their lanes and places its own.
 6. Each round, for each of your riders: draw four cards from that rider's deck (hover over the deck and press 4), put one face down on its yellow spot, and put the other three face up in a pile behind the deck. When both cards are down, press **My cards are down: reveal** (or type `reveal`).
 7. Buddy turns the cards over, moves all four riders from the front, applies slipstream and hands out exhaustion cards, saying what it's doing in the chat. Exhaustion cards for your riders land face up on your piles behind the decks. When a deck runs out, shuffle its pile and use that as the new deck.
-8. The race ends when a rider crosses the finish line. To race again, load the Workshop game afresh.
+8. The race ends when a rider crosses the finish line. To race again, load the Workshop game afresh. Buddy joins the new table by itself.
 
 Buddy window commands on this table are start, ready, reveal, pause, resume, status and stop.
 
