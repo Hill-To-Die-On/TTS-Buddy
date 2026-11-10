@@ -206,3 +206,44 @@ test('the Ollama default still comes first when it is the model already loaded',
   assert.match(player.label, /^Ollama /);
   assert.equal(requests.filter(({ url }) => url.endsWith('/generate')).length, 1);
 });
+
+// A large model already in memory leaves no room for another: Buddy uses a suitable loaded model or none at all.
+const bigModel = { key: 'qwen3.5-27b', type: 'vlm', format: 'gguf', size_bytes: 13000000000, loaded_instances: [{ id: 'qwen3.5-27b' }] };
+test('Buddy loads nothing beside a large model that is already loaded', async t => {
+  const logs = [];
+  const requests = mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [lmStudio + '/api/v1/models']: () => ({ models: [bigModel, lmModel] }),
+  });
+  const player = await selectLocalPlayer({ report: line => logs.push(line), confirmDownload: assert.fail });
+  assert.equal(player, undefined);
+  assert.equal(requests.filter(({ url }) => /\/(generate|load|chat\/completions)$/.test(url)).length, 0, 'no model was loaded or asked');
+  assert.match(logs.join('\n'), /LM Studio has qwen3\.5-27b loaded \(about 13 GB\)\. Buddy won't load another model beside it/);
+  assert.match(logs.join('\n'), /--baseline/);
+});
+
+test('a suitable model that is already loaded is still used beside a large one', async t => {
+  mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [lmStudio + '/api/v1/models']: () => ({ models: [bigModel, { ...lmModel, loaded_instances: [{ id: 'small-loaded' }] }] }),
+    [lmStudio + '/v1/chat/completions']: body => {
+      const choices = body.response_format.json_schema.schema.properties.choice.enum;
+      return chatReply(choices.length === 1 ? 'A' : 'B');
+    },
+  });
+  const player = await selectLocalPlayer({ confirmDownload: assert.fail });
+  assert.match(player.label, /^LM Studio qwen3-4b/);
+});
+
+test('loading a model while another is loaded comes with a plain warning', async t => {
+  const logs = [];
+  mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [{ name: 'llama3.2:3b', size: 2000000000 }] }),
+    [ollama + '/api/generate']: () => ({ response: '{"choice":"B"}' }),
+  });
+  const player = await selectLocalPlayer({ report: line => logs.push(line), confirmDownload: assert.fail });
+  assert.match(player.label, /^Ollama /);
+  assert.match(logs.join('\n'), /Ollama already has llama3\.2:3b loaded\. Loading .* as well can slow Tabletop Simulator down/);
+});
