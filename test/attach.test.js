@@ -127,7 +127,7 @@ test('Buddy waits on an unknown table, saying so once, until a supported table i
   assert.equal(found.game, 'flamme-rouge');
   assert.equal(sleeps, 3);
   assert.equal(lines.length, 2, lines.join('\n'));
-  assert.ok(lines.every(line => !/—/.test(line)), 'no em dashes in user text');
+  assert.ok(lines.every(line => !/\u2014/.test(line)), 'no em dashes in user text');
 });
 
 test('waiting stops when the player types stop', async () => {
