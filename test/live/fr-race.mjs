@@ -112,8 +112,17 @@ async function main() {
     await lua(`${humanSource}\nreturn 'stand-in loaded'`);
     say('Snapshot: ' + await human('snapshot()'));
     snapshotTaken = true;
+    // A slow table makes every call time out (seen live when a model filled the graphics memory). Stop early.
+    const t0 = Date.now();
+    await lua(`return 'ping'`);
+    if (Date.now() - t0 > 3000) throw Error(`the table took ${Date.now() - t0} ms to answer a trivial call`);
     await human(`seat('Red')`);
     await pause(1500);
+    // Buddy only reads commands once its model is ready, so wait for it to say it has joined.
+    for (let i = 0; !buddyLines.some(l => /^Buddy joined Flamme Rouge/.test(l.line)); i++) {
+      if (i > 600) throw Error('Buddy never said it had joined');
+      await pause(500);
+    }
 
     type('start');
     let view = await until(v => v.phase === 'placement' && v.waitingFor === 'human-placement' && v.status === 'running', 'placement');
@@ -174,8 +183,8 @@ async function main() {
     // Buddy has let go of port 39998. Put the table back with a plain bridge of our own.
     if (snapshotTaken && !keep) {
       const plain = new Bridge({ timeoutMs: 15000 });
-      await plain.start();
       try {
+        await plain.start();
         const call = async body => plain.execute(body, { timeoutMs: 15000 });
         say('Split: ' + await call(`return TTSBuddyLiveHuman.split()`));
         await pause(2500);
@@ -183,6 +192,9 @@ async function main() {
         await pause(3000);
         summary.restore = JSON.parse(await call(`return TTSBuddyLiveHuman.compare()`));
         say('Forget: ' + await call(`return TTSBuddyLiveHuman.forget()`));
+      } catch (error) {
+        summary.restoreError = error.message;
+        say('Could not put the table back: ' + error.message + '. Run again with the table responsive, or reload it.');
       } finally {
         plain.close();
       }
