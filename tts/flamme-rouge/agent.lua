@@ -194,16 +194,17 @@ local function place(st, T, P, action)
 end
 
 -- Buddy draws four of its own cards into its hand zone, reshuffling its recycled cards when the deck runs out.
+-- Returns the new deck (group() hands it back at once, seen live), or nil when there is nothing to reshuffle.
 local function reshuffle(st, T, P, kind, spots)
   local pile = near(T, spots.recycle, 1.4)
-  if #pile==0 then return false end
+  if #pile==0 then return nil end
   local deck = T.group(pile)
   T.place(deck, lift(spots.deck, P.tableY+0.3), facing(P, st.teams.buddy), true, false)
   T.shuffle(deck)
   local d = st.buddy.decks[kind]
   d.draw, d.recycled = d.draw+#d.recycled, {}
   say(st, T, "Buddy shuffles its "..A.RIDER[kind].." recycled cards to make a new deck.")
-  return true
+  return deck
 end
 
 local function draw(st, T, P, kind)
@@ -211,16 +212,17 @@ local function draw(st, T, P, kind)
   local hand = T.hand(seat) or P.hands[seat]
   local cards, d = {}, st.buddy.decks[kind]
   local reshuffled = false
+  local pile = near(T, spots.deck, 1.4)[1]
   while #cards<4 do
-    local pile = near(T, spots.deck, 1.4)[1]
     if not pile then
-      if reshuffled or not reshuffle(st, T, P, kind, spots) then break end
+      if reshuffled then break end
       reshuffled = true
-      pile = near(T, spots.deck, 1.4)[1]
+      pile = reshuffle(st, T, P, kind, spots)
       if not pile then break end
     end
     local slot = {x=hand.x+(#cards-1.5)*2.4, y=hand.y, z=hand.z}
-    local card = T.takeTop(pile, slot, hand.rotY, false)
+    local card
+    card, pile = T.takeTop(pile, slot, hand.rotY, false)
     local id = T.cardId(card)
     if not FRT.belongs(P, id, st.teams.buddy, kind) then
       return attention(st, T, "Buddy drew a card that isn't from its "..A.RIDER[kind]..' deck. Please check the deck next to Buddy.')

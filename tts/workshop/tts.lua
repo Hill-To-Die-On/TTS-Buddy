@@ -42,13 +42,16 @@ function Workshop.tts()
   end
   function T.move(obj, pos) if obj.setPositionSmooth then obj.setPositionSmooth(pos, false, true) else obj.setPosition(pos) end end
   function T.flip(obj) obj.flip() end
-  -- Take the top card of a deck (or a loose card itself) and put it at pos, face up or down.
+  -- Take the top card of a deck (or a loose card itself) and put it at pos, face up or down. Returns the card and
+  -- what is left of the pile: the deck, its last card once only one remains, or nil. An emptied deck is still
+  -- listed by getObjects until the next frame (seen live), so callers carry the pile on rather than look again.
   function T.takeTop(pile, pos, rotY, faceDown)
     if T.isDeck(pile) then
-      return pile.takeObject({position=pos, rotation={x=0, y=rotY or 0, z=faceDown and 180 or 0}, smooth=false, top=true})
+      local card = pile.takeObject({position=pos, rotation={x=0, y=rotY or 0, z=faceDown and 180 or 0}, smooth=false, top=true})
+      return card, pile.remainder or pile
     end
     T.place(pile, pos, rotY, faceDown, false)
-    return pile
+    return pile, nil
   end
   function T.shuffle(obj) if T.isDeck(obj) then obj.shuffle() end end
   function T.group(list)

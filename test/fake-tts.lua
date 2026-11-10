@@ -18,6 +18,9 @@ function FakeTTS.new(opts)
     for i,o in ipairs(W.objects) do if o==obj then table.remove(W.objects, i); break end end
   end
   W.shuffle = function(list) end
+  W.dying = {}
+  -- A new frame: objects destroyed during the last one are gone. Each request to the agent is a new frame.
+  function W.frame() for _,o in ipairs(W.dying) do unregister(o) end; W.dying = {} end
 
   function W.make(o)
     local obj = {guid=o.guid or W.newGuid(), type=o.type, name=o.name or o.type, resting=true, held_by_color=nil,
@@ -46,11 +49,13 @@ function FakeTTS.new(opts)
       obj.shuffle = function() W.shuffle(obj.cards); return true end
       obj.takeObject = function(p)
         p = p or {}
+        if #obj.cards==0 then error('this deck has gone') end
         local id = table.remove(obj.cards, 1)
         local card = W.make{type='Card', cardId=id, pos=p.position or obj.pos, rot=p.rotation or obj.rot}
         if #obj.cards==1 then
-          obj.remainder = W.make{type='Card', cardId=obj.cards[1], pos=obj.pos, rot=obj.rot}
-          unregister(obj)
+          -- As on the live table, the emptied deck is still listed until the next frame.
+          obj.remainder = W.make{type='Card', cardId=table.remove(obj.cards, 1), pos=obj.pos, rot=obj.rot}
+          W.dying[#W.dying+1] = obj
         end
         return card
       end
@@ -112,6 +117,7 @@ function FakeTTS.new(opts)
   end
 
   function W.advance(seconds)
+    W.frame()
     W.time = W.time+seconds
     if Time then Time.time = W.time end
     local due = {}

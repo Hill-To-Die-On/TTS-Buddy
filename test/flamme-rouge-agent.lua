@@ -19,7 +19,7 @@ local function fresh(opts)
   math.randomseed(7)
   return W
 end
-local function call(req) local text = TTSBuddy.handle(J.encode(req)); return J.decode(text), text end
+local function call(req) W.frame(); local text = TTSBuddy.handle(J.encode(req)); return J.decode(text), text end
 local function view() return call{op='view', protocol=1} end
 local function control(command, id) requests = requests+1; return call{op='control', protocol=1, requestId=id or ('c'..requests), command=command} end
 local function act(v, actionId, id) requests = requests+1; return call{op='act', protocol=1, requestId=id or ('a'..requests), matchId=v.matchId, revision=v.revision, actionId=actionId} end
