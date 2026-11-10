@@ -233,7 +233,15 @@ export class FlammeRougeSession {
       this.lastSeq = item.seq;
       if (item.text) this.log(item.text);
     }
-    if (view.note && view.note !== this.lastNote) this.log(view.note);
+    // "attention" means the table needs a person (for example, the player is at a colour with no
+    // seat), so its note is printed as a request every time the table asks.
+    const attention = view.status === 'attention';
+    if (attention && (!this.attention || view.note !== this.lastNote)) {
+      this.log(view.note ? `Buddy needs you at the table: ${view.note}` : 'Buddy needs you at the table.');
+    } else if (!attention && view.note && view.note !== this.lastNote) {
+      this.log(view.note);
+    }
+    this.attention = attention;
     this.lastNote = view.note;
 
     const round = view.lastRound && `${view.matchId}:round:${view.lastRound.round}`;

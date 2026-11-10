@@ -279,3 +279,21 @@ test('an error from inside the agent is not mistaken for a lost agent', async ()
   await buddy.tick();
   assert.equal(buddy.lost, false);
 });
+
+test('a table that needs the player says so clearly, once each time it happens', async () => {
+  const seat = 'Sit at Red, Blue, Brown or Green. White has no seat at this table.';
+  let current = view({ legalActions: [], status: 'attention', note: seat });
+  const client = scriptedClient({ view: () => current, act: applied });
+  const { buddy, lines } = session(client, async () => assert.fail('acted while the table needed the player'));
+  await buddy.tick();
+  await buddy.tick();
+  current = view({ legalActions: [], note: 'Type start to begin.' });
+  await buddy.tick();
+  current = view({ legalActions: [], status: 'attention', note: 'Type start to begin.' });
+  await buddy.tick();
+  assert.deepEqual(lines, [
+    `Buddy needs you at the table: ${seat}`,
+    'Type start to begin.',
+    'Buddy needs you at the table: Type start to begin.',
+  ]);
+});

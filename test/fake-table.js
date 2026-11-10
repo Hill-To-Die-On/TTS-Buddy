@@ -5,7 +5,7 @@ import { handledRequest, missingAgentReply } from './mock-tts.js';
 const probeNonce = /^-- TTS Buddy table probe\n[\s\S]*"tts-buddy-probe:([0-9a-f-]+):"/;
 const installMarker = /\nreturn "(tts-buddy-installed:[0-9a-f-]+)"$/;
 
-export function fakeBridge({ table = 'workshop', agent, signalRunSnapshot, probeFails = false, unreachable = false } = {}) {
+export function fakeBridge({ table = 'workshop', agent, signalRunSnapshot, probeFails = false, unreachable = false, installError } = {}) {
   const log = [];
   const bridge = {
     log,
@@ -25,6 +25,10 @@ export function fakeBridge({ table = 'workshop', agent, signalRunSnapshot, probe
       } else if (installed) {
         log.push({ kind: 'install', source: script.slice(0, -installed[0].length) });
         bridge.installs++;
+        if (installError) {
+          bridge.lastScriptError = { text: installError, guid: '-1', at: Date.now() };
+          throw Error('Table script error (the Lua stopped with an error)');
+        }
         bridge.agentLoaded = true;
         value = installed[1];
       } else if (request) {

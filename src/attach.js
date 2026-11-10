@@ -50,12 +50,23 @@ export function validateHello(reply) {
 }
 
 export class Recogniser {
-  constructor({ bridge, client = new AgentClient(executeTransport(bridge)), loadSource = () => loadAgentSource() }) {
+  constructor({
+    bridge, client = new AgentClient(executeTransport(bridge)), loadSource = () => loadAgentSource(), errorGraceMs = 500,
+  }) {
     this.bridge = bridge;
     this.client = client;
     this.loadSource = loadSource;
+    this.errorGraceMs = errorGraceMs;
     // The agent is sent once per attach: on the first check, and again only if the table lost it.
     this.installed = false;
+  }
+
+  // If the agent fails to load, TTS sends the Lua error text in a separate message just after the
+  // failed return. Wait briefly for it so the player sees why.
+  async installFailure(error, started) {
+    await delay(this.errorGraceMs);
+    const lua = this.bridge.lastScriptError;
+    return lua && lua.at >= started ? `${error.message}: ${lua.text}` : error.message;
   }
 
   async probe() {
@@ -95,10 +106,11 @@ export class Recogniser {
       } catch (error) {
         return { game: 'unknown', reason: 'agent-missing', detail: error.message };
       }
+      const started = Date.now();
       try {
         await this.client.install(source);
       } catch (error) {
-        return { game: 'unknown', reason: 'agent-failed', detail: error.message };
+        return { game: 'unknown', reason: 'agent-failed', detail: await this.installFailure(error, started) };
       }
       this.installed = true;
     }

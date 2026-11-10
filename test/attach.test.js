@@ -140,3 +140,10 @@ test('waiting stops when the player types stop', async () => {
   });
   assert.equal(found, null);
 });
+
+test('an agent that fails to load is reported with the Lua error text', async () => {
+  const bridge = fakeBridge({ agent: helloAgent(matched), installError: 'chunk_9:(40,2): unexpected symbol near end' });
+  const result = await new Recogniser({ bridge, loadSource: async () => 'broken', errorGraceMs: 5 }).recognise();
+  assert.equal(result.reason, 'agent-failed');
+  assert.match(recognitionMessage(result), /could not start its helper.*unexpected symbol near end/);
+});
