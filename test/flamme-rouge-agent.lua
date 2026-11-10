@@ -89,7 +89,10 @@ eq(call{op='fly', protocol=1}.ok, false)
 local noId = call{op='act', protocol=1, actionId='x'}; eq(noId.ok, false); has(noId.error, 'requestId')
 local v0, text0 = call{op='view', protocol=1, callId=42}
 eq(v0.callId, 42); eq(v0.ok, true); eq(v0.phase, 'setup'); eq(v0.status, 'running'); eq(v0.waitingFor, 'start')
-eq(v0.busy, false); eq(v0.round, 0); eq(v0.matchId, nil); eq(v0.seats, nil); eq(#v0.legalActions, 0)
+eq(v0.busy, false); eq(v0.round, 0); eq(v0.matchId, '', 'no match yet'); eq(v0.seats, nil); eq(#v0.legalActions, 0)
+eq(type(v0.you), 'table', 'you is always an object'); eq(v0.you.hand, nil)
+has(text0, '"you":{"committed":{"R":null,"S":null},"decks":{"R":null,"S":null}}')
+local refused = control('ready'); eq(refused.result, 'rejected'); eq(type(refused.reason), 'string')
 eq(v0.track.length, 78); eq(v0.track.startArea, 5); eq(v0.track.finishLine, 73)
 eq(#v0.riders, 4); eq(v0.riders[1].id, 'human-R'); eq(v0.riders[1].pos, 0)
 has(text0, '"legalActions":[]'); has(text0, '"winner":null'); has(text0, '"seats":null')
@@ -108,7 +111,7 @@ print('Table agent seat tests passed')
 
 -- The race: start, placement, Buddy's cards, the human's commit spots, reveal and moving.
 fresh()
-r = control('start', 's1'); eq(r.result, 'applied')
+r = control('start', 's1'); eq(r.result, 'applied'); eq(r.reason, '', 'an applied request has an empty reason')
 v = view()
 eq(v.phase, 'placement'); eq(v.waitingFor, 'human-placement'); eq(v.seats.human, 'Red'); eq(v.seats.buddy, 'Green')
 has(v.matchId, 'fr-1794310000-')
@@ -175,8 +178,22 @@ eq(v.round, 1); eq(v.phase, 'energy'); eq(wrong.is_face_down, true, 'nothing is 
 eq(at(FRT.spots(P, 'red', 'R').commit, 'Card')[1].is_face_down, true)
 wrong.setPosition({x=P.hands.Red.x, y=4, z=P.hands.Red.z})
 local sHand = humanDraw('red', 'S', 5)
-humanCommit(pick(sHand, 719), 'red', 'S')
-v = view(); eq(v.humanCommitted.S, true); has(v.note, 'All four cards are down')
+local sCard = pick(sHand, 719)
+humanCommit(sCard, 'red', 'S')
+eq(view().status, 'running', 'attention clears once the right card is down')
+sCard.held_by_color = 'Red'; eq(view().humanCommitted.S, false, 'a card still in the hand of the player does not count')
+sCard.held_by_color = nil
+local extra = pick(sHand, 718); humanCommit(extra, 'red', 'S')
+eq(view().humanCommitted.S, false, 'two cards on one spot'); extra.setPosition({x=P.hands.Red.x, y=4, z=P.hands.Red.z})
+-- Buddy's own card knocked off its spot: attention at reveal, cleared when it is back.
+local bCard = at(FRT.spots(P, 'green', 'S').commit, 'Card')[1]
+local bHome = bCard.getPosition(); bCard.setPosition({x=bHome.x+3, y=bHome.y, z=bHome.z})
+eq(control('reveal').result, 'rejected'); v = view(); eq(v.status, 'attention'); has(v.note, "Buddy's Sprinteur card has been moved off its spot")
+bCard.setPosition(bHome)
+v = view(); eq(v.status, 'running'); eq(v.humanCommitted.S, true); has(v.note, 'All four cards are down')
+local _, fullText = view()
+for _,key in ipairs({'ok','protocol','game','matchId','revision','phase','status','busy','round','waitingFor','note','seats','track',
+  'riders','humanCommitted','you','legalActions','lastRound','announcements','winner','finishOrder'}) do has(fullText, '"'..key..'":', 'view key') end
 r = control('reveal'); eq(r.result, 'applied')
 v = view()
 eq(v.status, 'running'); eq(v.phase, 'moving'); eq(v.busy, true); eq(v.waitingFor, 'table'); eq(#v.legalActions, 0)

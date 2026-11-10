@@ -460,9 +460,8 @@ function A.view(st, T, P)
   if st.phase=='energy' then
     for _,kind in ipairs(A.KINDS) do committed[kind] = humanCard(st, T, P, kind)~=nil end
   end
-  local you = J.null
+  local you = {committed={R=J.null, S=J.null}, decks={R=J.null, S=J.null}}
   if st.buddy then
-    you = {committed={R=J.null, S=J.null}, decks={}}
     for _,kind in ipairs(A.KINDS) do
       local c = st.buddy.committed[kind]
       if c then you.committed[kind] = c.value end
@@ -489,7 +488,7 @@ function A.view(st, T, P)
   for i,a in ipairs(st.announcements) do announcements[i] = {seq=a.seq, text=a.text} end
   local finishOrder = J.null
   if st.finishOrder then finishOrder = J.array({}); for i,id in ipairs(st.finishOrder) do finishOrder[i] = id end end
-  return {game='flamme-rouge', matchId=st.matchId or J.null, revision=st.revision, phase=st.phase, status=st.status,
+  return {game='flamme-rouge', matchId=st.matchId or '', revision=st.revision, phase=st.phase, status=st.status,
     busy=#st.queue>0, round=st.round, waitingFor=waitingFor(st), note=note(st, committed),
     seats=st.seats and {human=st.seats.human, buddy=st.seats.buddy} or J.null,
     track={length=track.length, startArea=track.startArea, finishLine=track.finishLine},
@@ -499,7 +498,7 @@ end
 
 -- Requests ------------------------------------------------------------------------------------------------------------
 local function outcome(st, ok, reason)
-  return {result=ok and 'applied' or 'rejected', reason=reason or J.null, revision=st.revision}
+  return {result=ok and 'applied' or 'rejected', reason=reason or '', revision=st.revision}
 end
 
 function A.act(st, T, P, req)
