@@ -146,6 +146,43 @@ eq(course.track.length,78); eq(course.track.startArea,5); eq(course.track.finish
 eq(next(course.track.terrain),nil,'no mountains on the introductory course')
 print('Avenue Corso Paseo layout tests passed')
 
+-- Physical decks: the table holds the cards and tells the engine the four revealed values (decision 4).
+local function physical(positions)
+  local s=FR.new{track=flat,matchId='phys',shuffle=keep,first='human',physical=true}
+  for id,p in pairs(positions) do s.riders[id].pos=p[1]; s.riders[id].lane=p[2] end
+  s.phase='energy'; s.round=1; s.placing=nil
+  return s
+end
+local start={['human-R']={10,1},['human-S']={10,2},['buddy-R']={8,1},['buddy-S']={5,1}}
+local played={['human-R']=2,['human-S']=2,['buddy-R']=4,['buddy-S']=7}
+local ph=physical(start)
+local before=copy(ph.decks)
+assert(not FR.draw(ph,'human','R'),'no drawing from the model with physical decks')
+assert(not FR.revealed(ph,{['human-R']=2,['human-S']=2,['buddy-R']=4}),'all four riders must reveal')
+assert(not FR.revealed(ph,{['human-R']=2,['human-S']=2,['buddy-R']=4,['buddy-S']=10}),'no such card value')
+assert(not FR.revealed(ph,{['human-R']=2,['human-S']=2.5,['buddy-R']=4,['buddy-S']=7}),'values are whole numbers')
+eq(ph.revision,1,'rejected reveals change nothing'); eq(ph.round,1)
+assert(FR.revealed(ph,copy(played)))
+local twin=staged(start); twin.committed=copy(played); FR.resolveRound(twin)
+for _,id in ipairs(FR.riderIds) do
+  local p1,l1=at(ph,id); local p2,l2=at(twin,id); eq(p1,p2,id..' position'); eq(l1,l2,id..' lane')
+end
+same(ph.lastRound.moves,twin.lastRound.moves,'the same moves as committing through the model')
+same(ph.decks,before,'the deck model is left alone')
+eq(ph.revision,2); eq(ph.round,2); eq(ph.phase,'energy')
+same(sorted(ph.lastRound.exhausted),{'human-R','human-S'},'exhausted riders are listed for the table')
+eq(ph.lastRound.moves[1].lane,1,'each move records the lane the rider settled in'); eq(ph.lastRound.moves[2].lane,2)
+same(sorted(twin.lastRound.exhausted),{'human-R','human-S'},'the model path lists them too')
+local phf=physical{['human-R']={24,1},['human-S']={2,1},['buddy-R']={20,1},['buddy-S']={1,1}}
+assert(FR.revealed(phf,{['human-R']=3,['human-S']=2,['buddy-R']=9,['buddy-S']=2}))
+eq(phf.phase,'finished'); eq(phf.winner,'buddy'); assert(not FR.revealed(phf,copy(played)),'nothing after the finish')
+-- Placing in a chosen lane, for riders snapped to where the human put them.
+local lp=FR.new{track=flat,matchId='lane',shuffle=keep,first='human',physical=true}
+assert(FR.place(lp,'human','R',3,2)); eq(select(2,at(lp,'human-R')),2,'the chosen lane is kept')
+assert(not FR.place(lp,'human','S',3,2),'that lane is taken'); assert(not FR.place(lp,'human','S',3,3),'no lane 3')
+assert(FR.place(lp,'human','S',3,1)); eq(lp.placing,'buddy')
+print('Flamme Rouge physical deck tests passed')
+
 -- Seeded races with a simple greedy player on both teams always finish with every card accounted for.
 local function greedy(state,team)
   local best
