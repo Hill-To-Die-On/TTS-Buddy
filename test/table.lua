@@ -14,11 +14,15 @@ dofile('tts/Global.lua')
 onLoad('')
 onExternalMessage({protocol=1,type='inspect',requestId='before'})
 assert(sent.snapshot.phase=='setup' and sent.snapshot.status=='paused' and #sent.snapshot.hand==0)
+-- No em dashes in anything a player reads (house style). The UTF-8 bytes of an em dash:
+local EM_DASH=string.char(226,128,148)
+assert(lastXml and not lastXml:find(EM_DASH,1,true),'no em dash on the setup panel')
 local white={color='White'}
 newGame(white)
 onExternalMessage({protocol=1,type='inspect',requestId='i'})
 assert(sent.snapshot.phase=='playing' and sent.snapshot.activeSeat=='human')
 assert(#sent.snapshot.hand==2 and #sent.snapshot.legalActions==0)
+assert(not lastXml:find(EM_DASH,1,true),'no em dash in the match heading')
 playHuman(white,nil,'1')
 onExternalMessage({protocol=1,type='inspect',requestId='i2'})
 local snap=sent.snapshot

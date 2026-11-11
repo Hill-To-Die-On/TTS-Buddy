@@ -35,11 +35,11 @@ local function renderTutorial()
 end
 local function render()
   if tutorial then UI.setXml(renderTutorial()); return end
-  local heading='Signal Run — start a new match'
+  local heading='Signal Run: start a new match'
   local hand=''
   local last=''
   if state then
-    heading='Human '..state.scores.human..' — Buddy '..state.scores.buddy..' | Deck '..#state.deck..' | '..(state.phase=='finished' and ('Winner: '..state.winner) or ('Turn: '..state.active..' | '..mode))
+    heading='Human '..state.scores.human..', Buddy '..state.scores.buddy..' | Deck '..#state.deck..' | '..(state.phase=='finished' and ('Winner: '..state.winner) or ('Turn: '..state.active..' | '..mode))
     if state.lastAction then last=state.lastAction.seat..' played '..state.lastAction.card..'. '..state.lastAction.effect end
     local seat=(mode=='manual' and state.active=='buddy') and 'buddy' or 'human'
     for i,card in ipairs(state.hands[seat]) do hand=hand..'<Button onClick="playHuman" id="'..i..'" text="'..esc(card)..'" width="100" height="38" />' end
