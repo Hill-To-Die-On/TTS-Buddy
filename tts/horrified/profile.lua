@@ -72,18 +72,18 @@ HorrifiedProfile = {
   },
 
   -- Villagers by name; the description is the safe place. "appears" is where the mod's teleporter puts them, which
-  -- matches the Monster cards that place them (two are confirmed by the rulebook's examples).
+  -- matches the Monster card that places each of them (see data.lua).
   villagers = {
     {name='Dr. Cranley', guid='ed3619', safe='Precinct', appears='Laboratory', how='name+script', sure='high'},
     {name='Dr. Reed', guid='e54666', safe='Camp', appears='Institute', how='name+script', sure='high'},
     {name='Elizabeth', guid='f9f837', safe='Tower', appears='Mansion', how='name+script', sure='high'},
     {name='Fritz', guid='0ebfa4', safe='Institute', appears='Tower', how='name+script', sure='high'},
     {name='Lucy', guid='f82b0d', safe='Mansion', appears='Theatre', how='name+script', sure='high'},
-    {name='Maleva', guid='205744', safe='Shop', appears='Camp', how='name+script', sure='low', note='teleport spot is 2.3 from the Camp items; could be the Cave'},
+    {name='Maleva', guid='205744', safe='Shop', appears='Camp', how='name+script+card 10813', sure='high'},
     {name='Maria', guid='1589e8', safe='Camp', appears='Barn', how='name+script+rulebook', sure='high'},
-    {name='Prof. Pearson', guid='31e0d2', safe='Museum', appears='Cave', how='name+script', sure='low', note='teleport spot far west of the Camp; Cave assumed'},
+    {name='Prof. Pearson', guid='31e0d2', safe='Museum', appears='Cave', how='name+script+card 10822', sure='high'},
     {name='Renfield', guid='3dad66', safe='Hospital', appears='Docks', how='name+script+rulebook', sure='high'},
-    {name='Wilbur & Chick', guid='3347c4', safe='Dungeon', appears='Shop', how='name+script', sure='medium'},
+    {name='Wilbur & Chick', guid='3347c4', safe='Dungeon', appears='Shop', how='name+script+card 10812', sure='high'},
   },
 
   markers = {
@@ -91,26 +91,27 @@ HorrifiedProfile = {
     frenzy = {guid='c812e0', how='name', sure='high'},
   },
   decks = {
-    monster = {guid='80e705', cards=30, how='name', sure='high', note='cards are unnamed; identifying them needs their images'},
-    perk = {guid='7dd5b9', cards=20, how='name', sure='high', note='cards are unnamed'},
+    monster = {guid='80e705', cards=30, how='name', sure='high', note='cards are unnamed; data.lua maps each card ID to what it does'},
+    perk = {guid='7dd5b9', cards=20, how='name', sure='high', note='cards are unnamed; data.lua maps each card ID to what it does'},
   },
   items = {
     bag = {guid='b43b57', count=60, how='name+script', sure='high', note='refills itself from the discard bin when emptied'},
     discard = {guid='44fcaf', how='name+script', sure='high'},
     -- Each item token is named, with its location as its description. Colours come from the teleporter script's
-    -- variable names; strengths are only known where the rulebook shows them (the rest need the token images).
+    -- variable names. Colour and strength are only known for the ten kinds the rulebook pictures (data.lua items);
+    -- the token images were never cached because the bag was not opened, so the rest need the tokens seen live.
+    -- The tokens carry no data of their own (no GM notes, value or tags), so Buddy cannot read a strength off the table.
     strengthsKnown = {Torch=5, Pitchfork=4, ['Bear Trap']=4, Knife=3, Kite=1, Experiment=2, Searchlight=2, Crucifix=4, Garlic=2, Flower=2},
-    strengthsHow = 'rulebook examples', strengthsSure = 'medium',
+    strengthsHow = 'rulebook pictures and examples', strengthsSure = 'high',
   },
   villagerDiscard = {guid='d3fb54', how='name', sure='high'},
-  dice = {guids={'25b383', '2d8e35', '7454e8'}, faces='rotation values are named: Hit, Miss, Monster Power (seen live)', how='name+position', sure='high'},
+  dice = {guids={'25b383', '2d8e35', '7454e8'}, faces='each die: three Hit faces (one spelled "HIt"), two Miss, one Monster Power (save rotation values; named faces seen live)', how='name+position', sure='high'},
   teleporter = {zone='d26c4d', model='d319f6', how='script', sure='high',
     note='dropping a hero, villager or item token into the zone moves it to that piece\'s fixed spot (its start, its arrival place or its location)'},
   rulebook = {pdf='694ddb', url='https://steamusercontent-a.akamaihd.net/ugc/32194756038560838/E7C7F3A83EEA216BACDA974D95E6257AE04F531D/', how='survey', sure='high'},
 
   -- Board places in world coordinates. From the item tokens' fixed spots (averaged per location), the heroes'
-  -- starting spots and two villager arrival spots. Water spaces, bridges and the unnamed path spaces, and which
-  -- spaces join which, are not mapped yet: they need the board image.
+  -- starting spots and two villager arrival spots. The rest, and which spaces join which, are in data.lua (board).
   locations = {
     Abbey = {x=-13.54, z=-1.24, how='script', sure='high'},
     Barn = {x=8.91, z=11.97, how='script', sure='high'},
@@ -129,17 +130,17 @@ HorrifiedProfile = {
     Tower = {x=11.74, z=6.00, how='script', sure='high'},
     Hospital = {x=-4.04, z=-13.82, how='script+rulebook', sure='medium', note='the Professor starts here'},
     Cave = {x=-14.38, z=8.68, how='script', sure='low', note='a villager\'s arrival spot west of the Camp'},
-    Dungeon = {how='rulebook', sure='low', note='top right of the board; not placed yet'},
-    Crypt = {how='rulebook', sure='low', note='bottom left of the board; not placed yet'},
-    Lagoon = {water=true, how='rulebook', sure='low', note='water; only the Creature goes there'},
-    River = {water=true, how='rulebook', sure='low', note='water'},
-    Waterfront = {water=true, how='rulebook', sure='low', note='water'},
+    Dungeon = {x=14.78, z=12.05, how='board image fitted to the item spots', sure='medium', note='top right of the board'},
+    Crypt = {x=-14.61, z=-6.88, how='board image fitted to the item spots', sure='medium', note='bottom left of the board'},
+    Lagoon = {water=true, x=-11.25, z=6.44, how='board image fitted to the item spots', sure='medium', note='water; only the Creature goes there'},
+    River = {water=true, x=-0.67, z=3.15, how='board image fitted to the item spots', sure='medium', note='water'},
+    Waterfront = {water=true, x=13.71, z=-5.55, how='board image fitted to the item spots', sure='medium', note='water'},
   },
 
   notebook = {'How to Use the Mod', 'American Monsters', 'Greek Monsters', 'Universal Monsters', 'World of Monsters', 'Krampus Expansion'},
   unidentified = {
     {guids={'1399fc', '14e8c5', '24d201', '9d2501', 'a2a3fd', 'b906c4', 'e0e201'}, note='one token at each hero seat: probably reference cards made as tokens'},
     {guids={'376c86', '88cfff'}, note='locked cards with one snap point each beside the decks: probably discard spots'},
-    {guids={'dac053'}, note='face-down card by the Frankenstein mat'},
+    {guids={'dac053'}, note='face-down card by the Frankenstein mat: both its sides are the shared Monster mat back, which carries the Monster setup steps; the rulebook has players read setup off a spare mat back'},
   },
 }
