@@ -75,7 +75,7 @@ test('start-buddy --baseline races Flamme Rouge to the finish with the rules-bas
   assert.equal(records.at(-1).type, 'finish');
   assert.equal(records.at(-1).winner, agent.winner);
   assert.doesNotMatch(readFileSync(historyFile, 'utf8'), /"hand"|"committed"|"decks"|recycled/);
-  assert.ok(lines.every(line => !/\u2014/.test(line) || /^Score Human/.test(line)), 'no em dashes in new text');
+  assert.ok(lines.every(line => !/\u2014/.test(line)), 'no em dashes in anything a player reads');
 });
 
 test('when the agent disappears mid-race Buddy recognises the table again, reinstalls and carries on', async t => {

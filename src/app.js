@@ -57,6 +57,8 @@ export async function runBuddy({
   }
   const baseline = argv.includes('--baseline');
   const assistant = argv.includes('--assistant');
+  // --local means "let Buddy choose a local player itself": start-buddy.cmd always passes it. It stops the
+  // "Set TTS_BUDDY_MODEL" error below, and with TTS_BUDDY_OLLAMA_URL set it pins and preloads the default model.
   const local = argv.includes('--local');
   const customUrl = env.TTS_BUDDY_OLLAMA_URL;
   const model = env.TTS_BUDDY_MODEL || (local && customUrl ? defaultModel : undefined);
@@ -367,7 +369,7 @@ async function runSignalRun({ bridge, player, strain, log, appendHistory, setLin
     const status = snapshot.phase === 'finished'
       ? 'winner ' + snapshot.winner
       : 'turn ' + snapshot.activeSeat + ', ' + snapshot.status;
-    log(`Score Human ${snapshot.scores.human} — Buddy ${snapshot.scores.buddy}; ${status}`);
+    log(`Score Human ${snapshot.scores.human}, Buddy ${snapshot.scores.buddy}; ${status}`);
     const action = publicDescription(snapshot);
     if (action) log(action);
   }, { explain: player.explain, strain });

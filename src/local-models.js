@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { chooseChatModel, chooseOllama, pickChat, pickOllama, signalRunSampleTurns } from './player.js';
 import {
-  defaultResources, gbText, hardwareLine, noFitLine, noRoomAdvice, pinnedLines, planBudget, skipLine, slowCallMs,
+  GB, defaultResources, gbText, hardwareLine, noFitLine, noRoomAdvice, pinnedLines, planBudget, skipLine, slowCallMs,
   systemShortText,
 } from './resources.js';
 import { explainChat, explainOllama } from './tutor.js';
@@ -15,7 +15,8 @@ const lmStudio = 'http://127.0.0.1:1234';
 const unsloth = 'http://127.0.0.1:8888';
 const contextLength = 2048;
 // The cautious fixed rule, only for a PC where graphics memory can't be measured (docs/resource-awareness.md).
-const maxModelBytes = 6_000_000_000;
+// GB is 2^30 bytes, as in every message, so "over 6 GB" means what Buddy says.
+const maxModelBytes = 6 * GB;
 const probeTimeout = 60_000;
 const unloadTimeout = 15_000;
 const withTimeout = timeoutMs => (timeoutMs ? { timeoutMs } : {});

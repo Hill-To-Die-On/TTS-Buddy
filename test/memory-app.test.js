@@ -196,6 +196,8 @@ test('Signal Run keeps its history in its own memory folder and answers the memo
   assert.equal(record.matchId, 'm1');
   assert.doesNotMatch(JSON.stringify(record), /Jam/);
   assert.ok(lines.includes('Buddy started (deterministic). Commands: pause, resume, memory, stop. Use the table controls for takeover.'));
+  assert.ok(lines.includes('Score Human 1, Buddy 0; turn human, running'), lines.join('\n'));
+  assert.ok(lines.every(line => !/—/.test(line)), 'no em dashes in anything a player reads');
 });
 
 // The launcher options to reset or forget a game. Neither starts the bridge, and each needs a typed yes.
