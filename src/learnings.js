@@ -120,3 +120,40 @@ export function testedVerdict(memory, model) {
     : `${model} does not count as tested on ${memory.title} yet: it needs to win more than half of at least ${testedRule.minRaces} races with no more than 2% invalid replies ` +
       `(so far ${percent(total.winRate)} of ${total.races} races, ${total.bad} invalid of ${total.asked}).`;
 }
+
+// Item numbers the Horrified table can't read off its tokens (docs/notes/horrified-agent.md). The table is told
+// them, by a person at the table or in the Buddy window, and Buddy keeps them as a learned part so the next game
+// starts knowing them. A number a person gave is tested; any other (a guess from the token's picture) is drafted,
+// and the part is only as sure as its least sure number. A number remembered and told to the table again keeps
+// where it first came from.
+const fromAPerson = how => /^told by [A-Za-z]+ at the table$|by the person at the computer$/.test(how ?? '');
+const fromMemory = how => /^remembered from an earlier game/.test(how ?? '');
+
+export function rememberedItems(memory) {
+  const data = memory?.read('items');
+  if (data?.schema !== 1 || !data.items || typeof data.items !== 'object') return {};
+  const out = {};
+  for (const [name, entry] of Object.entries(data.items)) {
+    if (typeof name === 'string' && Number.isInteger(entry?.strength) && entry.strength >= 1 && entry.strength <= 9 && typeof entry.colour === 'string') {
+      out[name] = { strength: entry.strength, colour: entry.colour, how: String(entry.how ?? '') };
+    }
+  }
+  return out;
+}
+
+export function saveLearnedItems(memory, learned) {
+  const items = rememberedItems(memory);
+  for (const [name, entry] of Object.entries(learned ?? {})) {
+    if (!Number.isInteger(entry?.strength)) continue;
+    const before = items[name];
+    if (before && before.strength === entry.strength && (fromMemory(entry.how) || fromAPerson(before.how) && !fromAPerson(entry.how))) continue;
+    items[name] = { strength: entry.strength, colour: entry.colour, how: entry.how };
+  }
+  const names = Object.keys(items).sort();
+  if (!names.length) return null;
+  const tested = names.every(name => fromAPerson(items[name].how));
+  const listedItems = names.map(name => `${name} ${items[name].colour} ${items[name].strength}`).join(', ');
+  let basis = `The numbers on ${names.length} Item ${names.length === 1 ? 'token' : 'tokens'}, as ${tested ? 'people at the table read them' : 'the table was told them, not all checked by a person'}: ${listedItems}.`;
+  if (basis.length > 400) basis = basis.slice(0, 396).replace(/[ ,]*[^ ,]*$/, '') + '...';
+  return memory.save({ id: 'items', kind: 'items', title: 'Item numbers', trust: tested ? 'tested' : 'drafted', basis, data: { schema: 1, game: memory.index.game, items } });
+}

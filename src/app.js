@@ -13,9 +13,9 @@ import { knownPacks, packFor } from './game-packs.js';
 import {
   agreeHorrifiedRules, chooseHorrifiedModel, chooseHorrifiedRules, consentQuestion, defaultHorrifiedSettings, horrifiedAdapter, horrifiedResources,
 } from './horrified.js';
-import { MultiSeatSession, multiSeatCommands, parseSeats } from './multi-seat.js';
+import { MultiSeatSession, multiSeatCommands, parseMonsters, parseSeats } from './multi-seat.js';
 import { historyRecord } from './history.js';
-import { flammeRougeSettingsFrom, testedModels } from './learnings.js';
+import { flammeRougeSettingsFrom, rememberedItems, saveLearnedItems, testedModels } from './learnings.js';
 import { checkPinnedModel, defaultModel, pinnedRelease, selectLocalPlayer } from './local-models.js';
 import { chooseBaseline, chooseOllama, pickOllama, preloadOllama, publicDescription, signalRunSampleTurns } from './player.js';
 import { Strain, defaultResources, measureHardware, startTableWatch } from './resources.js';
@@ -45,6 +45,7 @@ const defaultGames = {
 };
 const gameNames = { 'signal-run': 'Signal Run', 'flamme-rouge': 'Flamme Rouge', horrified: 'Horrified' };
 const seatColours = ['Yellow', 'Blue', 'Orange', 'Pink', 'Green', 'Red', 'Purple', 'Teal', 'White', 'Brown', 'Grey', 'Black'];
+const horrifiedMonsters = ['dracula', 'mummy', 'frankenstein', 'creature', 'wolfman', 'invisibleman'];
 
 const rulesPlayer = () => ({ label: 'deterministic', kind: 'rules', choose: async snapshot => chooseBaseline(snapshot) });
 
@@ -76,14 +77,16 @@ export async function runBuddy({
   // --seats Red=person,Blue=buddy,... for a game with several seats (docs/multi-seat.md). A Buddy seat may name its
   // player, as Blue=buddy:rules; otherwise every Buddy seat uses the player chosen in the usual order.
   let seats = { assign: {}, players: {} };
-  const seatsAt = argv.indexOf('--seats');
-  if (seatsAt >= 0) {
-    try {
-      seats = parseSeats(argv[seatsAt + 1], seatColours);
-    } catch (problem) {
-      error(problem.message);
-      return 1;
-    }
+  // --monsters dracula,creature: which Monsters, and so how hard, sent with the table's start (docs/multi-seat.md).
+  let monsters;
+  try {
+    const seatsAt = argv.indexOf('--seats');
+    if (seatsAt >= 0) seats = parseSeats(argv[seatsAt + 1], seatColours);
+    const monstersAt = argv.indexOf('--monsters');
+    if (monstersAt >= 0) monsters = parseMonsters(argv[monstersAt + 1], horrifiedMonsters);
+  } catch (problem) {
+    error(problem.message);
+    return 1;
   }
 
   try {
@@ -215,7 +218,7 @@ export async function runBuddy({
       // Each request carries the protocol version the recognised game uses.
       recogniser.client.protocol = table.protocol ?? 1;
       if (table.protocol === 2) {
-        const session = await runHorrified({ ...context, player, client: recogniser.client, hello: table.hello, strain: watch(), seats });
+        const session = await runHorrified({ ...context, player, client: recogniser.client, hello: table.hello, strain: watch(), seats, monsters, memory });
         if (!session.lost) break;
         log('Buddy lost touch with its helper on the table and will look at the table again.');
         continue;
@@ -473,7 +476,9 @@ async function runFlammeRouge({
 // Horrified on protocol version 2: one loop for every Buddy seat (src/multi-seat.js). Every Buddy seat gets its own
 // player of the kind chosen in the usual order, unless --seats names one for it (only rules can be named apart for
 // now). With a desktop assistant, typing baseline moves every seat to the rules-based player.
-async function runHorrified({ client, hello, player, strain, seats, log, appendHistory, setLine, stop, sleep, pollMs, switchToRules, showMemory }) {
+async function runHorrified({
+  client, hello, player, strain, seats, monsters, memory, log, appendHistory, setLine, stop, sleep, pollMs, switchToRules, showMemory,
+}) {
   const settings = defaultHorrifiedSettings;
   let everyoneRules = player.kind === 'rules' || !player.pick;
   const rules = () => ({
@@ -490,7 +495,19 @@ async function runHorrified({ client, hello, player, strain, seats, log, appendH
     },
   });
   const playerFor = colour => everyoneRules || seats.players[colour] === 'rules' ? rules() : chosen();
-  const session = new MultiSeatSession(client, horrifiedAdapter, { playerFor, log, record: appendHistory, strain, assign: seats.assign });
+  // Item numbers the table was told are kept in Horrified's memory, and told to the table again in the next game.
+  const onLearned = learned => {
+    if (!memory) return;
+    try {
+      saveLearnedItems(memory, learned);
+    } catch {
+      log('Buddy could not keep the Item numbers in its memory this time.');
+    }
+  };
+  const session = new MultiSeatSession(client, horrifiedAdapter, {
+    playerFor, log, record: appendHistory, strain, assign: seats.assign, options: monsters ? { monsters } : {},
+    remembered: rememberedItems(memory), onLearned,
+  });
   setLine(line => {
     const text = line.trim();
     if (/^(stop|quit)$/i.test(text)) stop();

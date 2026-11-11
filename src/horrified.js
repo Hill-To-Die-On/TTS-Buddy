@@ -1,3 +1,4 @@
+import { horrifiedBoard } from './horrified-data.js';
 import { defaultResources } from './resources.js';
 
 // Horrified (Universal Monsters) on protocol version 2 (docs/multi-seat.md): the views Buddy reads, the rules-based
@@ -8,12 +9,12 @@ export const horrifiedResources = Object.freeze({ ...defaultResources });
 
 const colours = new Set(['White', 'Brown', 'Red', 'Orange', 'Yellow', 'Green', 'Teal', 'Blue', 'Purple', 'Pink', 'Grey', 'Black']);
 const controllers = new Set(['person', 'buddy', 'empty']);
-const phases = new Set(['setup', 'hero', 'monster', 'finished']);
-const statuses = new Set(['running', 'paused', 'attention']);
-const waitKinds = new Set(['start', 'turn', 'perk', 'consent', 'decision', 'done']);
+const phases = new Set(['seating', 'playing', 'finished']);
+const statuses = new Set(['running', 'paused']);
+const waitKinds = new Set(['turn', 'perk', 'consent', 'decision', 'learn']);
 const itemColours = new Set(['red', 'blue', 'yellow']);
 const spaceKinds = new Set(['place', 'street', 'bridge', 'water']);
-const actionTypes = new Set(['move', 'guide', 'pickup', 'share', 'advance', 'defeat', 'special', 'perk', 'end', 'choose']);
+const actionTypes = new Set(['move', 'guide', 'pickup', 'share', 'advance', 'defeat', 'special', 'perk', 'end', 'pass', 'consent', 'answer']);
 export const monsterNames = {
   dracula: 'Dracula', mummy: 'the Mummy', frankenstein: 'Frankenstein', bride: 'the Bride', creature: 'the Creature',
   wolfman: 'the Wolf Man', invisibleman: 'the Invisible Man',
@@ -60,93 +61,104 @@ function line(value, max) {
 const ints = (value, max) => list(value, max).map(item => int(item, 1) ? item : invalid());
 const names = (value, max) => list(value, max).map(asName);
 
-function validateState(state) {
-  if (!state || typeof state !== 'object') invalid();
+// The views follow tts/horrified/agent.lua (docs/notes/horrified-agent.md). They are checked field by field and turned
+// into the shape Buddy's players read: Items by ID with one table of every Item in sight, Heroes and their seats by
+// colour (the agent numbers Heroes in turn order), lists of Monsters and Villagers, and the board, the Villagers'
+// homes and the mats' targets from the game pack's data, which the views don't carry.
+const asItem = (item, items) => {
+  if (!item || !int(item.id, 1, 1000) || !itemColours.has(item.colour) || !name(item.place) ||
+      !(item.strength === null || item.strength === undefined || int(item.strength, 0, 20))) invalid();
+  items[String(item.id)] = { name: line(item.name, 40), colour: item.colour, strength: item.strength ?? null, place: item.place };
+  return item.id;
+};
+const itemList = (value, max, items) => list(value, max).map(item => asItem(item, items));
+
+function validateState(state, board) {
+  if (!state || typeof state !== 'object' || Array.isArray(state)) invalid();
   const items = {};
-  for (const [id, item] of map(state.items, 200)) {
-    if (!/^\d{1,4}$/.test(id) || !item || !itemColours.has(item.colour) || !name(item.place) || !(item.strength === null || item.strength === undefined || int(item.strength, 0, 20))) invalid();
-    items[id] = { name: line(item.name, 40), colour: item.colour, strength: item.strength ?? null, place: item.place };
-  }
+  const heroes = list(state.heroes, 8).map(hero => ({
+    seat: asColour(hero?.seat), hero: asKey(hero.hero), space: orNull(hero.space, asName), items: itemList(hero.items, 60, items),
+    perks: list(hero.perks, 20).map(perk => int(perk?.card, 1) && key(perk.perk) ? { card: perk.card, perk: perk.perk, text: line(perk.text, 200) } : invalid()),
+    cure: hero.cure === true, soul: hero.soul === true, hunted: hero.hunted === true, actions: int(hero.actions ?? 0, 0, 20) ? hero.actions ?? 0 : invalid(),
+  }));
+  const frenzy = orNull(state.frenzy, asKey);
+  const monsters = map(state.monsters, 10).map(([monster, entry]) => ({
+    name: asKey(monster), space: orNull(entry?.space, asName), defeated: entry?.defeated === true, frenzy: frenzy === monster,
+  })).sort((a, b) => a.name.localeCompare(b.name));
+  const villagers = map(state.villagers, 20).map(([villager, space]) => ({ name: asName(villager), space: asName(space), home: board.homes[villager] ?? null }))
+    .sort((a, b) => a.name.localeCompare(b.name));
   const itemsAt = {};
-  for (const [space, ids] of map(state.itemsAt, 40)) itemsAt[asName(space)] = ints(ids, 60);
+  for (const [space, onBoard] of map(state.items, 40)) itemsAt[asName(space)] = itemList(onBoard, 60, items);
   const tablet = {};
   for (const [spot, scarab] of map(state.tablet, 7)) {
     if (!/^([1-6]|centre)$/.test(spot) || !scarab || !int(scarab.n, 1, 6) || typeof scarab.up !== 'boolean') invalid();
     tablet[spot] = { n: scarab.n, up: scarab.up };
   }
   const humanity = {};
-  for (const [who, value] of map(state.humanity, 2)) humanity[who === 'bride' ? 'bride' : who === 'frankenstein' ? 'frankenstein' : invalid()] = int(value, 0, 100) ? value : invalid();
+  for (const [who, value] of map(state.humanity, 2)) {
+    humanity[who === 'bride' || who === 'frankenstein' ? who : invalid()] = int(value, 0, 100) ? value : invalid();
+  }
   const evidence = {};
-  for (const [place, id] of map(state.evidence, 10)) evidence[asName(place)] = int(id, 1) ? id : invalid();
-  const spaces = {};
-  for (const [space, kind] of map(state.map?.spaces, 60)) spaces[asName(space)] = spaceKinds.has(kind) ? kind : invalid();
-  const pairs = value => list(value, 120).map(pair => Array.isArray(pair) && pair.length === 2 && pair.every(space => spaces[space]) ? [pair[0], pair[1]] : invalid());
-  const mats = state.mats ?? {};
+  for (const [place, item] of map(state.evidence, 10)) evidence[asName(place)] = asItem(item, items);
+  const learnedItems = {};
+  for (const [itemName, learned] of map(state.learnedItems, 60)) {
+    if (!name(itemName) || !learned || !int(learned.strength, 1, 9) || !itemColours.has(learned.colour)) invalid();
+    learnedItems[itemName] = { strength: learned.strength, colour: learned.colour, how: line(learned.how, 120) };
+  }
   return {
     terror: int(state.terror, 0, 20) ? state.terror : invalid(),
-    frenzy: orNull(state.frenzy, asKey),
-    monsterCardsLeft: int(state.monsterCardsLeft, 0, 100) ? state.monsterCardsLeft : invalid(),
-    heroes: list(state.heroes, 8).map(hero => ({
-      seat: asColour(hero?.seat), hero: asKey(hero.hero), space: orNull(hero.space, asName), items: ints(hero.items, 60),
-      perks: list(hero.perks, 20).map(perk => int(perk?.card, 1) && key(perk.perk) ? { card: perk.card, perk: perk.perk } : invalid()),
-      cure: hero.cure === true,
-    })),
-    monsters: list(state.monsters, 10).map(monster => ({
-      name: asKey(monster?.name), space: orNull(monster.space, asName), defeated: monster.defeated === true, frenzy: monster.frenzy === true,
-    })),
-    villagers: list(state.villagers, 20).map(villager => ({ name: asName(villager?.name), space: asName(villager.space), home: asName(villager.home) })),
-    items, itemsAt, tablet, humanity, evidence,
+    terrorMax: int(state.terrorMax ?? 7, 1, 20) ? state.terrorMax ?? 7 : invalid(),
+    frenzy, heroes, monsters, villagers, items, itemsAt, tablet, humanity, evidence,
+    monsterCardsLeft: int(state.monsterDeckCount ?? 0, 0, 100) ? state.monsterDeckCount ?? 0 : invalid(),
+    bagCount: int(state.bagCount ?? 0, 0, 200) ? state.bagCount ?? 0 : invalid(),
     coffins: names(state.coffins, 10),
     smashed: int(state.smashed ?? 0, 0, 10) ? state.smashed ?? 0 : invalid(),
     boat: int(state.boat ?? 1, 0, 100) ? state.boat ?? 1 : invalid(),
     boatLength: int(state.boatLength ?? 0, 0, 100) ? state.boatLength ?? 0 : invalid(),
-    cureSpots: list(state.cureSpots, 10).map(id => id === null ? null : int(id, 1) ? id : invalid()),
-    map: { spaces, paths: pairs(state.map?.paths), waterPaths: pairs(state.map?.waterPaths) },
-    mats: {
-      humanityTarget: Object.fromEntries(map(mats.humanityTarget, 2).map(([who, n]) => [who === 'bride' ? 'bride' : who === 'frankenstein' ? 'frankenstein' : invalid(), int(n, 0, 100) ? n : invalid()])),
-      evidencePlaces: names(mats.evidencePlaces, 10),
-      boatPath: list(mats.boatPath, 40).map(step => step === 'start' || itemColours.has(step) ? step : invalid()),
-      cureStrengths: list(mats.cureStrengths, 10).map(n => int(n, 0, 10) ? n : invalid()),
-      coffinPlaces: names(mats.coffinPlaces, 10),
-    },
+    cureSpots: list(state.cureSpots, 10).map(item => item === null ? null : asItem(item, items)),
+    skipMonster: state.skipMonster === true,
+    unknownItems: list(state.unknownItems, 60).map(item => name(item?.name) && itemColours.has(item.colour) ? { name: item.name, colour: item.colour } : invalid()),
+    learnedItems,
+    map: { spaces: board.spaces, paths: board.paths, waterPaths: board.waterPaths },
+    mats: board.mats,
   };
 }
 
 const spots = value => typeof value === 'string' && /^([1-6]|centre)$/.test(value);
-function validateAction(action) {
+// Heroes are numbered in turn order in the agent's actions; Buddy names them by seat colour.
+const heroSeat = (state, n) => int(n, 1, 8) && state.heroes[n - 1] ? state.heroes[n - 1].seat : invalid();
+function validateAction(action, state) {
   if (!action || typeof action.id !== 'string' || !/^[\x21-\x7e]{1,60}$/.test(action.id) || !actionTypes.has(action.type)) invalid();
-  const out = { id: action.id, type: action.type };
+  const out = { id: action.id, type: action.type, label: line(action.label, 160) };
   if (action.needsConsentFrom !== undefined && action.needsConsentFrom !== null) out.needsConsentFrom = asColour(action.needsConsentFrom);
   const copy = (field, check) => { if (action[field] !== undefined && action[field] !== null) out[field] = check(action[field]); };
-  const seatOrSpace = value => colour(value) || name(value) ? value : invalid();
-  copy('to', seatOrSpace);
-  copy('from', seatOrSpace);
+  if (action.type === 'share') {
+    out.from = heroSeat(state, action.from);
+    out.to = heroSeat(state, action.to);
+  } else {
+    copy('to', asName);
+    copy('from', asName);
+  }
+  copy('hero', value => heroSeat(state, value));
   copy('villager', asName);
   copy('with', value => names(value, 12));
-  copy('items', value => ints(value, 12));
+  copy('items', value => itemList(value, 12, state.items));
   copy('cure', value => value === true);
   copy('monster', asKey);
   copy('path', value => names(value, 10));
   copy('moves', value => list(value, 10).map(move => spots(move?.flip) ? { flip: move.flip }
     : Array.isArray(move?.slide) && move.slide.length === 2 && move.slide.every(spots) ? { slide: [move.slide[0], move.slide[1]] } : invalid()));
-  copy('spot', value => int(value, 1, 10) ? value : invalid());
-  copy('special', asKey);
   copy('perk', asKey);
   copy('card', value => int(value, 1) ? value : invalid());
-  copy('hero', asColour);
-  copy('heroes', value => list(value, 8).map(asColour));
-  copy('space', asName);
-  copy('place', asName);
-  copy('paths', value => Object.fromEntries(map(value, 8).map(([monster, steps]) => [asKey(monster), names(steps, 4)])));
-  copy('kind', asKey);
-  copy('option', value => line(value, 60));
-  copy('text', value => line(value, 120));
+  copy('text', value => line(value, 200));
+  copy('answer', value => value === 'yes' || value === 'no' ? value : invalid());
+  copy('option', value => int(value, 1, 20) ? value : invalid());
   return out;
 }
 
 // A whitelisted copy of the agent's public view. Anything not listed is dropped; anything listed with the wrong
 // shape refuses the whole view.
-export function validateHorrifiedPublic(view) {
+export function validateHorrifiedPublic(view, board = horrifiedBoard()) {
   if (!view || typeof view !== 'object' || view.ok !== true || view.protocol !== 2 || view.game !== 'horrified' ||
       typeof view.matchId !== 'string' || !/^[A-Za-z0-9_.:-]{0,100}$/.test(view.matchId) || !int(view.revision) ||
       !phases.has(view.phase) || !statuses.has(view.status) || typeof view.busy !== 'boolean' || !int(view.round, 0, 10000)) {
@@ -157,39 +169,39 @@ export function validateHorrifiedPublic(view) {
     hero: orNull(seat.hero, asKey), team: orNull(seat.team, asKey) ?? 'heroes',
   }));
   const turn = view.turn === undefined || view.turn === null ? null : {
-    seat: asColour(view.turn.seat), step: asKey(view.turn.step), actionsLeft: int(view.turn.actionsLeft, 0, 20) ? view.turn.actionsLeft : invalid(),
+    seat: asColour(view.turn.seat), step: view.turn.step === 'monster' ? 'monster' : view.turn.step === 'hero' ? 'hero' : invalid(),
+    actionsLeft: int(view.turn.actionsLeft, 0, 20) ? view.turn.actionsLeft : invalid(),
   };
-  const consent = view.consent === undefined || view.consent === null ? null : {
-    id: typeof view.consent.id === 'string' && /^[\x21-\x7e]{1,80}$/.test(view.consent.id) ? view.consent.id : invalid(),
-    from: asColour(view.consent.from), to: asColour(view.consent.to),
-    actionId: typeof view.consent.actionId === 'string' && /^[\x21-\x7e]{1,60}$/.test(view.consent.actionId) ? view.consent.actionId : invalid(),
-    answer: view.consent.answer === 'yes' || view.consent.answer === 'no' ? view.consent.answer : view.consent.answer == null ? null : invalid(),
-  };
+  const state = view.state === undefined || view.state === null ? null : validateState(view.state, board);
   return {
     protocol: 2, game: 'horrified', matchId: view.matchId, revision: view.revision, phase: view.phase, status: view.status,
     busy: view.busy, round: view.round, note: line(view.note, 300), seats, turn,
     waitingFor: list(view.waitingFor, 16).map(wait => ({ seat: asColour(wait?.seat), kind: waitKinds.has(wait.kind) ? wait.kind : invalid() })),
-    state: validateState(view.state), consent,
+    monsters: list(view.monsters, 7).map(asKey),
+    state,
     announcements: list(view.announcements, 50).map(item => int(item?.seq) ? { seq: item.seq, text: line(item.text, 300) } : invalid()),
     winner: view.winner === 'heroes' || view.winner === 'monsters' ? view.winner : view.winner == null ? null : invalid(),
-    result: view.result == null ? null : { reason: line(view.result.reason, 100) },
+    result: view.result === 'won' || view.result === 'lost' ? view.result : view.result == null ? null : invalid(),
   };
 }
 
 // A seat's view: the public view plus that seat's legal actions and any particular question it is asked. It must
 // be the view of the seat Buddy asked for.
-export function validateHorrifiedSeatView(view, seat) {
-  const out = validateHorrifiedPublic(view);
+export function validateHorrifiedSeatView(view, seat, board = horrifiedBoard()) {
+  const out = validateHorrifiedPublic(view, board);
   if (view.seat !== seat) invalid();
+  const state = out.state ?? { heroes: [], items: {} };
   const ids = new Set();
-  const legalActions = list(view.legalActions, 120).map(action => {
-    const checked = validateAction(action);
+  const legalActions = list(view.legalActions, 2000).map(action => {
+    const checked = validateAction(action, state);
     if (ids.has(checked.id)) invalid();
     ids.add(checked.id);
     return checked;
   });
   const decision = view.decision == null ? null : {
-    kind: asKey(view.decision.kind), prompt: line(view.decision.prompt, 300), options: list(view.decision.options, 20).map(validateAction),
+    kind: view.decision.kind === 'consent' || view.decision.kind === 'decision' ? view.decision.kind : invalid(),
+    prompt: line(view.decision.prompt, 300),
+    options: list(view.decision.options, 20).map(action => validateAction(action, state)),
   };
   return { ...out, seat, you: {}, legalActions, decision };
 }
@@ -416,12 +428,17 @@ function scoreAction(ctx, settings, action, cache) {
       return useful(taker) && !giverNeeds ? settings.shareUseful : -1;
     }
     case 'special':
-      if (action.special === 'pickup-adjacent') return action.items?.length ? worthOf(ctx, settings, action.items, ctx.me && focusOf(ctx, ctx.me)) : settings.pickupPerItem;
-      if (action.special === 'nudge') return action.villager ? villagerGain(ctx, settings, action.villager, action.to) : -1;
+      // The Archaeologist picks up next door (from), the Professor sends a Villager or a Hero one space, and the
+      // others go somewhere (to).
+      if (action.from) return worthOf(ctx, settings, ctx.state.itemsAt[action.from] ?? [], ctx.me && focusOf(ctx, ctx.me)) || settings.pickupPerItem;
+      if (action.villager) return villagerGain(ctx, settings, action.villager, action.to);
+      if (action.hero) return action.hero === ctx.me?.seat ? moveTo(action.to) : -1;
       return action.to ? moveTo(action.to) : -1;
+    case 'pass': return 0;
+    case 'consent':
+    case 'answer': return 0;
     case 'perk': return scorePerk(ctx, settings, action, cache, moveTo);
     case 'end': return settings.endTurn;
-    case 'choose': return 0;
     default: return -1;
   }
 }
@@ -433,9 +450,12 @@ function scorePerk(ctx, settings, action, cache, moveTo) {
     case 'night': return myTurn && cache.bestOther > settings.endTurn && (cache.actionsLeft ?? 0) <= 1 ? settings.advance / 2 - settings.perkCost : -1;
     case 'overstock': return myTurn ? settings.pickupPerItem - settings.perkCost / 2 : -1;
     case 'taxi':
-    case 'rush': {
-      const to = action.to ?? action.path?.at(-1);
-      return myTurn && (!action.hero || action.hero === ctx.me?.seat) && to ? moveTo(to) * 2 - settings.perkCost : -1;
+    case 'rush':
+    case 'hurry': {
+      // The agent says where in the label: "Taxi the Mayor to the Barn", "Hurry: the Mayor goes to the Inn".
+      const where = /(?:to|goes to) the ([A-Z][A-Za-z .'&-]*)$/.exec(action.label ?? '');
+      const mine = ctx.me && (action.label ?? '').includes(`the ${heroNames[ctx.me.hero] ?? '?'}`);
+      return myTurn && mine && where && kindOf(ctx.state)[where[1]] ? moveTo(where[1]) * 2 - settings.perkCost : -1;
     }
     case 'repel':
       return ctx.monsters.some(monster => ctx.state.villagers.some(villager => villager.space === monster.space)) ? settings.villagerHome - settings.perkCost : -1;
@@ -452,7 +472,7 @@ function scorePerk(ctx, settings, action, cache, moveTo) {
 // Every legal action with its score, best first (ties keep the agent's order).
 export function scoreHorrifiedActions(view, settings = defaultHorrifiedSettings) {
   const ctx = context(view);
-  const myTurn = view.turn?.seat === view.seat && view.phase === 'hero';
+  const myTurn = view.turn?.seat === view.seat && view.turn.step === 'hero' && view.phase === 'playing';
   const cache = { myTurn, actionsLeft: view.turn?.actionsLeft };
   cache.goals = ctx.me ? goals(ctx, ctx.me, settings) : [];
   const nonPerk = view.legalActions.filter(action => action.type !== 'perk');
@@ -462,22 +482,29 @@ export function scoreHorrifiedActions(view, settings = defaultHorrifiedSettings)
     .sort((a, b) => b.score - a.score || a.index - b.index);
 }
 
-// The rules-based Buddy's choice. For a decision it may pass on (a Perk outside its turn) it returns null when
-// nothing is worth doing. It only ever returns the ID of an offered action.
+// The rules-based Buddy's choice. Outside its turn it passes on its Perks unless playing one is clearly good. It
+// only ever returns the ID of an offered action (or null when nothing is offered).
 export function chooseHorrifiedRules(view, settings = defaultHorrifiedSettings, { optional = false } = {}) {
   if (view.decision?.options.length) return chooseDecision(view, settings);
   if (!view.legalActions.length) return null;
   const [best] = scoreHorrifiedActions(view, settings);
-  if (optional && best.score <= 0) return null;
+  if (optional && best.score <= 0) return view.legalActions.find(action => action.type === 'pass')?.id ?? null;
   return best.action.id;
 }
 
-// A particular question from the table during the Monster Phase: block hits only when Terror is high.
+// A particular question from the table: another Hero's request (say yes, as a teammate), or one of the Monster
+// Phase's two questions. Block a hit (discard Items) from Terror blockFromTerror; let a Monster attack the Hero
+// holding the most Items, who can best block.
 function chooseDecision(view, settings) {
-  const options = view.decision.options;
-  if (view.decision.kind === 'block') {
-    const wanted = view.state.terror >= settings.blockFromTerror ? 'block' : 'yield';
-    return (options.find(option => option.option === wanted) ?? options[0]).id;
+  const { kind, prompt, options } = view.decision;
+  if (kind === 'consent') return (options.find(option => option.answer === (agreeHorrifiedRules(settings) ? 'yes' : 'no')) ?? options[0]).id;
+  if (/stay on the board\?$/.test(prompt) && options.length === 2) return (view.state.terror >= settings.blockFromTerror ? options[0] : options[1]).id;
+  if (/^Who does .* attack\?$/.test(prompt)) {
+    const items = option => {
+      const hero = view.state.heroes.find(entry => option.label.toLowerCase() === `the ${(heroNames[entry.hero] ?? '').toLowerCase()}`);
+      return hero ? hero.items.length : -1;
+    };
+    return [...options].sort((a, b) => items(b) - items(a))[0].id;
   }
   return options[0].id;
 }
@@ -497,6 +524,7 @@ const itemText = (view, ids) => {
 };
 // Without the article, after "their": "red 4 and blue 2".
 const bareItems = (view, ids) => itemText(view, ids).replace(/\ba (red|blue|yellow) /g, '$1 ');
+const lowerFirst = text => text ? text[0].toLowerCase() + text.slice(1) : text;
 const listed = items => items.length < 2 ? items.join('') : items.slice(0, -1).join(', ') + ' and ' + items.at(-1);
 
 export function seatLabel(view, colour) {
@@ -517,23 +545,22 @@ export function describeHorrifiedAction(view, action) {
     case 'advance': return `works on ${monsterNames[action.monster] ?? action.monster}'s task with ${itemText(view, action.items)}`;
     case 'defeat': return `defeats ${monsterNames[action.monster] ?? action.monster}`;
     case 'special':
-      if (action.special === 'pickup-adjacent') return `picks up ${itemText(view, action.items)} from ${the(action.from)}`;
-      if (action.villager) return `nudges ${action.villager} to ${the(action.to)}`;
+      if (action.from) return `picks up ${itemText(view, view.state.itemsAt[action.from])} from ${the(action.from)}`;
+      if (action.villager) return `sends ${action.villager} to ${the(action.to)}`;
+      if (action.hero) return `sends ${action.hero} to ${the(action.to)}`;
       return `goes straight to ${the(action.to)}`;
-    case 'perk': {
-      const what = perkNames[action.perk] ?? 'a Perk';
-      const where = action.to && !colours.has(action.to) ? ` to go to ${the(action.to)}` : action.path?.length ? ` to walk to ${the(action.path.at(-1))}` : '';
-      return `plays a Perk for ${what}${where}`;
-    }
+    case 'perk': return `plays a Perk: ${lowerFirst(action.label || perkNames[action.perk] || 'a Perk')}`;
+    case 'pass': return 'keeps its Perk for now';
+    case 'consent': return action.answer === 'yes' ? 'says yes' : 'says no';
+    case 'answer': return `chooses: ${lowerFirst(action.label)}`;
     case 'end': return 'ends the turn';
-    case 'choose': return `chooses ${action.option ?? 'an option'}`;
-    default: return 'does something';
+    default: return lowerFirst(action.label || 'does something');
   }
 }
 
 // The status command's summary: whose turn, Terror, and the Monsters still in the game.
 export function describeHorrifiedPublic(view) {
-  if (view.phase === 'setup') return 'Horrified has not started yet. Choose the seats, then type start.';
+  if (view.phase === 'seating' || !view.state) return 'Horrified has not started yet. Choose the seats, then type start.';
   const monsters = view.state.monsters.filter(monster => !monster.defeated).map(monster => monsterNames[monster.name] ?? monster.name);
   const winner = view.winner === 'heroes' ? ' The Heroes won.' : view.winner === 'monsters' ? ' The Monsters won.' : '';
   const turn = view.turn ? ` It's ${seatLabel(view, view.turn.seat)}'s turn, with ${view.turn.actionsLeft} ${view.turn.actionsLeft === 1 ? 'action' : 'actions'} left.` : '';
@@ -544,13 +571,15 @@ export function describeHorrifiedPublic(view) {
 // plain words, built only from the validated view.
 const optionLetter = index => String.fromCharCode(65 + index);
 export function horrifiedQuestion(view, settings = defaultHorrifiedSettings, { optional = false, top = 8 } = {}) {
-  const ranked = scoreHorrifiedActions(view, settings).map(entry => entry.action);
+  const ranked = scoreHorrifiedActions(view, settings).map(entry => entry.action).filter(action => action.type !== 'pass');
   const chosen = ranked.slice(0, top);
   const end = ranked.find(action => action.type === 'end');
   if (end && !chosen.includes(end)) chosen.push(end);
-  if (!chosen.length) throw Error('Invalid table view');
-  const options = chosen.map((action, index) => `${optionLetter(index)}: ${describeHorrifiedAction(view, action)}${action.needsConsentFrom ? ` (${action.needsConsentFrom} must agree)` : ''}`);
-  if (optional) options.push(`${optionLetter(chosen.length)}: do nothing for now`);
+  const pass = view.legalActions.find(action => action.type === 'pass');
+  if (!chosen.length && !pass && !optional) throw Error('Invalid table view');
+  const words = action => action.label || describeHorrifiedAction(view, action);
+  const options = chosen.map((action, index) => `${optionLetter(index)}: ${words(action)}${action.needsConsentFrom ? ` (${action.needsConsentFrom} must agree)` : ''}`);
+  if (optional) options.push(`${optionLetter(chosen.length)}: ${pass ? 'keep my Perk for now' : 'do nothing for now'}`);
   const me = heroOfSeat(view, view.seat);
   const state = view.state;
   const facts = [
@@ -566,7 +595,7 @@ export function horrifiedQuestion(view, settings = defaultHorrifiedSettings, { o
   ];
   return {
     prompt: facts.join('\n'), letters: options.map((_, index) => optionLetter(index)), name: 'horrified_turn',
-    actions: [...chosen.map(action => action.id), ...(optional ? [null] : [])],
+    actions: [...chosen.map(action => action.id), ...(optional ? [pass?.id ?? null] : [])],
   };
 }
 
@@ -574,7 +603,11 @@ export function horrifiedQuestion(view, settings = defaultHorrifiedSettings, { o
 export async function chooseHorrifiedModel(view, pick, settings = defaultHorrifiedSettings, { optional = false } = {}) {
   if (view.decision?.options.length) return chooseDecision(view, settings);
   if (!view.legalActions.length) return null;
-  if (optional && chooseHorrifiedRules(view, settings, { optional: true }) === null) return null;
+  if (optional) {
+    const rules = chooseHorrifiedRules(view, settings, { optional: true });
+    const pass = view.legalActions.find(action => action.type === 'pass');
+    if (rules === null || rules === pass?.id) return rules;
+  }
   const question = horrifiedQuestion(view, settings, { optional });
   if (question.actions.length === 1) return question.actions[0];
   const index = question.letters.indexOf(await pick(question));
@@ -587,28 +620,22 @@ export function consentQuestion(view, request) {
   return {
     prompt: [
       `You are Buddy, playing the ${heroNames[heroOfSeat(view, view.seat)?.hero] ?? 'Hero'} at the ${view.seat} seat in Horrified, a cooperative game.`,
-      `${seatLabel(view, request.from)} wants to ${request.text.replace(/\btheir\b/g, 'your')}. It needs your yes.`,
+      `The table asks: ${request.text}`,
+      'Saying yes helps the team when the move is a good one; saying no only makes them choose again.',
       'Options:', 'A: yes', 'B: no', 'Return JSON with choice equal to one letter.',
     ].join('\n'),
     letters: ['A', 'B'], name: 'horrified_consent', answers: [true, false],
   };
 }
 
-// What an action that needs another player's yes would do to them, as "take their red 4".
+// What an action that needs another player's yes would do, in the agent's words: "take the Torch from the Mayor".
 export function consentText(view, action) {
-  if (action.type === 'share') return `take their ${bareItems(view, action.items)}`;
-  if (action.type === 'special') return `move their Hero to ${the(action.to)}`;
-  if (action.type === 'perk') {
-    if (action.perk === 'gather') return `bring their Hero to ${the(action.space)}`;
-    if (action.perk === 'delivery') return `pass their ${bareItems(view, action.items)} to ${action.to}`;
-    if (action.to && !colours.has(action.to)) return `send their Hero to ${the(action.to)}`;
-    if (action.path?.length) return `walk their Hero to ${the(action.path.at(-1))}`;
-  }
+  if (action.label) return lowerFirst(action.label);
+  if (action.type === 'share') return `take ${bareItems(view, action.items)} from ${action.from}`;
   return 'play a Perk on their Hero';
 }
 
-const reasonWords = { terror: 'Terror reached 7', time: 'the Monster cards ran out' };
-const publicAction = action => Object.fromEntries(['type', 'to', 'from', 'villager', 'with', 'items', 'monster', 'special', 'perk', 'space', 'path', 'cure']
+const publicAction = action => Object.fromEntries(['type', 'label', 'to', 'from', 'hero', 'villager', 'with', 'items', 'monster', 'perk', 'path', 'cure', 'answer', 'option']
   .filter(field => action[field] !== undefined).map(field => [field, Array.isArray(action[field]) ? [...action[field]] : action[field]]));
 
 // The version 2 loop's view of Horrified (src/multi-seat.js). History records hold only public facts.
@@ -622,16 +649,14 @@ export const horrifiedAdapter = {
   heroName: hero => `the ${heroNames[hero] ?? hero}`,
   actionText: describeHorrifiedAction,
   consentText,
-  finishLine: view => view.winner === 'heroes'
-    ? 'Horrified is over: the Heroes won.'
-    : `Horrified is over: the Monsters won${view.result?.reason ? ` (${reasonWords[view.result.reason] ?? view.result.reason})` : ''}.`,
+  finishLine: view => view.winner === 'heroes' ? 'Horrified is over: the Heroes won.' : 'Horrified is over: the Monsters won.',
   actRecord: (view, seat, action, time = new Date().toISOString()) => ({
     time, game: 'horrified', type: 'act', matchId: view.matchId, revision: view.revision, round: view.round, seat,
     hero: view.seats.find(entry => entry.colour === seat)?.hero ?? null, action: publicAction(action),
   }),
   finishRecord: (view, time = new Date().toISOString()) => ({
     time, game: 'horrified', type: 'finish', matchId: view.matchId, revision: view.revision, round: view.round, winner: view.winner,
-    reason: view.result?.reason ?? null, terror: view.state.terror,
+    result: view.result, note: view.note, terror: view.state.terror,
     monstersLeft: view.state.monsters.filter(monster => !monster.defeated).map(monster => monster.name),
     seats: view.seats.map(seat => ({ colour: seat.colour, controller: seat.controller, hero: seat.hero })),
   }),

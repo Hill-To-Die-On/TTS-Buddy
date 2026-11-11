@@ -24,12 +24,13 @@ if (!isMainThread && parentPort) {
     for (let step = 0; step < 5000; step++) {
       view = validateHorrifiedPublic(engine.public());
       if (view.phase === 'finished') break;
-      const seat = view.turn.seat;
+      // The seat whose turn it is, or the one asked to agree; seats that could only pass a Perk don't hold anyone up.
+      const seat = view.waitingFor[0].seat;
       const seatView = validateHorrifiedSeatView(engine.view(seat), seat);
       const actionId = chooseHorrifiedRules(seatView, chosen);
-      const action = seatView.legalActions.find(entry => entry.id === actionId);
-      const result = engine.act(seat, actionId, action?.needsConsentFrom ? 'yes' : null);
-      if (result !== 'applied') throw Error(`seed ${seed}: the engine said ${result} to ${JSON.stringify(action)}`);
+      const action = [...seatView.legalActions, ...(seatView.decision?.options ?? [])].find(entry => entry.id === actionId);
+      const result = engine.act(seat, actionId);
+      if (result !== 'applied' && result !== 'waiting') throw Error(`seed ${seed}: the engine said ${result} to ${JSON.stringify(action)}`);
       actions++;
     }
     const state = engine.state();
