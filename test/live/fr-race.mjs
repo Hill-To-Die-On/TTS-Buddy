@@ -78,12 +78,28 @@ async function main() {
     },
     error: line => { buddyLines.push({ at: Date.now(), line, error: true }); say('Buddy error: ' + line); },
   });
+  let buddyExit;
+  buddy.then(code => { buddyExit = code; say('Buddy exited with code ' + code); });
 
-  const lua = (body, timeoutMs = 15000) => bridge.execute(body, { timeoutMs });
+  // Table health: a call that takes seconds means the game is starving (seen live before TTS froze). Three slow
+  // calls in a row, or one very slow call, stop the run at once and leave TTS alone.
+  let slowInARow = 0, unhealthy = false;
+  const health = { calls: 0, slow: 0, worstMs: 0 };
+  function timed(ms) {
+    health.calls++; health.worstMs = Math.max(health.worstMs, ms);
+    if (ms > 3000) { health.slow++; slowInARow++; } else slowInARow = 0;
+    if (ms > 8000 || slowInARow >= 3) { unhealthy = true; throw Error(`the table is answering slowly (${ms} ms); stopping before it freezes`); }
+  }
+
+  const lua = async (body, timeoutMs = 15000) => {
+    const t0 = Date.now(); const out = await bridge.execute(body, { timeoutMs }); timed(Date.now() - t0); return out;
+  };
   const human = async (call, timeoutMs) => {
     const marker = 'live-' + Math.random().toString(36).slice(2);
+    const t0 = Date.now();
     const out = await bridge.execute(`if type(TTSBuddyLiveHuman)~='table' then return ${luaString(marker + ':none')} end\n` +
       `return ${luaString(marker)}..':'..TTSBuddyLiveHuman.${call}`, { timeoutMs: timeoutMs ?? 15000, accept: v => typeof v === 'string' && v.startsWith(marker) });
+    timed(Date.now() - t0);
     const value = out.slice(marker.length + 1);
     if (value === 'none') throw Error('the stand-in is not loaded');
     return value;
@@ -104,7 +120,11 @@ async function main() {
   try {
     // Wait for Buddy to attach (it installs the agent), then load the stand-in next to it.
     for (let i = 0; ; i++) {
-      const ready = await lua(`return tostring(type(TTSBuddy)=='table' and type(FlammeRougeTable)=='table')`).catch(() => 'false');
+      if (buddyExit !== undefined) throw Error('Buddy stopped before it attached (exit code ' + buddyExit + ')');
+      const ready = await lua(`return tostring(type(TTSBuddy)=='table' and type(FlammeRougeTable)=='table')`).catch(error => {
+        if (unhealthy) throw error;
+        return 'false';
+      });
       if (ready === 'true') break;
       if (i > 240) throw Error('Buddy never attached');
       await pause(500);
@@ -116,13 +136,15 @@ async function main() {
     const t0 = Date.now();
     await lua(`return 'ping'`);
     if (Date.now() - t0 > 3000) throw Error(`the table took ${Date.now() - t0} ms to answer a trivial call`);
-    await human(`seat('Red')`);
-    await pause(1500);
-    // Buddy only reads commands once its model is ready, so wait for it to say it has joined.
+    // Buddy only reads commands once its model is ready, so wait for it to say it has joined. If it gives up on
+    // its model instead, it exits, and the run stops with the table still as loaded.
     for (let i = 0; !buddyLines.some(l => /^Buddy joined Flamme Rouge/.test(l.line)); i++) {
+      if (buddyExit !== undefined) throw Error('Buddy stopped before joining the race (exit code ' + buddyExit + ')');
       if (i > 600) throw Error('Buddy never said it had joined');
       await pause(500);
     }
+    await human(`seat('Red')`);
+    await pause(1500);
 
     type('start');
     let view = await until(v => v.phase === 'placement' && v.waitingFor === 'human-placement' && v.status === 'running', 'placement');
@@ -178,10 +200,20 @@ async function main() {
     summary.buddyReshuffles = buddyLines.filter(l => /shuffles its/.test(l.line)).length;
     summary.buddyPauses = buddyLines.filter(l => /Buddy paused/.test(l.line)).map(l => l.line);
     summary.modelCalls = modelCalls.filter(c => !/\/api\/(tags|ps|show|version)/.test(c.url));
+    // Buddy records the last round and the finish on its next look at the table. Typing stop before that loses
+    // them from its history, so give it a few seconds to say who won.
+    if (summary.winner) {
+      for (let i = 0; i < 20 && !buddyLines.some(l => /wins the race!/.test(l.line)); i++) await pause(500);
+      await pause(1500);
+    }
+    summary.buddyStartup = buddyLines.filter(l => l.error || /model|Testing|Loading|loaded/i.test(l.line)).map(l => l.line);
+    summary.health = health;
     type('stop');
     await buddy;
+    // A starving table is left alone: no tidy-up calls that could tip it into a freeze.
+    if (unhealthy) say('The table was answering slowly, so the run stopped without putting the table back.');
     // Buddy has let go of port 39998. Put the table back with a plain bridge of our own.
-    if (snapshotTaken && !keep) {
+    if (snapshotTaken && !keep && !unhealthy) {
       const plain = new Bridge({ timeoutMs: 15000 });
       try {
         await plain.start();

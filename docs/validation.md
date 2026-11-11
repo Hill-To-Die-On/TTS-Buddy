@@ -112,7 +112,7 @@ The launcher tests need `NoDefaultCurrentDirectoryInExePath` unset in shells tha
 
 Checked on 10 November 2026 on the development PC, with TTS 14.2.2 and the Workshop game Flamme Rouge [ENG] [RUS] freshly loaded in Singleplayer. The design is in the [build plan](workshop-attach.md).
 
-**Automated.** On the merged branch, `npm test` passed 131 Node tests and every Lua suite. They cover:
+**Automated.** On the merged branch, `npm test` passed 132 Node tests and every Lua suite. They cover:
 - the execute-and-return transport against a mock TTS endpoint, including an error message, a late reply, a wrong call ID and a timeout;
 - table recognition, checked against the real Signal Run script;
 - the Flamme Rouge view validator, both Buddies and the session loop, with a whole simulated race driven to the finish;
@@ -140,7 +140,22 @@ That run found three problems, each fixed with a test first: a card moved smooth
 
 That race led to two fixes, each with a test first. The table check now accepts a rebuilt deck on its spot. Typing `start` after a finish now says the race is over and to load the table again.
 
-**Local-model race: not run.** With a 27B model already loaded in LM Studio (about 21 of 24 GB of graphics memory in use), Buddy's start-up check tried to load Ollama's model as well, timed out after 60 seconds and then loaded a small model in LM Studio. Tabletop Simulator slowed to about 11 seconds per call and stopped responding. Nothing was saved, and the race had only reached the start. Buddy's model check was changed because of this (see the [quick start](quick-start.md#prerequisites)): it now prefers a model that's already loaded and loads nothing beside a large one. The local-model race is still to run.
+**Two failed attempts at the local-model race, 10 and 11 November.** Both had a 27B model already loaded in LM Studio on the 24 GB card, with about 23 GB in use once Tabletop Simulator was running.
+- First attempt: Buddy's start-up check tried to load Ollama's model as well, timed out after 60 seconds and then loaded a small model in LM Studio. Tabletop Simulator slowed to about 11 seconds per call and stopped responding. It had to be ended and restarted.
+- Second attempt: Buddy loaded nothing, but sent the loaded 27B model one sample turn. The card went to 100% load with about 1 GB free, and Tabletop Simulator stopped responding for several seconds. It recovered once the 27B model was unloaded.
+
+Nothing was saved either time, and neither race got past the start. These led to the stop-gap in the [quick start](quick-start.md#prerequisites) and to the [resource awareness](resource-awareness.md) design.
+
+**Full live race against the local model.** Run on 11 November with `node test/live/fr-race.mjs --live --local`, with no other model loaded and about 14.5 GB of graphics memory free.
+- Buddy chose Ollama's `qwen3:4b-instruct-2507-q4_K_M` and joined the table 9.7 seconds after starting, which includes loading the model.
+- The race finished in 13 rounds and 199 seconds. The human side won with its Sprinteur on square 74. Buddy's Rouleur was on 71, the human Rouleur on 70 and Buddy's Sprinteur on 68. Again only one rider crossed.
+- After the first call, each of the model's card choices took 113 to 200 milliseconds, with a median of 153. There were no invalid replies, pauses or rejected moves.
+- Buddy's four actions per round took 4.7 to 6.0 seconds, the moves took 6.5 to 9.9 seconds and a whole round took 12 to 16 seconds.
+- The human side reshuffled 10 times and Buddy 8 times. The table and the rules engine never disagreed.
+- The game stayed fast throughout: 351 calls, the slowest taking 569 milliseconds.
+- Afterwards the model was unloaded and the table put back and checked, with the host at White.
+
+One bug showed up: typing `stop` straight after the finish lost the last round and the finish record from the history file, because Buddy only writes them on its next poll. That race's history had 12 of 13 rounds and no finish. It's with the Node side to fix.
 
 **Not checked by a person yet.**
 - Clicking the on-screen button. The handler lookup a click uses does work.

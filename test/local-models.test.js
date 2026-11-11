@@ -441,3 +441,21 @@ test('a pinned model Buddy cannot measure is named honestly', async t => {
   assert.deepEqual(await pinnedLines(t, freeCard(20), { tags: [] }),
     [`24 GB graphics card, 20 GB free. Buddy keeps 3 GB free for Tabletop Simulator and Windows, but it could not find ${pinned} in Ollama to check that it fits.`]);
 });
+
+// Seen live: LM Studio lists a loaded 27B model as a text model, and asking it even one sample turn froze
+// Tabletop Simulator. When graphics memory can't be measured, a model over the size limit is never used, loaded or not.
+test('without a measurement a large text model that is already loaded is never used', async t => {
+  const logs = [];
+  const requests = mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [lmStudio + '/api/v1/models']: () => ({ models: [{ ...bigModel, type: 'llm' }, lmModel] }),
+    [lmStudio + '/v1/chat/completions']: () => assert.fail('the large model must not be asked anything'),
+  });
+  for (const hardware of [null, { graphics: null, problem: 'nvidia-smi was not found', system }]) {
+    const player = await selectLocalPlayer({ hardware, report: line => logs.push(line), confirmDownload: assert.fail });
+    assert.equal(player?.refused, true);
+  }
+  assert.equal(requests.filter(({ url }) => /\/(generate|load|chat\/completions)$/.test(url)).length, 0);
+  assert.match(logs.join('\n'), /LM Studio has qwen3\.5-27b loaded \(about 12 GB\)\. Buddy won't load another model beside it/);
+});
