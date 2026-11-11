@@ -18,6 +18,7 @@ local function dispatch(requestJson)
     view=function(req) A.tick(st, T, P); return A.view(st, T, P, req.seat) end,
     act=function(req) return A.act(st, T, P, req) end,
     control=function(req) return A.control(st, T, P, req) end,
+    teach=function(req) A.tick(st, T, P); return A.teach(st, T, P, req) end,
   }, requestJson, {version=2, anyVersion={hello=true}})
 end
 

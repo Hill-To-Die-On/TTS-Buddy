@@ -99,3 +99,43 @@ Other ties (equal routes, which equally near person a Monster chases, ties for t
 - **Pieces it doesn't move yet:** scarabs, the boat, the humanity dials, the Soul sign, the Hunted emblem and the cure token. Their state is announced and is in the view.
 - **People.** A person moves their hero, villagers and items by hand and presses Done. The agent works out moves, pickups and guides from where the pieces stand, and puts everything back if it can't follow. Every legal action is also a button on that seat's panel, nine to a page.
 - **Item numbers.** The agent can't read token images. It asks the first person seat for the number, or takes `learn` from Node (for example from a player that can see the token image in `unknownItems`). Learned numbers are in `learnedItems` with how they were found, for Node to save into game memory.
+
+## Teaching: the tutorial and the guided first game
+
+### Tutorial (before a game)
+
+Twelve lessons from Buddy's own rule sheet (`tts/horrified/tutorial.lua`), four of them practice steps checked by the rules logic: guiding Renfield home, smashing a coffin, moving the boat, and blocking a hit. The first lesson says the rules are drafted and the mod's rulebook is the authority.
+
+- `control` commands (only while seating):
+  - `tutorial` opens it;
+  - `next` moves on (refused until a practice step is done);
+  - `practice` with `option` tries a practice choice;
+  - `leave` closes it.
+- On the table, the host's seat panel has a **Tutorial** button, and the tutorial panel has a button per practice choice, plus **Next** and **Leave tutorial**.
+- While it's open, the public view has `status: "tutorial"` and an empty `waitingFor`, `act` is refused, and `start` is refused.
+- The public view's `tutorial` field: `{game: "horrified", id, stepId, step, total, title, text, hint, needsPractice, practiceDone, feedback, note, status, choices}`. `choices` is a list of `{option, label}` for the current practice step, empty once it's done. `status` is `teaching` or `complete`. Absent fields mean none.
+
+### `teach` (a new request)
+
+`{op: "teach", stepId, text}` returns `{result: "applied" | "rejected", reason}`.
+- `stepId` is either the tutorial's `stepId`, or the guided game's `guide.id`. Only the one on screen is accepted.
+- The text is cleaned to one line of at most 280 characters, and shown as "Buddy: ..." under the lesson or guide text, escaped.
+- It doesn't change `revision`, so a Buddy's move chosen from the same view still counts.
+
+### Guided game
+
+`control start` takes `guided: true` and optionally `confirm: false` (confirm is on by default while the rules are drafted). The public view then has `guided: {confirm}` and, during a pause, `guide: {id, kind, seat, text, note}`.
+
+- **Before each Hero Phase** (`kind: "hero"`, `seat` is the Hero's seat), `text` sums up where the Hero is, how many actions it has, where it can move, what it can do in its space and what it holds. The summary is also announced in chat.
+- **Before each Monster Phase step** (`kind: "monster"`, `seat` is the seat whose turn it was), `text` is a one-line preview starting "Next: ". There is one before the card is drawn, before the event, before each strike and before each attack. While it waits, `busy` stays true and the step queue doesn't move.
+- **During a pause**, `waitingFor` is only `{seat, kind: "guide"}`.
+  - A Buddy seat moves on by acting its one legal action, `{type: "next"}`.
+  - A person presses **Next** on their panel, or sends `control next` with `seat`.
+  - `done` is refused until the pause is over.
+- **Confirm.** While confirm is on, a Buddy seat's move (anything but `next`, `pass`, or answers to consent and Monster Phase questions) isn't applied straight away.
+  - `act` returns `result: "waiting"`, and the first person seat in turn order is waited for with kind `confirm`.
+  - Its seat view has `decision: {kind: "confirm", prompt, options}`.
+  - The person answers with **OK** or **Choose again** on the panel, or `control yes`/`no` with their seat.
+  - After OK the move goes ahead, and still asks another seat's consent if it needs one. After a no, the Buddy chooses again.
+  - With no person seat, moves aren't held for confirmation.
+  - `control confirm` with `on: true | false` changes the setting during the game. The panel has a "Stop asking me to OK Buddy's moves" button.

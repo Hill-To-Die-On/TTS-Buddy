@@ -25,6 +25,7 @@ const suites = [
   ['test/flamme-rouge-agent.lua', 'Table agent control tests passed', [bundle]],
   ['test/horrified.lua', 'Horrified drafted profile tests passed'],
   ['test/horrified-rules.lua', 'Horrified rules tests passed'],
+  ['test/horrified-tutorial.lua', 'Horrified tutorial tests passed'],
   ['test/horrified-agent.lua', 'Horrified agent tests passed', [horrifiedBundle]],
 ];
 let failed = false;

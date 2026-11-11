@@ -3,6 +3,9 @@
 -- real pieces to match it after every action and every Monster Phase step, and announces each step in chat.
 -- Everything in Horrified is public except the order of the decks and what is left in the item bag; no view ever
 -- carries those (only counts).
+-- Before a game the host can open the tutorial (tts/horrified/tutorial.lua). A guided game (control start with
+-- guided) pauses before each Hero Phase with a summary and before each Monster Phase step with a preview, and while
+-- confirm is on a Buddy seat's move waits for a person's OK.
 HorrifiedAgent = {}
 local A = HorrifiedAgent
 local H, HA, HT, J = Horrified, HorrifiedActions, HorrifiedTable, Workshop.json
@@ -168,7 +171,9 @@ local function playing(st) return st.phase=='playing' and st.rules and st.rules.
 function A.waitingFor(st)
   local out = J.array({})
   if st.phase=='seating' then return out end
-  if st.status~='running' or #st.queue>0 or st.phase~='playing' then return out end
+  if st.status~='running' or st.phase~='playing' then return out end
+  if st.guide then out[1] = {seat=st.guide.seat, kind='guide'}; return out end
+  if #st.queue>0 then return out end
   if st.pending then out[1] = {seat=st.pending.seat, kind=st.pending.kind}; return out end
   if not playing(st) then return out end
   local s = st.rules
@@ -205,13 +210,20 @@ end
 -- Every action open to a seat now, rules call included (A.legalActions strips that for the view).
 local function legalFor(st, colour)
   local list = {}
-  if st.phase~='playing' or st.status~='running' or #st.queue>0 then return list end
+  if st.phase~='playing' or st.status~='running' then return list end
+  if st.guide then
+    if st.guide.seat==colour then list = {{type='next', label='Next'}} end
+    return decorate(st, list)
+  end
+  if #st.queue>0 then return list end
   local s = st.rules
   if st.pending then
     local p = st.pending
     if p.seat~=colour then return list end
     if p.kind=='consent' then
       list = {{type='consent', answer='yes', label='Yes'}, {type='consent', answer='no', label='No'}}
+    elseif p.kind=='confirm' then
+      list = {{type='consent', answer='yes', label='OK'}, {type='consent', answer='no', label='Choose again'}}
     elseif p.kind=='decision' then
       for k,o in ipairs(p.options) do list[k] = {type='answer', option=k, label=o.label} end
     end
@@ -237,6 +249,8 @@ function A.legalActions(st, colour)
 end
 
 local function note(st)
+  if st.tutorial then return 'Tutorial: read each step, try the practice moves, then press Next. Leave tutorial goes back to the seats.' end
+  if st.guide and st.status~='paused' then return st.guide.text end
   if st.phase=='seating' then return 'Choose a person, Buddy or nobody for each seat, pick the Monsters, then Start.' end
   if st.phase=='finished' then return st.resultText or 'The game is over.' end
   if st.status=='paused' then return 'Buddy is paused. Resume when you are ready.' end
@@ -277,6 +291,22 @@ local function mapView(st)
   return {spaces=spaces, paths=pairList(D.board.paths), waterPaths=pairList(D.board.waterPaths), bridges=bridges, homes=homes, heroes=heroes, tasks=tasks}
 end
 
+-- The tutorial as the view shows it, with the current practice step's choices for the panel's buttons.
+local function tutorialView(st)
+  local t = st.tutorial
+  if not t then return nil end
+  local v = Tutorial.view(t)
+  local choices = J.array({})
+  for n,c in ipairs(HorrifiedTutorial.choices(t)) do choices[n] = {option=n, label=c.label} end
+  return {game=v.game, id=t.id, stepId=v.id, step=v.step, total=v.total, title=v.title, text=v.text, hint=v.hint,
+    needsPractice=v.needsPractice, practiceDone=v.practiceDone, feedback=v.feedback, note=v.note, status=v.status, choices=choices}
+end
+local function guideView(st)
+  local g = st.guide
+  if not g then return nil end
+  return {id=g.id, kind=g.kind, seat=g.seat, text=g.text, note=g.note}
+end
+
 function A.public(st, T, P)
   local s = st.rules
   local announcements = J.array({})
@@ -284,7 +314,8 @@ function A.public(st, T, P)
   local turn = J.null
   if s and st.phase=='playing' then turn = {seat=currentColour(st), step=(s.phase=='monster' or #st.queue>0) and 'monster' or 'hero', actionsLeft=s.actions} end
   local chosen = J.array({}) for k,m in ipairs(st.monsters or A.PRESETS[st.preset]) do chosen[k] = m end
-  return {game='horrified', set='universal', matchId=st.matchId, revision=st.revision, phase=st.phase, status=st.status,
+  return {game='horrified', set='universal', matchId=st.matchId, revision=st.revision, phase=st.phase, status=st.tutorial and 'tutorial' or st.status,
+    tutorial=tutorialView(st), guided=st.guided and {confirm=st.guided.confirm==true} or nil, guide=guideView(st),
     busy=#st.queue>0, round=st.round, note=note(st), seats=seatList(st), turn=turn, waitingFor=A.waitingFor(st),
     monsters=chosen, map=mapView(st), state=stateView(st, T, P), announcements=announcements,
     winner=st.winner or J.null, result=st.result or J.null}
@@ -338,12 +369,34 @@ local function panel(id, visibility, title, body, height)
   return '<Panel id="'..id..'" width="420" height="'..height..'" rectAlignment="LowerRight" offsetXY="-20 140" color="#1B1B24EE"'..(visibility and (' visibility="'..visibility..'"') or '')..'>'
     ..'<VerticalLayout padding="8" spacing="4" childForceExpandHeight="false"><Text fontSize="15" color="#FFFFFF" preferredHeight="44">'..esc(title)..'</Text>'..body..'</VerticalLayout></Panel>'
 end
+local function tutorialXml(st, T)
+  local v = Tutorial.view(st.tutorial)
+  local body, title = '', 'Tutorial complete'
+  if v.status~='complete' then
+    title = 'Tutorial '..v.step..' of '..v.total..': '..v.title
+    body = '<Text fontSize="14" color="#FFFFFF" preferredHeight="120">'..esc(v.text)..'</Text>'
+    if v.note then body = body..'<Text fontSize="14" fontStyle="Italic" color="#C9E4FF" preferredHeight="44">'..esc('Buddy: '..v.note)..'</Text>' end
+    local prompt = v.feedback or ''
+    if v.needsPractice and not v.practiceDone and prompt=='' then prompt = 'Try it: '..(v.hint or 'choose a move') end
+    if prompt~='' then body = body..'<Text fontSize="14" color="#FFE08A" preferredHeight="56">'..esc(prompt)..'</Text>' end
+    for n,c in ipairs(HorrifiedTutorial.choices(st.tutorial)) do body = body..button('tpick:'..n, c.label) end
+    if not v.needsPractice or v.practiceDone then body = body..button('tnext', 'Next') end
+  else
+    body = '<Text fontSize="14" color="#FFFFFF" preferredHeight="60">'..esc('Press Leave tutorial, choose the seats and start a game. Ask for a guided game if you would like Buddy to talk you through it.')..'</Text>'
+  end
+  body = body..button('tleave', 'Leave tutorial')
+  return panel('ttsbuddy-tutorial', T.host(), title, body, 560)
+end
+local function firstPerson(st)
+  for _,c in ipairs(st.order) do if controller(st, c)=='person' then return c end end
+end
 function A.controlsXml(st, T)
+  if st.tutorial then return tutorialXml(st, T) end
   if st.phase=='seating' then
     local body = ''
     for _,s in ipairs(st.seats) do body = body..button('seat:'..s.colour, s.colour..', '..HA.HERO_NAMES[s.hero]..': '..s.controller) end
     local m = {} for k,name in ipairs(A.PRESETS[st.preset]) do m[k] = HA.monsterName(name) end
-    body = body..button('monsters', 'Monsters: '..names(m))..button('start', 'Start the game')
+    body = body..button('monsters', 'Monsters: '..names(m))..button('start', 'Start the game')..button('tutorial', 'Tutorial: learn to play')
     local host = T.host()
     return panel('ttsbuddy-seats', host, 'Horrified with Buddy: choose the seats', body, 470)
   end
@@ -354,9 +407,16 @@ function A.controlsXml(st, T)
       local viewer = st.takenOver[colour] and (T.host() or colour) or colour
       local body, title = '', note(st)
       local p = st.pending
-      if p and p.seat==colour then
+      local g = st.guide
+      if g and st.status~='paused' then
+        title = g.seat==colour and 'Your turn is next' or (g.kind=='hero' and (g.seat..' is about to play') or 'The Monster Phase')
+        body = '<Text fontSize="14" color="#FFFFFF" preferredHeight="90">'..esc(g.text)..'</Text>'
+        if g.note then body = body..'<Text fontSize="14" fontStyle="Italic" color="#C9E4FF" preferredHeight="44">'..esc('Buddy: '..g.note)..'</Text>' end
+        if g.seat==colour then body = body..button(colour..'|next', 'Next') end
+      elseif p and p.seat==colour then
         title = p.prompt
         if p.kind=='consent' then body = button(colour..'|yes', 'Yes')..button(colour..'|no', 'No')
+        elseif p.kind=='confirm' then body = button(colour..'|yes', 'OK')..button(colour..'|no', 'Choose again')..button(colour..'|confirmoff', 'Stop asking me to OK Buddy\'s moves')
         else for k,o in ipairs(p.options) do body = body..button(colour..'|opt:'..k, o.label) end end
       elseif #st.queue==0 and not p then
         -- The first person seat is asked for any Item number Buddy doesn't know, in a row of its own.
@@ -436,10 +496,18 @@ local function finishIfOver(st, T)
   end
   return false
 end
-local function queueLog(st, s, log)
+-- A one-line look ahead at a Monster Phase step, for a guided game.
+local function preview(s, e)
+  if e.kind=='draw' then return 'Next: the Monster card for this turn is drawn, and its Items come out.' end
+  if e.kind=='event' then return 'Next: the card\'s event happens.' end
+  if e.kind=='strike' then return 'Next: '..HA.monsterName(e.monster)..' strikes: it moves towards the nearest person, then attacks anyone in its space.' end
+  if e.kind=='attack' then return 'Next: '..HA.monsterName(e.monster)..' attacks '..personLabel(s, e.target)..', rolling the dice.' end
+end
+local function queueLog(st, s, log, seat)
   for _,e in ipairs(log or {}) do
     local text = stepText(st, s, e)
     local step = {kind='step', text=text, snap=e.after, pause=A.PAUSE.say}
+    if st.guided then step.preview = preview(s, e); step.seat = seat end
     if e.kind=='draw' then step.card = e.card; step.pause = A.PAUSE.card end
     if e.kind=='attack' then step.faces = e.faces; step.pause = A.PAUSE.attack end
     if e.kind=='move' then step.pause = A.PAUSE.move end
@@ -500,14 +568,59 @@ local function runMonsterPhase(st, T, P)
   st.rules = trial
   st.mp = nil
   st.round = st.round+1
-  queueLog(st, trial, trial.lastLog)
-  if not finishIfOver(st, T) then queue(st, {kind='say', text=turnText(st), pause=A.PAUSE.say}) end
+  queueLog(st, trial, trial.lastLog, st.order[mp.base.turn])
+  local over = finishIfOver(st, T)
+  if not over then queue(st, {kind='say', text=turnText(st), pause=A.PAUSE.say}) end
   queue(st, {kind='sync', pause=0})
+  if st.guided and not over then queue(st, {kind='guide-hero', pause=0}) end
   bump(st)
 end
 local function beginMonsterPhase(st, T, P)
   st.mp = {base=copyState(st.rules), answers={}, rolls={}}
   runMonsterPhase(st, T, P)
+end
+
+-- Guided game ---------------------------------------------------------------------------------------------------------
+local function setGuide(st, T, kind, colour, text)
+  st.guideSeq = (st.guideSeq or 0)+1
+  st.guide = {id='guide-'..st.guideSeq, kind=kind, seat=colour, text=text}
+  bump(st)
+end
+-- What the current Hero can do now, in a sentence or three.
+local function heroSummary(st, colour)
+  local s = st.rules
+  local i = heroIndex(st, colour)
+  local h = s.heroes[i]
+  local moves, here, seen = {}, {}, {}
+  for _,a in ipairs(HA.legal(s, i, {noPerks=true})) do
+    if a.type=='move' and not a.with and not seen['m'..a.to] then seen['m'..a.to] = true; moves[#moves+1] = a.to
+    elseif a.type=='pickup' and not seen.pickup then seen.pickup = true; here[#here+1] = 'pick up '..HA.itemList(s, a.items)
+    elseif a.type=='guide' and not seen['g'..a.villager] then seen['g'..a.villager] = true; here[#here+1] = 'guide '..a.villager
+    elseif a.type=='advance' and not seen['a'..a.monster] then seen['a'..a.monster] = true; here[#here+1] = 'work on '..HA.monsterName(a.monster)..'\'s task'
+    elseif a.type=='defeat' and not seen['d'..a.monster] then seen['d'..a.monster] = true; here[#here+1] = 'defeat '..HA.monsterName(a.monster) end
+  end
+  local text = capital(HA.heroName(s, i))..' is at '..HA.the(h.space)..' with '..s.actions..' actions. Next door: '..names(moves)..'.'
+  if #here>0 then text = text..' Here you can '..names(here)..'.' end
+  text = text..' Holding '..#h.items..' Item'..(#h.items==1 and '' or 's')..' and '..#h.perks..' Perk'..(#h.perks==1 and '' or 's')..'.'
+  if #text>400 then text = string.sub(text, 1, 397)..'...' end
+  return text
+end
+local function heroGuide(st, T)
+  local cur = currentColour(st)
+  if not cur then return end
+  local text = heroSummary(st, cur)
+  setGuide(st, T, 'hero', cur, text)
+  say(st, T, 'Before '..heroLabel(st, cur)..' plays: '..text)
+end
+local function nextGuide(st, T, colour)
+  local g = st.guide
+  if not g then return false, 'Nothing is waiting for Next.' end
+  if g.seat~=colour then return false, 'Next is for '..g.seat..' now.' end
+  if g.kind=='monster' and st.queue[1] then st.queue[1].previewed = true end
+  st.guide = nil
+  st.nextStepAt = T.now()
+  bump(st)
+  return true
 end
 
 -- Doing an action -------------------------------------------------------------------------------------------------------
@@ -530,8 +643,18 @@ local function apply(st, T, P, colour, action)
   return true
 end
 -- Starts an action: asks the other seats first if it moves or takes from their Heroes.
-local function begin(st, T, P, colour, action)
+local function begin(st, T, P, colour, action, confirmed)
   if action.type=='pass' then st.passes[colour] = st.round; bump(st); return 'applied' end
+  if not confirmed and st.guided and st.guided.confirm and controller(st, colour)=='buddy' then
+    local who = firstPerson(st)
+    if who then
+      st.pending = {kind='confirm', seat=who, actor=colour, action=action,
+        prompt=who..', '..heroLabel(st, colour)..' would like to: '..action.label..'. OK?'}
+      bump(st)
+      say(st, T, st.pending.prompt)
+      return 'waiting', 'Waiting for '..who..' to OK it.'
+    end
+  end
   local others = {}
   if action.rules.perk then
     others = H.checkPerk(st.rules, heroIndex(st, colour), action.rules.perk, action.rules.args) or {}
@@ -551,6 +674,18 @@ local function begin(st, T, P, colour, action)
 end
 local function answer(st, T, P, colour, a)
   local p = st.pending
+  if p.kind=='confirm' then
+    st.pending = nil
+    if a.answer=='yes' then
+      say(st, T, colour..' says OK.')
+      local result, why = begin(st, T, P, p.actor, p.action, true)
+      if result=='rejected' then bump(st); say(st, T, 'That can no longer be done: '..tostring(why)) end
+      return true
+    end
+    bump(st)
+    say(st, T, colour..' says not that one, so '..heroLabel(st, p.actor)..' chooses again.')
+    return true
+  end
   if p.kind=='consent' then
     if a.answer=='yes' then
       if #p.rest>0 then
@@ -656,6 +791,7 @@ end
 -- Starting the game --------------------------------------------------------------------------------------------------
 function A.start(st, T, P, req)
   if st.phase~='seating' then return false, 'The game has already started.' end
+  if st.tutorial then return false, 'Leave the tutorial first.' end
   local problems = HT.check(P, T)
   if #problems>0 then return false, problems[1] end
   local order, heroes = {}, {}
@@ -710,6 +846,11 @@ function A.start(st, T, P, req)
   say(st, T, 'Horrified begins: '..names(who)..' against '..names(m)..'. Terror starts at '..s.terror..'.', true)
   HT.sync(st, T, P, data(), s)
   say(st, T, turnText(st))
+  if req and req.guided then
+    st.guided = {confirm=req.confirm~=false}
+    say(st, T, 'A guided game: Buddy sums up each turn and each Monster step before it happens'..(st.guided.confirm and ', and shows you its own moves before making them.' or '.'))
+    heroGuide(st, T)
+  end
   if #notUsed>0 then return true, 'Started; these remembered Item numbers were not used: '..table.concat(notUsed, ', ')..'.' end
   return true
 end
@@ -721,6 +862,24 @@ function A.hello(st, T, P)
   local problems, found, total = HT.check(P, T)
   local list = J.array({}) for k,p in ipairs(problems) do list[k] = p end
   return {agent=A.VERSION, game=found*2>=total and 'horrified' or 'unknown', protocols=J.array({2}), table={matched=#problems==0, problems=list}}
+end
+
+-- Buddy's one-line explanation, for the tutorial step or the guided game's pause on screen. A note is not game
+-- state, so it leaves the revision alone: a Buddy's move chosen from the same view still counts.
+function A.teach(st, T, P, req)
+  local res = {result='rejected', reason='Nothing to explain right now.'}
+  if type(req.text)~='string' or type(req.stepId)~='string' then res.reason = 'teach needs a stepId and a text.'; return res end
+  if st.tutorial then
+    if Tutorial.setNote(st.tutorial, req.stepId, req.text) then res.result, res.reason = 'applied', '' else res.reason = 'That is not the step on screen.' end
+  elseif st.guide then
+    if st.guide.id~=req.stepId then res.reason = 'That is not the pause on screen.'; return res end
+    local text = string.match(string.gsub(string.gsub(req.text, '%c', ' '), '%s+', ' '), '^%s*(.-)%s*$')
+    if text=='' then res.reason = 'An empty note.'; return res end
+    st.guide.note = string.sub(text, 1, 280)
+    res.result, res.reason = 'applied', ''
+  end
+  refreshControls(st, T)
+  return res
 end
 
 function A.seats(st, T, P, req)
@@ -747,14 +906,17 @@ function A.act(st, T, P, req)
   if controller(st, colour)~='buddy' then return outcome(st, 'rejected', colour..' is not a Buddy seat.') end
   if st.phase~='playing' then return outcome(st, 'rejected', 'The game is not running.') end
   if st.status~='running' then return outcome(st, 'rejected', 'Buddy is paused.') end
-  if #st.queue>0 then return outcome(st, 'rejected', 'The Monsters are still moving.') end
+  if #st.queue>0 and not st.guide then return outcome(st, 'rejected', 'The Monsters are still moving.') end
   if req.matchId~=st.matchId then return outcome(st, 'rejected', 'That is not the current game.') end
   if req.revision~=st.revision then return outcome(st, 'rejected', 'The table has changed since that view.') end
   local action
   for _,a in ipairs(legalFor(st, colour)) do if a.id==req.actionId then action = a end end
   if not action then return outcome(st, 'rejected', 'That is not one of '..colour..'\'s moves now.') end
   local result, reason
-  if action.type=='consent' or action.type=='answer' then
+  if action.type=='next' then
+    local ok, why = nextGuide(st, T, colour)
+    result, reason = ok and 'applied' or 'rejected', why
+  elseif action.type=='consent' or action.type=='answer' then
     local ok, why = answer(st, T, P, colour, action)
     result, reason = ok and 'applied' or 'rejected', why
   else
@@ -780,15 +942,36 @@ function A.control(st, T, P, req)
     elseif command=='takeover' then st.takenOver[colour] = true; bump(st); say(st, T, 'You are playing '..colour..' now; Buddy steps back.'); ok = true
     else st.takenOver[colour] = nil; bump(st); say(st, T, 'Buddy plays '..colour..' again.'); ok = true end
   elseif command=='learn' then ok, reason = learn(st, T, req.item, tonumber(req.strength), req.how or 'told through the Buddy window')
+  elseif command=='tutorial' then
+    if st.phase~='seating' then reason = 'The tutorial is for before a game.'
+    elseif st.tutorial then reason = 'The tutorial is already open.'
+    else st.tutorial = Tutorial.start('horrified', 'tutorial-'..tostring(math.floor(T.now()*1000))..'-'..tostring(math.random(100000, 999999))); bump(st); ok = true end
+  elseif command=='leave' then
+    if not st.tutorial then reason = 'No tutorial is open.' else st.tutorial = nil; bump(st); ok = true end
+  elseif command=='practice' then
+    if not st.tutorial then reason = 'No tutorial is open.'
+    elseif HorrifiedTutorial.attempt(st.tutorial, req.option) then bump(st); ok = true
+    else reason = 'That is not one of the practice moves now.' end
+  elseif command=='next' and st.tutorial then
+    if Tutorial.next(st.tutorial) then bump(st); ok = true
+    elseif Tutorial.view(st.tutorial).status=='complete' then reason = 'The tutorial is complete; press Leave tutorial.'
+    else reason = 'Try the practice move first.' end
+  elseif command=='confirm' then
+    if not st.guided then reason = 'This is not a guided game.'
+    else st.guided.confirm = req.on==true; bump(st); say(st, T, st.guided.confirm and 'Buddy will show its moves and wait for your OK.' or 'Buddy will make its moves without asking.'); ok = true end
   elseif st.status=='paused' then reason = 'Buddy is paused. Resume first.'
+  elseif command=='next' then
+    if controller(st, colour)~='person' then reason = tostring(colour)..' is played by Buddy; it moves on itself.'
+    else ok, reason = nextGuide(st, T, colour) end
   elseif #st.queue>0 then reason = 'The Monsters are still moving.'
+  elseif st.guide then reason = 'Press Next first.'
   elseif command=='done' then ok, reason = done(st, T, P, colour)
   elseif command=='yes' or command=='no' or command=='answer' then
     local p = st.pending
     if not p or p.seat~=colour then reason = 'Nothing is waiting for '..tostring(colour)..'.'
     elseif controller(st, colour)~='person' then reason = colour..' is played by Buddy; it answers for itself.'
     elseif command=='answer' then ok, reason = answer(st, T, P, colour, {option=tonumber(req.option)})
-    elseif p.kind~='consent' then reason = 'That question needs one of its choices, not yes or no.'
+    elseif p.kind~='consent' and p.kind~='confirm' then reason = 'That question needs one of its choices, not yes or no.'
     else ok, reason = answer(st, T, P, colour, {answer=command}) end
   else reason = 'Unknown command: '..tostring(command) end
   A.tick(st, T, P)
@@ -802,9 +985,16 @@ function A.click(st, T, P, clicker, id)
     local host = T.host()
     if host and clicker~=host then say(st, T, 'Only the host chooses the seats.'); return end
     local colour = string.match(id, '^seat:(%a+)$')
-    if colour and seat(st, colour) then local s = seat(st, colour); s.controller = A.CYCLE[s.controller]; bump(st)
+    local res
+    if id=='tutorial' then res = A.control(st, T, P, {command='tutorial'})
+    elseif id=='tnext' then res = A.control(st, T, P, {command='next'})
+    elseif id=='tleave' then res = A.control(st, T, P, {command='leave'})
+    elseif string.match(id, '^tpick:%d+$') then res = A.control(st, T, P, {command='practice', option=tonumber(string.match(id, '%d+'))})
+    elseif st.tutorial then
+    elseif colour and seat(st, colour) then local s = seat(st, colour); s.controller = A.CYCLE[s.controller]; bump(st)
     elseif id=='monsters' then st.preset = st.preset % #A.PRESETS + 1; bump(st)
     elseif id=='start' then local ok, why = A.start(st, T, P, {}); if not ok then say(st, T, why, true) end end
+    if res and res.result=='rejected' and res.reason~='' then say(st, T, res.reason) end
     refreshControls(st, T)
     return
   end
@@ -814,7 +1004,8 @@ function A.click(st, T, P, clicker, id)
   if clicker~=allowed then say(st, T, 'That panel is for '..colour..'.'); return end
   local res
   if command=='more' then st.pages[colour] = (st.pages[colour] or 1)+1
-  elseif command=='done' or command=='yes' or command=='no' then res = A.control(st, T, P, {command=command, seat=colour})
+  elseif command=='done' or command=='yes' or command=='no' or command=='next' then res = A.control(st, T, P, {command=command, seat=colour})
+  elseif command=='confirmoff' then res = A.control(st, T, P, {command='confirm', on=false})
   elseif string.match(command, '^opt:%d+$') then res = A.control(st, T, P, {command='answer', seat=colour, option=tonumber(string.match(command, '%d+'))})
   elseif string.match(command, '^learn:%d+$') then
     local u = unknownOnView(st)[1]
@@ -832,8 +1023,14 @@ end
 function A.tick(st, T, P)
   if st.status~='paused' then
     local now = T.now()
-    while #st.queue>0 and now>=st.nextStepAt do
+    while #st.queue>0 and now>=st.nextStepAt and not st.guide do
+      local first = st.queue[1]
+      if st.guided and first.preview and not first.previewed then
+        setGuide(st, T, 'monster', first.seat, first.preview)
+        break
+      end
       local step = table.remove(st.queue, 1)
+      if step.kind=='guide-hero' then heroGuide(st, T) end
       if step.text then say(st, T, step.text, step.loud) end
       if step.faces then HT.showDice(T, P, step.faces) end
       if step.card then
@@ -845,7 +1042,7 @@ function A.tick(st, T, P)
       if step.kind=='sync' then HT.sync(st, T, P, data(), st.rules); bump(st) end
       st.nextStepAt = now+(step.pause or 0)
     end
-    if #st.queue>0 then T.later(function() if TTSBuddy and TTSBuddy.tick then TTSBuddy.tick() end end, math.max(0.05, st.nextStepAt-now)) end
+    if #st.queue>0 and not st.guide then T.later(function() if TTSBuddy and TTSBuddy.tick then TTSBuddy.tick() end end, math.max(0.05, st.nextStepAt-now)) end
   end
   refreshControls(st, T)
 end
