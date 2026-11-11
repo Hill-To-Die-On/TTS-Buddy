@@ -61,10 +61,11 @@ The private 0.1.0 ZIP contains the exact runtime and save that finished a script
 - [x] Workshop tables · Attach Buddy to a loaded Workshop table at runtime, survey its pieces and save a confirmed table profile, starting with Flamme Rouge. #post-mvp <!-- rm:workshop-attach-survey -->
 - [ ] Workshop tables · Survey a table Buddy has no profile for, with the player confirming the mapping. #post-mvp <!-- rm:workshop-survey-unknown-table -->
 - [x] Resources · Check graphics and system memory before using a local model, keep a reserve for the game and Windows, and pause when the table slows down. #post-mvp <!-- rm:resource-awareness -->
-- [ ] Resources · Check the reserve and the slow-table pause with Tabletop Simulator running, and unload models Buddy loaded itself. #post-mvp <!-- rm:resource-awareness-live -->
+- [ ] Resources · Check the reserve, the slow-table pause and model unloading with Tabletop Simulator running. #post-mvp <!-- rm:resource-awareness-live -->
 - [ ] Models · Benchmark models against the rules-based Buddy per game, and give each game its own start-up sample turns. #post-mvp <!-- rm:model-benchmark -->
-- [ ] Assistants · Let a desktop assistant on the player's subscription (Claude, ChatGPT) play as Buddy through local tools, with the same restricted question a local model gets. #post-mvp <!-- rm:assistant-brain-tools -->
-- [ ] Assistants · Offer a page with lettered buttons for assistants that use desktop control, and let a game say it needs an assistant. #post-mvp <!-- rm:assistant-brain-desktop-control -->
+- [x] Assistants · Let a desktop assistant on the player's subscription (Claude, ChatGPT) play as Buddy through local tools, with the same restricted question a local model gets. #post-mvp <!-- rm:assistant-brain-tools -->
+- [x] Assistants · Offer a page with lettered buttons for assistants that use desktop control, and let a game say it needs an assistant. #post-mvp <!-- rm:assistant-brain-desktop-control -->
+- [ ] Assistants · Play a full live race with a real assistant through each route (Claude and Codex first), and record timings and what it took to connect. #post-mvp <!-- rm:assistant-brain-live -->
 - [ ] Tutorial · Teach through a guided first round on the live table, starting with Flamme Rouge. #post-mvp <!-- rm:tutorial-guided-round -->
 <!-- atlasmind:roadmap-items:end -->
 

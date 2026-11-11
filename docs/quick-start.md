@@ -9,6 +9,7 @@ If you have the personal-use MVP ZIP, start with its `START HERE.txt` and use th
 - Node.js 24 and Tabletop Simulator for Windows.
 - For a model opponent, run at least one local server from the table below.
 - Close other TTS external editors and Buddy instances. One program can listen on port 39998 at a time.
+- No local model, or not enough room for one? Start with `--assistant` to let a desktop assistant such as Claude or Codex choose Buddy's moves on your own subscription. It hasn't been tried with a real assistant yet. See [desktop assistants](desktop-assistants.md).
 - Keep graphics memory free for the game. When Buddy starts with a local model it measures what the PC can spare and says so in one line. It keeps 3 GB of graphics memory free for Tabletop Simulator and Windows, and only loads or uses a model that leaves that much. If there isn't room, it tells you what is loaded and suggests unloading it or starting with `--baseline`. If the game gets slow while you play, Buddy pauses and says why. Type `resume` when things are running smoothly again. See [resource awareness](resource-awareness.md).
 
 | Provider | Setup |

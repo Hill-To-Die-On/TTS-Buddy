@@ -1,6 +1,6 @@
 # Playing with a desktop assistant
 
-Written 11 November 2026. This is a design, not yet built. It sets out how Buddy can hand its decisions to a desktop assistant on the player's own subscription, such as Claude or ChatGPT, instead of a local model.
+Written 11 November 2026. It is built (see [what was built](#what-was-built)) but has not been tried with a real assistant. It sets out how Buddy can hand its decisions to a desktop assistant on the player's own subscription, such as Claude or ChatGPT, instead of a local model.
 
 ## Why
 
@@ -50,6 +50,38 @@ If an assistant stops answering mid-game, Buddy pauses and says so. The player c
 - The brain port listens on 127.0.0.1 only.
 - Every request needs a random token that Buddy creates at start-up, so another program or web page on the PC can't choose Buddy's moves.
 - The page with the buttons shows the question and nothing else: no table controls and no way to run commands.
+
+## What was built
+
+Built on 11 November 2026. No real assistant has been connected yet, so everything below is checked by automated tests only.
+
+**Starting it.** Run `start-buddy.cmd --assistant`. Buddy prints the address it is listening on and the address of the question page, and says once what the assistant's provider will receive.
+
+**The brain port** (`src/brain.js`). It listens on 127.0.0.1 port 39997, or a free port if that one is taken. Each start creates a new random token. It writes its address and token to `%LOCALAPPDATA%\TTS Buddy\brain.json` so the tool helper can find it, and removes that file when Buddy stops. `TTS_BUDDY_BRAIN_FILE` moves the file.
+
+**The tool helper** (`node src/brain-mcp.js`). It offers three tools: `wait_for_decision`, `choose_move` and `get_status`. The tool descriptions tell the assistant to pick only an offered letter, to keep Buddy's cards to itself and never to control Tabletop Simulator.
+
+**The question page.** The question and one large button per letter, with no scripts at all. It reloads when the question changes.
+
+**How Buddy chooses its player.** It says which it chose and why, in one line:
+1. What was asked for: `--baseline`, `--assistant` or `TTS_BUDDY_MODEL`.
+2. A local model that fits and passes its sample turn.
+3. An assistant that is already connected.
+4. The rules-based player.
+
+Buddy no longer stops when no local model can be used. It carries on down that list. A game can be marked as needing an assistant, and Buddy then waits for one to connect. Signal Run and Flamme Rouge accept any player.
+
+**When an assistant goes quiet or answers wrongly.** After 60 seconds without an answer, or an answer that wasn't one of the letters, Buddy pauses and says so. Type `resume` to ask again, or `baseline` to finish the game with the rules-based player.
+
+**The assistant's reason.** If the assistant gives a one-line reason for its move, Buddy prints it as "Buddy says: ...".
+
+**Not built.** The assistant doesn't explain tutorial steps yet.
+
+**Connecting an assistant.** These steps are untested:
+- Claude's desktop app: add a `tts-buddy` entry to its tool server settings that runs `node` with the full path to `src\brain-mcp.js`, restart the app, then ask it to play as Buddy with the tts-buddy tools.
+- Claude Code: `claude mcp add tts-buddy -- node "<folder>\src\brain-mcp.js"`, then ask it to play as Buddy.
+- Codex: probably the same helper through its own tool server settings.
+- An assistant using desktop control: open the question page address Buddy prints and ask the assistant to click the button for its choice each time the page changes.
 
 ## To find out in a spike
 
