@@ -128,3 +128,38 @@ test('Item numbers the table was told are kept as a learned part, tested once a 
   saveLearnedItems(memory, { 'Bear Trap': { strength: 4, colour: 'red', how: 'remembered from an earlier game (told by Red at the table)' } });
   assert.equal(rememberedItems(memory)['Bear Trap'].how, 'typed in the Buddy window by the person at the computer', 'the first, firmer source is kept');
 });
+
+// Horrified's tuned settings (docs/game-memory.md, as Flamme Rouge's): a learned part, loaded at start-up.
+test("Horrified's settings come from its memory when tuned there, and say so in one line", async t => {
+  const { packFor } = await import('../src/game-packs.js');
+  const { horrifiedSettingsFrom, saveHorrifiedSettings } = await import('../src/learnings.js');
+  const { defaultHorrifiedSettings } = await import('../src/horrified.js');
+  const home = (await import('node:fs')).mkdtempSync(join(tmpdir(), 'tts-buddy-hr-settings-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const memory = GameMemory.open({ home, pack: packFor('horrified'), now: () => new Date('2026-11-12T10:00:00.000Z') });
+  for (const source of [memory, null]) {
+    const loaded = horrifiedSettingsFrom(source);
+    assert.equal(loaded.settings, defaultHorrifiedSettings);
+    assert.equal(loaded.line, "Buddy's rules-based play for Horrified uses its built-in settings.");
+  }
+  const tuned = { ...defaultHorrifiedSettings, pickupPerItem: 32, villagerHome: 20 };
+  const part = saveHorrifiedSettings(memory, {
+    settings: tuned, previous: defaultHorrifiedSettings, onlyNew: 60, onlyOld: 30, games: 400, firstSeed: 5001, seeds: 200, seats: [2, 3], monsters: ['dracula', 'creature'], bag: 'rulebook',
+  });
+  assert.deepEqual([part.source, part.trust, part.title], ['learned', 'tested', 'Tuned settings']);
+  assert.equal(part.basis, 'Won 60 of the 90 games where they and the settings before differed (67%, 95% interval 56 to 76%), over 400 games of Dracula and the Creature with 2 and 3 Buddy seats on seeds 5001 to 5200.');
+  const again = horrifiedSettingsFrom(GameMemory.open({ home, pack: packFor('horrified') }));
+  assert.deepEqual(again.settings, tuned);
+  assert.equal(again.line, "Buddy's rules-based play for Horrified uses settings tuned on this PC on 12 November 2026, which won 67% of the 90 games where they and the settings before differed: Villager home 20 (built in 40), Items 32 (built in 24).");
+  // Not settings Buddy can keep: nothing told them apart, or the settings are broken.
+  assert.throws(() => saveHorrifiedSettings(memory, { settings: tuned, onlyNew: 0, onlyOld: 0, games: 400, firstSeed: 1, seeds: 200, seats: [2], monsters: ['dracula', 'creature'] }));
+  assert.throws(() => saveHorrifiedSettings(memory, { settings: { distanceDecay: 2 }, onlyNew: 5, onlyOld: 1, games: 400, firstSeed: 1, seeds: 200, seats: [2], monsters: ['dracula', 'creature'] }));
+  // A stored set missing a newer setting takes the built-in value for it; a broken one is not used.
+  writeFileSync(join(memory.folder, 'settings.json'), JSON.stringify({ ...memory.read('settings'), settings: { pickupPerItem: 30 } }));
+  assert.equal(horrifiedSettingsFrom(memory).settings.dangerPenalty, defaultHorrifiedSettings.dangerPenalty);
+  assert.equal(horrifiedSettingsFrom(memory).settings.pickupPerItem, 30);
+  writeFileSync(join(memory.folder, 'settings.json'), JSON.stringify({ ...memory.read('settings'), settings: { ...tuned, distanceDecay: 3 } }));
+  const broken = horrifiedSettingsFrom(memory);
+  assert.equal(broken.settings, defaultHorrifiedSettings);
+  assert.equal(broken.line, "Buddy could not use the tuned Horrified settings in its memory because they are not valid, so its rules-based play uses its built-in settings.");
+});

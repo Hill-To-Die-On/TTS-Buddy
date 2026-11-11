@@ -10,11 +10,11 @@ export const horrifiedResources = Object.freeze({ ...defaultResources });
 const colours = new Set(['White', 'Brown', 'Red', 'Orange', 'Yellow', 'Green', 'Teal', 'Blue', 'Purple', 'Pink', 'Grey', 'Black']);
 const controllers = new Set(['person', 'buddy', 'empty']);
 const phases = new Set(['seating', 'playing', 'finished']);
-const statuses = new Set(['running', 'paused']);
-const waitKinds = new Set(['turn', 'perk', 'consent', 'decision', 'learn']);
+const statuses = new Set(['running', 'paused', 'tutorial']);
+const waitKinds = new Set(['turn', 'perk', 'consent', 'decision', 'learn', 'guide', 'confirm']);
 const itemColours = new Set(['red', 'blue', 'yellow']);
 const spaceKinds = new Set(['place', 'street', 'bridge', 'water']);
-const actionTypes = new Set(['move', 'guide', 'pickup', 'share', 'advance', 'defeat', 'special', 'perk', 'end', 'pass', 'consent', 'answer']);
+const actionTypes = new Set(['move', 'guide', 'pickup', 'share', 'advance', 'defeat', 'special', 'perk', 'end', 'pass', 'consent', 'answer', 'next']);
 export const monsterNames = {
   dracula: 'Dracula', mummy: 'the Mummy', frankenstein: 'Frankenstein', bride: 'the Bride', creature: 'the Creature',
   wolfman: 'the Wolf Man', invisibleman: 'the Invisible Man',
@@ -156,6 +156,20 @@ function validateAction(action, state) {
   return out;
 }
 
+// The tutorial before a game, as the public view shows it while it's open. The practice choices are the table's own
+// buttons, so they're left out.
+function validateTutorial(tutorial) {
+  if (tutorial === undefined || tutorial === null) return null;
+  if (typeof tutorial !== 'object' || !key(tutorial.game) || typeof tutorial.id !== 'string' || !/^[A-Za-z0-9_.:-]{1,80}$/.test(tutorial.id) ||
+      typeof tutorial.stepId !== 'string' || !/^[a-z0-9-]{1,40}$/.test(tutorial.stepId) || !int(tutorial.step, 0, 100) || !int(tutorial.total, 1, 100) ||
+      (tutorial.status !== 'teaching' && tutorial.status !== 'complete')) invalid();
+  return {
+    game: tutorial.game, id: tutorial.id, stepId: tutorial.stepId, step: tutorial.step, total: tutorial.total, status: tutorial.status,
+    title: line(tutorial.title, 120), text: line(tutorial.text, 700), hint: line(tutorial.hint, 200), note: line(tutorial.note, 300),
+    feedback: line(tutorial.feedback, 300), needsPractice: tutorial.needsPractice === true, practiceDone: tutorial.practiceDone === true,
+  };
+}
+
 // A whitelisted copy of the agent's public view. Anything not listed is dropped; anything listed with the wrong
 // shape refuses the whole view.
 export function validateHorrifiedPublic(view, board = horrifiedBoard()) {
@@ -173,9 +187,16 @@ export function validateHorrifiedPublic(view, board = horrifiedBoard()) {
     actionsLeft: int(view.turn.actionsLeft, 0, 20) ? view.turn.actionsLeft : invalid(),
   };
   const state = view.state === undefined || view.state === null ? null : validateState(view.state, board);
+  // A guided game (control start with guided): its setting, and the pause on screen with Buddy's note if it has one.
+  const guided = view.guided == null ? null : { confirm: view.guided.confirm === true };
+  const guide = view.guide == null ? null : {
+    id: typeof view.guide.id === 'string' && /^[A-Za-z0-9_.:-]{1,60}$/.test(view.guide.id) ? view.guide.id : invalid(),
+    kind: view.guide.kind === 'hero' || view.guide.kind === 'monster' ? view.guide.kind : invalid(),
+    seat: asColour(view.guide.seat), text: line(view.guide.text, 500), note: line(view.guide.note, 300),
+  };
   return {
     protocol: 2, game: 'horrified', matchId: view.matchId, revision: view.revision, phase: view.phase, status: view.status,
-    busy: view.busy, round: view.round, note: line(view.note, 300), seats, turn,
+    busy: view.busy, round: view.round, note: line(view.note, 300), seats, turn, guided, guide, tutorial: validateTutorial(view.tutorial),
     waitingFor: list(view.waitingFor, 16).map(wait => ({ seat: asColour(wait?.seat), kind: waitKinds.has(wait.kind) ? wait.kind : invalid() })),
     monsters: list(view.monsters, 7).map(asKey),
     state,
@@ -199,7 +220,7 @@ export function validateHorrifiedSeatView(view, seat, board = horrifiedBoard()) 
     return checked;
   });
   const decision = view.decision == null ? null : {
-    kind: view.decision.kind === 'consent' || view.decision.kind === 'decision' ? view.decision.kind : invalid(),
+    kind: ['consent', 'decision', 'confirm'].includes(view.decision.kind) ? view.decision.kind : invalid(),
     prompt: line(view.decision.prompt, 300),
     options: list(view.decision.options, 20).map(action => validateAction(action, state)),
   };
@@ -228,6 +249,41 @@ export const defaultHorrifiedSettings = Object.freeze({
   bareExposure: 2, // how much more a Monster's reach counts for a Hero with no Items to block with
   agree: true, // say yes when another Hero asks to take an Item or move this Hero
 });
+
+// Plain names for the start-up line, in the order of the settings above.
+const settingNames = {
+  defeat: 'defeating a Monster', advance: 'task step', villagerHome: 'Villager home', villagerStep: 'Villager step',
+  pickupPerItem: 'Items', shareUseful: 'sharing', distanceDecay: 'distance', dangerPenalty: 'danger', endTurn: 'ending a turn',
+  perkCost: 'Perk cost', dawnFromTerror: 'Break of Dawn from Terror', blockFromTerror: 'blocking from Terror', focusBonus: 'own Monster',
+  reserveItems: 'Items kept', reserveBonus: 'Items kept bonus', bareExposure: 'no Items danger', agree: 'saying yes',
+};
+const wholeSettings = new Set(['dawnFromTerror', 'blockFromTerror', 'reserveItems']);
+
+// Settings read back from the game's memory. A setting it doesn't name takes the built-in value, so settings
+// tuned before a new one was added still load; anything out of range means none of them are used.
+export function checkHorrifiedSettings(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const out = {};
+  for (const [name, builtIn] of Object.entries(defaultHorrifiedSettings)) {
+    const entry = name in value ? value[name] : builtIn;
+    if (typeof builtIn === 'boolean') {
+      if (typeof entry !== 'boolean') return null;
+    } else if (typeof entry !== 'number' || !Number.isFinite(entry) || entry < 0 || entry > 1000
+      || (wholeSettings.has(name) && !Number.isInteger(entry)) || (name === 'distanceDecay' && !(entry > 0 && entry <= 1))) {
+      return null;
+    }
+    out[name] = entry;
+  }
+  return Object.freeze(out);
+}
+
+// One plain phrase for the start-up line and the tuner: the settings that differ from the built-in ones.
+export function describeHorrifiedSettings(settings) {
+  const word = value => value === true ? 'yes' : value === false ? 'no' : String(value);
+  const changed = Object.entries(defaultHorrifiedSettings).filter(([name, builtIn]) => settings[name] !== builtIn)
+    .map(([name, builtIn]) => `${settingNames[name]} ${word(settings[name])} (built in ${word(builtIn)})`);
+  return changed.length ? changed.join(', ') : 'the built-in settings';
+}
 
 const kindOf = state => state.map.spaces;
 function graph(state) {
@@ -660,9 +716,35 @@ const publicAction = action => Object.fromEntries(['type', 'label', 'to', 'from'
   .filter(field => action[field] !== undefined).map(field => [field, Array.isArray(action[field]) ? [...action[field]] : action[field]]));
 
 // The version 2 loop's view of Horrified (src/multi-seat.js). History records hold only public facts.
+// Every name in the game, for the tutor's check that Buddy's note names only what the step's own text names.
+function teachingNames(view, board = horrifiedBoard()) {
+  const items = Object.values(view.state?.items ?? {}).map(entry => entry.name).filter(Boolean);
+  return [...new Set([
+    ...Object.keys(board.spaces), ...Object.keys(board.homes), ...Object.values(monsterNames).map(monster => monster.replace(/^the /, '')),
+    ...Object.values(heroNames), ...items,
+  ])];
+}
+
+// What Buddy explains now, if anything: the tutorial step on screen, or a guided game's pause. The key says when it's
+// a new one; stepId is what the teach request names.
+function teachingLesson(view) {
+  const tutorial = view.status === 'tutorial' ? view.tutorial : null;
+  if (tutorial) {
+    if (tutorial.status !== 'teaching' || !tutorial.text) return null;
+    const { game, stepId, step, total, title, text, hint, needsPractice } = tutorial;
+    return { kind: 'tutorial', key: `${tutorial.id}:${stepId}`, stepId, step: { game, stepId, step, total, title, text, hint, needsPractice, names: teachingNames(view) } };
+  }
+  const guide = view.guide;
+  if (!guide || !guide.text) return null;
+  const hero = `the ${heroNames[view.seats.find(seat => seat.colour === guide.seat)?.hero] ?? guide.seat}`;
+  const title = guide.kind === 'hero' ? `Before ${hero} plays` : `The Monster Phase after ${hero}'s turn`;
+  return { kind: 'guide', key: `guide:${guide.id}`, stepId: guide.id, step: { game: 'horrified', kind: 'guide', title, text: guide.text, names: teachingNames(view) } };
+}
+
 export const horrifiedAdapter = {
   game: 'horrified',
   title: 'Horrified',
+  lesson: teachingLesson,
   validatePublic: validateHorrifiedPublic,
   validateSeatView: validateHorrifiedSeatView,
   describe: describeHorrifiedPublic,

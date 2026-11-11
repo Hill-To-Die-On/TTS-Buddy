@@ -337,6 +337,7 @@ test('start-buddy --seats plays Horrified on version 2 with three Buddies and a 
   assert.ok(lines.includes('Seats: Red person (the Mayor), Yellow Buddy (the Archaeologist), Green empty, Blue Buddy (the Scientist), Purple empty, Pink empty, Orange Buddy (the Inspector).'), lines.filter(l => /^Seats/.test(l)).join('\n'));
   assert.match(lines.find(line => /^Buddy joined Horrified/.test(line)), /^Buddy joined Horrified \(deterministic, table agent horrified-agent\/1\)\. Commands: start, seats, /);
   assert.ok(lines.includes('Blue (Buddy, the Scientist) will use the rules-based player.'));
+  assert.ok(lines.includes("Buddy's rules-based play for Horrified uses its built-in settings."));
   assert.ok(lines.includes('Table profile: learned, in the game pack, drafted. Drafted from a survey of the unpacked Universal Monsters table; not yet checked in a played game.'));
   assert.ok(lines.some(line => new RegExp(`^Item numbers: learned on this PC on .+, tested\\. The numbers on 1 Item token, as people at the table read them: ${unknown.name} ${unknown.colour} 4\\.$`).test(line)), lines.filter(l => /^Item numbers/.test(l)).join('\n'));
   assert.deepEqual(real.public().monsters, ['dracula', 'creature']);
@@ -347,6 +348,61 @@ test('start-buddy --seats plays Horrified on version 2 with three Buddies and a 
   assert.ok(!fromNode.some(request => request.op === 'view' && request.seat === 'Red'), "Node never asked for the person's view");
   assert.ok(fromNode.filter(request => request.op !== 'hello').every(request => request.protocol === 2), 'every request after hello is version 2');
   assert.equal(JSON.parse(readFileSync(join(folder, 'index.json'), 'utf8')).workshopId, '3455832020');
+});
+
+// Horrified's tuned settings (docs/game-memory.md): loaded from its memory at start-up, said in one line and used
+// by every rules-based Buddy seat. Ending the turn is made worth more than anything, so the tuned Buddy's first
+// move ends its turn, which the built-in settings never do on a fresh table.
+test("Horrified's tuned settings in memory are loaded at start-up, said in one line and used by the rules-based Buddies", async t => {
+  const { RealHorrified } = await import('./real-horrified.mjs');
+  const { defaultHorrifiedSettings, validateHorrifiedSeatView } = await import('../src/horrified.js');
+  const { saveHorrifiedSettings } = await import('../src/learnings.js');
+  const { packFor } = await import('../src/game-packs.js');
+  const home = tempDir(t);
+  saveHorrifiedSettings(GameMemory.open({ home, pack: packFor('horrified') }), {
+    settings: { ...defaultHorrifiedSettings, endTurn: 900 }, previous: defaultHorrifiedSettings, onlyNew: 30, onlyOld: 10, games: 200,
+    firstSeed: 1, seeds: 100, seats: [2, 3], monsters: ['dracula', 'creature'], bag: 'rulebook',
+  });
+  const real = await RealHorrified.create();
+  const acted = [];
+  const agent = {
+    handle: request => {
+      if (request.op === 'act') {
+        const view = validateHorrifiedSeatView(real.view(request.seat), request.seat);
+        acted.push({ type: view.legalActions.find(action => action.id === request.actionId)?.type, couldEnd: view.legalActions.some(action => action.type === 'end') });
+      }
+      return real.handle(request);
+    },
+  };
+  const { stdin, lines, run } = await launch(t, agent, { home, argv: ['--local', '--baseline', '--seats', 'Blue=buddy,Yellow=buddy', '--monsters', 'dracula,creature'] });
+  await until(() => lines.some(line => /^Seats: /.test(line)), 'the seats');
+  stdin.write('start\n');
+  await until(() => acted.some(entry => entry.couldEnd), "a Buddy's move in the Hero Phase", 60_000);
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+  assert.equal(acted.find(entry => entry.couldEnd).type, 'end', JSON.stringify(acted));
+  assert.equal(lines.filter(line => /^Buddy's rules-based play for Horrified uses settings tuned on this PC on \d+ \w+ \d{4}, which won 75% of the 40 games where they and the settings before differed: ending a turn 900 \(built in 0\.05\)\.$/.test(line)).length, 1, lines.join('\n'));
+});
+
+// --guided asks the table for a guided first game (docs/notes/horrified-agent.md, Teaching), and the baseline says
+// that its pauses will have no notes of Buddy's own.
+test('start-buddy --guided sends guided with the start, and the baseline says it adds no notes', async t => {
+  const { RealHorrified } = await import('./real-horrified.mjs');
+  const home = tempDir(t);
+  const real = await RealHorrified.create();
+  const fromNode = [];
+  const agent = { handle: request => { fromNode.push(request); return real.handle(request); } };
+  const { stdin, lines, run } = await launch(t, agent, { home, argv: ['--local', '--baseline', '--guided', '--seats', 'Red=person,Blue=buddy', '--monsters', 'dracula,creature'] });
+  await until(() => lines.some(line => /^Seats: /.test(line)), 'the seats');
+  stdin.write('start\n');
+  await until(() => lines.includes('The table accepted start.'), 'the start');
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+  const start = fromNode.find(request => request.op === 'control' && request.command === 'start');
+  assert.equal(start.guided, true);
+  assert.deepEqual(start.monsters, ['dracula', 'creature']);
+  assert.ok(lines.includes("This is a guided game. With --baseline Buddy has no model, so each pause shows the table's own words without a note from Buddy."), lines.join('\n'));
+  assert.match(lines.find(line => /^Buddy joined Horrified/.test(line)), /ok <colour>, next, /);
 });
 
 test('--seats or --monsters with a mistake is refused before anything starts', async () => {

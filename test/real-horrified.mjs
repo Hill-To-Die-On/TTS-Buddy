@@ -10,11 +10,14 @@ import { loadAgentSource } from '../src/agent.js';
 const require = createRequire(import.meta.url);
 const { lua, lauxlib, lualib, to_luastring } = require('fengari');
 const root = fileURLToPath(new URL('../', import.meta.url));
+const bundles = new Map();
 let bundle = null;
 
 export class RealHorrified {
-  static async create(options = {}) {
-    bundle ??= await loadAgentSource({ manifest: 'tts/horrified/agent-files.json' });
+  // agentRoot: a folder holding another tts/ tree, to try a table agent from another branch on the same fake table.
+  static async create({ agentRoot = root, ...options } = {}) {
+    if (!bundles.has(agentRoot)) bundles.set(agentRoot, await loadAgentSource({ root: agentRoot, manifest: 'tts/horrified/agent-files.json' }));
+    bundle = bundles.get(agentRoot);
     return new RealHorrified(options);
   }
 

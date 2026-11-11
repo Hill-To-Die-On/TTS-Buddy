@@ -258,7 +258,7 @@ test('seats are chosen before the start, and takeover, release, done, learn and 
   await session.tick();
   assert.match(lines.find(line => /^The table (accepted|turned down) done for Red/.test(line)), /done for Red/);
   session.command('dance');
-  assert.equal(lines.at(-1), 'Commands: start, seats, seat <colour> <person|buddy|empty>, takeover <colour>, release <colour>, yes <colour>, no <colour>, answer <colour> <number>, done, learn <item> <number>, pause, resume, status, memory, stop.');
+  assert.equal(lines.at(-1), 'Commands: start, seats, seat <colour> <person|buddy|empty>, takeover <colour>, release <colour>, yes <colour>, no <colour>, ok <colour>, next, answer <colour> <number>, done, learn <item> <number>, pause, resume, status, memory, stop.');
 });
 
 test('Item numbers Buddy remembers go to the table with the next start, and any it could not use are reported', async () => {
