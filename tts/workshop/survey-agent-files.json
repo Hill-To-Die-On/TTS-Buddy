@@ -1,0 +1,6 @@
+[
+  "tts/workshop/json.lua",
+  "tts/workshop/tts.lua",
+  "tts/workshop/survey.lua",
+  "tts/workshop/survey-main.lua"
+]

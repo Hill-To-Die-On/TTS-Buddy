@@ -19,7 +19,7 @@ local function put(tag,name,position,color,label)
 end
 function Presentation.update(s)
   if not s then return end
-  local last=s.lastAction and (string.upper(s.lastAction.seat)..'\n'..s.lastAction.card) or 'LAST\n—'
+  local last=s.lastAction and (string.upper(s.lastAction.seat)..'\n'..s.lastAction.card) or 'LAST\nnone'
   put('tts-buddy-deck','Signal Run draw pile (display only)',{-3,1,5},{0.12,0.24,0.43},'DECK\n'..#s.deck)
   put('tts-buddy-last','Signal Run last played card (display only)',{3,1,5},{0.35,0.16,0.22},last)
 end
