@@ -10,10 +10,12 @@
 // real tokens haven't been seen yet, so the numbers are a guide for comparing players, not a measure of the real game.
 // Options: --games N per cell (200), --first-seed N (1), --workers N, --out PATH (raw results; default in the temp folder),
 // --bag made-up|rulebook (horrified-bags.mjs), --player heuristic|lookahead (the bench's look-ahead player, for
-// comparison), --heroes 1,2,3,4, --monsters 2,3,4, and --monster-set dracula,creature for one fixed set of Monsters.
+// comparison), --heroes 1,2,3,4, --monsters 2,3,4, --monster-set dracula,creature for one fixed set of Monsters, and
+// --settings name=value,... for the rules-based player.
 import { writeFileSync } from 'node:fs';
 import { availableParallelism, constants, setPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 
 function option(argv, name, fallback) {
@@ -115,6 +117,8 @@ async function main(argv) {
   const bag = option(argv, 'bag', 'made-up');
   const player = option(argv, 'player', 'heuristic');
   const fixed = option(argv, 'monster-set');
+  // --settings name=value,...: the rules-based player's settings for this run (a tuned set, say).
+  const settings = Object.fromEntries((option(argv, 'settings', '') || '').split(',').filter(Boolean).map(pair => { const [name, value] = pair.split('='); return [name, Number(value)]; }));
   const heroCounts = option(argv, 'heroes', '1,2,3,4').split(',').map(Number);
   const monsterCounts = fixed ? [fixed.split(',').length] : option(argv, 'monsters', '2,3,4').split(',').map(Number);
   try { setPriority(constants.priority.PRIORITY_BELOW_NORMAL); } catch {}
@@ -142,7 +146,7 @@ async function main(argv) {
         for (let seed = firstSeed; seed < firstSeed + games; seed++) {
           const game = gameFor(seed, heroes, monsters);
           if (fixed) game.monsters = fixed.split(',');
-          jobs.push(races.play({ ...game, bag, player }).then(result => cell.results.push(result)));
+          jobs.push(races.play({ ...game, bag, player, settings }).then(result => cell.results.push(result)));
         }
       }
     }
@@ -187,4 +191,5 @@ async function main(argv) {
   return 0;
 }
 
-if (process.argv.includes('--run')) process.exitCode = await main(process.argv.slice(2));
+// Only when started as the command, not when another tool imports gameFor or detailOf.
+if (process.argv.includes('--run') && import.meta.url === pathToFileURL(process.argv[1] ?? '').href) process.exitCode = await main(process.argv.slice(2));

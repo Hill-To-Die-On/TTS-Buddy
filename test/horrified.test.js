@@ -196,3 +196,27 @@ test('labels and the status line name each seat, its controller and its Hero', (
   assert.match(asked.prompt, /The table asks: Blue, Red \(a person, the Mayor\) asks: Take the Torch from the Scientist\. Do you agree\?/);
   assert.deepEqual(asked.letters, ['A', 'B']);
 });
+
+// Fixes from the benchmark's diagnosis (docs and handover): Heroes were hit with nothing to block, Perks went unused,
+// and Villagers waited beside Monsters.
+test('a Perk that carries a Hero to useful work is played on its turn', () => {
+  // The Mayor holds red worth 7 at the Barn; the coffins are far away. The ride takes him straight to one.
+  game({ monsters: ['dracula'], perkDeck: [10903, 10901, 10908, 10900], at: { heroes: ['Barn', 'Institute', 'Docks'], villagers: {} }, heroItems: [[item('red', 4), item('red', 3)], [], []] });
+  const view = seatView('Red');
+  assert.ok(view.legalActions.some(action => action.type === 'perk' && action.perk === 'taxi' && action.hero === 'Red' && action.to === 'Cave'), 'the ride says where it goes');
+  // The fields are enough: without its label the ride is still read right.
+  const plain = { ...view, legalActions: view.legalActions.map(action => action.type === 'perk' ? { ...action, label: '' } : action) };
+  const chosen = pick(plain);
+  assert.deepEqual([chosen.type, chosen.perk, ['Crypt', 'Dungeon', 'Graveyard', 'Cave'].includes(chosen.to)], ['perk', 'taxi', true], JSON.stringify(chosen));
+});
+
+test('a Hero with nothing to block with picks up an Item before standing near a Monster', () => {
+  // The Mayor has no Items, Dracula is next door, and a blue 1 (no use to Dracula's task) lies at his feet.
+  game({ monsters: ['dracula'], at: { heroes: ['Barn', 'Institute', 'Docks'], villagers: {}, monsters: { dracula: 'Theatre' } }, boardItems: { Barn: [item('blue', 1)] } });
+  assert.equal(pick(seatView('Red')).type, 'pickup');
+  const bare = scoreHorrifiedActions(seatView('Red')).find(entry => entry.action.type === 'pickup').score;
+  // With Items in hand already, the same blue 1 is worth less.
+  game({ monsters: ['dracula'], at: { heroes: ['Barn', 'Institute', 'Docks'], villagers: {}, monsters: { dracula: 'Theatre' } }, boardItems: { Barn: [item('blue', 1)] }, heroItems: [[item('yellow', 1), item('yellow', 1), item('blue', 2)], [], []] });
+  const stocked = scoreHorrifiedActions(seatView('Red')).find(entry => entry.action.type === 'pickup').score;
+  assert.equal(bare, stocked + defaultHorrifiedSettings.reserveBonus, "one Item picked up towards the reserve");
+});

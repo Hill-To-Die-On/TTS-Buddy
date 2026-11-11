@@ -96,3 +96,17 @@ test('settings that win on the tuning seeds but not on the confirmation seeds ar
   assert.ok(lines.some(line => /did not beat the settings before on the confirmation seeds/.test(line)));
   assert.equal(flammeRougeSettingsFrom(memory).settings, defaultFlammeRougeSettings);
 });
+
+// The Horrified tuner (test/bench/hr-tune.mjs): a cooperative game has no winner between two players, so the same
+// games are played with each and only the games one wins and the other loses tell them apart.
+test('the Horrified tuner compares two players on the same games and steps each setting', async () => {
+  const { paired, horrifiedNeighbours } = await import('./bench/hr-tune.mjs');
+  const { defaultHorrifiedSettings } = await import('../src/horrified.js');
+  assert.deepEqual(paired([true, true, false, false, true], [true, false, true, false, false]), { onlyA: 2, onlyB: 1, winsA: 3, winsB: 2, games: 5 });
+  const list = horrifiedNeighbours(defaultHorrifiedSettings);
+  assert.ok(list.every(entry => Object.keys(entry.settings).length === Object.keys(defaultHorrifiedSettings).length));
+  assert.ok(list.some(entry => entry.change === 'reserveItems 2 to 3'));
+  assert.ok(list.some(entry => entry.change === 'distanceDecay 0.7 to 0.8'));
+  assert.ok(!list.some(entry => entry.change.startsWith('defeat ')), 'defeating a Monster stays the top score');
+  assert.ok(list.every(entry => entry.settings.distanceDecay > 0 && entry.settings.distanceDecay < 1));
+});
