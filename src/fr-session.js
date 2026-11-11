@@ -132,6 +132,8 @@ export class FlammeRougeSession {
   }
 
   async tick() {
+    // Graphics memory is read every few seconds while Buddy plays (decision 9), not only before a move.
+    if (this.mode === 'running') this.backOff(await this.strain?.memory());
     await this.flushControls();
     if (this.pendingAct && this.mode === 'running') {
       await this.sendAct();
@@ -292,6 +294,9 @@ export class FlammeRougeSession {
       if (this.stopped || this.lost) break;
       await sleep(pollMs);
     }
+    // A stop can come right after the finish, before Buddy's next look at the table. One last look lets the
+    // last round and the finish still reach the history.
+    if (this.stopped && !this.lost) await this.poll();
     return this.lost ? 'lost' : 'stopped';
   }
 }

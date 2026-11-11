@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { freemem as osFreemem, totalmem as osTotalmem } from 'node:os';
 import { win32 } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { setTimeout as delay } from 'node:timers/promises';
 
 // Hardware and resource awareness (docs/resource-awareness.md). Buddy shares the PC with Tabletop Simulator and
 // Windows, so it measures what is free before it loads a model and backs off while it plays.
@@ -160,7 +161,7 @@ const reserveText = reserve => `${gbText(reserve)} free for Tabletop Simulator a
 const sentence = parts => parts.filter(Boolean).join(' ');
 
 export function unmeasuredLine(problem) {
-  return `Buddy could not read the graphics card's memory (${problem || 'no reading'}), so it will play safe and won't load a model beside one over 6 GB that is already loaded.`;
+  return `Buddy could not read the graphics card's memory (${problem || 'no reading'}), so it will play safe: it won't use a model over 6 GB or load one beside another model.`;
 }
 
 export function systemShortText(system) {
@@ -285,4 +286,38 @@ export class Strain {
     return `Buddy paused because the graphics card has less than ${Math.max(1, Math.ceil(this.lowBytes / GB))} GB free, ` +
       "and the game can freeze when it runs out. Close programs or unload models you don't need, then type resume.";
   }
+}
+
+// Times the table's answers while a model answers its start-up sample turn (decision 8). It asks the table
+// (ping) one call at a time, intervalMs apart, until stop(). If two answers in a row take over slowMs, the model
+// is too heavy for this PC right now, whatever the memory figures say. stop() waits for a call in flight, so the
+// table connection is free again afterwards.
+export function startTableWatch({ ping, slowMs = slowCallMs, inARow = 2, intervalMs = 1000, now = () => performance.now() }) {
+  const strain = new Strain({ slowMs, inARow, now });
+  const halt = new AbortController();
+  let slow = false;
+  let answers = 0;
+  const running = (async () => {
+    while (!halt.signal.aborted) {
+      const started = now();
+      try {
+        await ping();
+      } catch {
+        // A failed or timed-out answer still counts by how long it took.
+      }
+      answers++;
+      if (strain.call(now() - started)) {
+        slow = true;
+        return;
+      }
+      await delay(intervalMs, undefined, { signal: halt.signal }).catch(() => {});
+    }
+  })();
+  return {
+    async stop() {
+      halt.abort();
+      await running;
+      return { slow, answers };
+    },
+  };
 }

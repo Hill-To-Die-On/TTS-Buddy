@@ -68,3 +68,15 @@ test('an uncertain reply still pauses without a resource reason', async () => {
   assert.equal(session.mode, 'paused');
   assert.equal(session.reason, undefined);
 });
+
+test('Signal Run reads graphics memory at the start of each turn, even when it is not Buddy\'s move', async () => {
+  let reads = 0;
+  const humanTurn = { ...snapshot, activeSeat: 'human' };
+  const bridge = { request: async message => ({ requestId: message.requestId, snapshot: humanTurn }) };
+  const strain = new Strain({ readGraphics: async () => { reads++; return { totalBytes: 24 * GB, freeBytes: 0.3 * GB }; } });
+  const session = new Session(bridge, async () => assert.fail('not Buddy\'s move'), () => {}, { strain });
+  await session.turn();
+  assert.equal(reads, 1);
+  assert.equal(session.mode, 'paused');
+  assert.match(session.reason, /less than 1 GB free/);
+});

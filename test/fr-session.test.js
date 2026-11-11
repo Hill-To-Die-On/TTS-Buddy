@@ -340,3 +340,51 @@ test('low graphics memory pauses Buddy once before it asks the model, and resume
   assert.equal(asked, 1);
   assert.equal(acts(client).length, 1);
 });
+
+// Decision 9: graphics memory is read every few seconds while Buddy plays, not only when it is about to choose.
+test('Buddy reads graphics memory every few seconds while it plays, not only on its own turn', async () => {
+  let free = 8 * GB;
+  let now = 0;
+  let reads = 0;
+  const strain = new Strain({ now: () => now, readGraphics: async () => { reads++; return { totalBytes: 24 * GB, freeBytes: free }; } });
+  const client = scriptedClient({ view: () => view({ legalActions: [], waitingFor: 'human-cards' }), control: applied });
+  const { buddy, lines } = session(client, async () => assert.fail('it is not Buddy\'s turn'), { strain });
+  await buddy.tick();
+  now = 1000;
+  await buddy.tick();
+  assert.equal(reads, 1, 'one reading every few seconds, not one per tick');
+  now = 6000;
+  free = 0.3 * GB;
+  await buddy.tick();
+  await buddy.tick();
+  assert.equal(reads, 2);
+  assert.equal(buddy.mode, 'paused');
+  assert.equal(lines.filter(line => /graphics card has less than 1 GB free/.test(line)).length, 1);
+});
+
+// Seen in the live race: typing stop right after the finish lost the last round and the finish from the history.
+test('typing stop right after the finish still records the last round and the finish', async () => {
+  const lastRound = { round: 13, moves: [{ rider: 'human-R', card: 5, from: 40, to: 45 }], exhausted: [] };
+  let current = view({ legalActions: [] });
+  const client = scriptedClient({ view: () => current });
+  const { buddy, records } = session(client);
+  const outcome = await buddy.run({
+    pollMs: 0,
+    sleep: async () => {
+      current = view({ legalActions: [], lastRound, phase: 'finished', winner: 'human', finishOrder: ['human-R', 'buddy-R'] });
+      buddy.command('stop');
+    },
+  });
+  assert.equal(outcome, 'stopped');
+  assert.deepEqual(records.map(entry => entry.type), ['round', 'finish']);
+  assert.equal(records[1].winner, 'human');
+});
+
+test('stop with nothing new to record takes one last look and writes nothing twice', async () => {
+  const lastRound = { round: 2, moves: [{ rider: 'buddy-R', card: 5, from: 5, to: 10 }], exhausted: [] };
+  const client = scriptedClient({ view: () => view({ legalActions: [], lastRound }) });
+  const { buddy, records } = session(client);
+  await buddy.run({ pollMs: 0, sleep: async () => buddy.command('stop') });
+  assert.deepEqual(records.map(entry => entry.type), ['round']);
+  assert.equal(client.calls.filter(request => request.op === 'view').length, 2);
+});

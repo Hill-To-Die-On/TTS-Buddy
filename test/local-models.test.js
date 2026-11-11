@@ -16,6 +16,7 @@ const turn = {
   previews: [{ actionId: '9:1', buddy: 6, human: 2 }],
 };
 const chatReply = choice => ({ choices: [{ message: { content: JSON.stringify({ choice }) } }] });
+const roomy = { graphics: { name: 'Test card', totalBytes: 24 * GB, usedBytes: 4 * GB, freeBytes: 20 * GB, utilization: 5 }, system: { totalBytes: 64 * GB, freeBytes: 40 * GB } };
 
 function mockServers(t, routes) {
   const requests = [];
@@ -60,7 +61,7 @@ test('an Ollama load timeout falls through to the installed LM Studio model', as
 test('a valid but losing probe response is rejected, and only the active Unsloth model is tried', async t => {
   const requests = mockServers(t, {
     [ollama + '/api/tags']: () => ({ models: [model, { ...model, name: 'qwen3:cloud', remote_host: 'https://ollama.com' }] }),
-    [ollama + '/api/generate']: () => ({ response: '{"choice":"A"}' }),
+    [ollama + '/api/generate']: () => ({ response: '{"choice":"B"}' }),
     [unsloth + '/v1/models']: () => ({ data: [
       { id: 'unsloth/unloaded-GGUF', loaded: false },
       { id: 'unsloth/already-loaded-GGUF', loaded: true },
@@ -68,11 +69,12 @@ test('a valid but losing probe response is rejected, and only the active Unsloth
     [unsloth + '/v1/chat/completions']: (body, options) => {
       assert.equal(body.model, 'unsloth/already-loaded-GGUF');
       assert.equal(options.headers.authorization, 'Bearer example-key');
-      return chatReply('B');
+      return chatReply('A');
     },
   });
-  const player = await selectLocalPlayer({ unslothKey: 'example-key', confirmDownload: assert.fail });
-  assert.match(player.label, /^Unsloth Studio/);
+  const player = await selectLocalPlayer({ hardware: roomy, unslothKey: 'example-key', confirmDownload: assert.fail });
+  assert.match(player.label, /^Ollama /, 'the loaded Unsloth model lost the sample turn, so the next one was tried');
+  assert.equal(requests.filter(({ url }) => url.endsWith('/v1/chat/completions')).length, 1);
   assert.equal(requests.filter(({ url }) => url.endsWith('/generate')).length, 1);
 });
 
@@ -237,16 +239,16 @@ test('a suitable model that is already loaded is still used beside a large one',
   assert.match(player.label, /^LM Studio qwen3-4b/);
 });
 
-test('loading a model while another is loaded comes with a plain warning', async t => {
+test('without a measurement nothing is loaded beside another model', async t => {
   const logs = [];
   mockServers(t, {
     [ollama + '/api/tags']: () => ({ models: [model] }),
     [ollama + '/api/ps']: () => ({ models: [{ name: 'llama3.2:3b', size: 2000000000 }] }),
-    [ollama + '/api/generate']: () => ({ response: '{"choice":"B"}' }),
+    [ollama + '/api/generate']: () => assert.fail('nothing is loaded beside another model'),
   });
-  const player = await selectLocalPlayer({ report: line => logs.push(line), confirmDownload: assert.fail });
-  assert.match(player.label, /^Ollama /);
-  assert.match(logs.join('\n'), /Ollama already has llama3\.2:3b loaded\. Loading .* as well can slow Tabletop Simulator down/);
+  const player = await selectLocalPlayer({ report: line => logs.push(line), confirmDownload: assert.fail, pull: assert.fail });
+  assert.equal(player?.refused, true);
+  assert.match(logs.join('\n'), /Ollama has llama3\.2:3b loaded \(about 2 GB\)\. Buddy won't load another model beside it/);
 });
 
 // Hardware and resource awareness (docs/resource-awareness.md). Buddy measures free graphics memory and keeps the
@@ -391,7 +393,7 @@ test('without nvidia-smi Buddy says so and keeps today\'s cautious rule', async 
   assert.equal(player?.refused, true);
   assert.equal(asked(requests).length, 0);
   assert.ok(logs.includes('Buddy could not read the graphics card\'s memory (nvidia-smi was not found), ' +
-    'so it will play safe and won\'t load a model beside one over 6 GB that is already loaded.'));
+    'so it will play safe: it won\'t use a model over 6 GB or load one beside another model.'));
   assert.match(logs.join('\n'), /LM Studio has qwen3\.5-27b loaded \(about 12 GB\)\. Buddy won't load another model beside it/);
 
   mockServers(t, {
@@ -458,4 +460,121 @@ test('without a measurement a large text model that is already loaded is never u
   }
   assert.equal(requests.filter(({ url }) => /\/(generate|load|chat\/completions)$/.test(url)).length, 0);
   assert.match(logs.join('\n'), /LM Studio has qwen3\.5-27b loaded \(about 12 GB\)\. Buddy won't load another model beside it/);
+});
+
+// The updated design: no fixed size limit when graphics memory can be measured. A model of any size is a candidate
+// if it fits with the reserve to spare, or if the reserve is still free with it already loaded.
+test('with room to spare a large model is fine, loaded or not', async t => {
+  const loadedBig = { ...bigModel, type: 'llm' };
+  mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [lmStudio + '/api/v1/models']: () => ({ models: [loadedBig] }),
+    [lmStudio + '/v1/chat/completions']: body => {
+      assert.equal(body.model, 'qwen3.5-27b');
+      return okChat(body);
+    },
+  });
+  const loaded = await selectLocalPlayer({ hardware: freeCard(14), resources: defaultResources, confirmDownload: assert.fail });
+  assert.equal(loaded.label, 'LM Studio qwen3.5-27b', 'a loaded model comes first, whatever its size');
+
+  const large = { ...model, name: 'qwen3:14b', size: 13000000000 };
+  const generated = [];
+  mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [large] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [ollama + '/api/generate']: body => {
+      generated.push(body.model);
+      return { response: '{"choice":"B"}' };
+    },
+  });
+  const installed = await selectLocalPlayer({ hardware: freeCard(20), resources: defaultResources, confirmDownload: assert.fail });
+  assert.equal(installed.label, 'Ollama qwen3:14b');
+  assert.deepEqual(generated, ['qwen3:14b']);
+});
+
+test('among models that fit: a loaded one, then the game\'s tested models, then the Ollama default, then the rest', async t => {
+  const logs = [];
+  mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [{ ...model, name: 'llama3.2:3b', size: 2000000000 }, model] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [ollama + '/api/generate']: () => ({ response: '{"choice":"A"}' }),
+    [lmStudio + '/api/v1/models']: () => ({ models: [{ ...lmModel, key: 'tested-model' }] }),
+    [lmStudio + '/api/v1/models/load']: () => ({ status: 'loaded', instance_id: 'tested-instance' }),
+    [lmStudio + '/v1/chat/completions']: () => chatReply('A'),
+    [unsloth + '/v1/models']: () => ({ data: [{ id: 'unsloth/loaded-GGUF', loaded: true }] }),
+    [unsloth + '/v1/chat/completions']: () => chatReply('A'),
+  });
+  const resources = { ...defaultResources, testedModels: ['tested-model'] };
+  await selectLocalPlayer({ hardware: freeCard(20), resources, report: line => logs.push(line), confirmDownload: async () => false });
+  assert.deepEqual(logs.filter(line => line.startsWith('Testing ')), [
+    'Testing Unsloth Studio unsloth/loaded-GGUF on a sample turn.',
+    'Testing LM Studio tested-model on a sample turn.',
+    `Testing Ollama ${defaultModel} on a sample turn.`,
+  ], 'three models are tried at most, best first');
+});
+
+test('Buddy measures again before each load and skips a model that no longer fits', async t => {
+  const logs = [];
+  let readings = 0;
+  mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [ollama + '/api/generate']: () => assert.fail('the card filled up before the load'),
+  });
+  const player = await selectLocalPlayer({
+    hardware: freeCard(20), resources: defaultResources, report: line => logs.push(line), confirmDownload: assert.fail,
+    measure: async () => { readings++; return freeCard(4); },
+  });
+  assert.equal(player?.refused, true);
+  assert.ok(readings >= 1);
+  assert.ok(logs.includes(`Buddy won't load Ollama ${defaultModel}: it needs about 3 GB of graphics memory and only 1 GB can be spared.`), logs.join('\n'));
+});
+
+test('a model that slows the table while it answers its sample turn is dropped, and the next is tried', async t => {
+  const logs = [];
+  const verdicts = [{ slow: true, answers: 2 }, { slow: false, answers: 1 }];
+  let watches = 0;
+  mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [ollama + '/api/generate']: () => ({ response: '{"choice":"B"}' }),
+    [lmStudio + '/api/v1/models']: () => ({ models: [{ ...lmModel, loaded_instances: [{ id: 'heavy-loaded' }] }] }),
+    [lmStudio + '/v1/chat/completions']: okChat,
+  });
+  const player = await selectLocalPlayer({
+    hardware: freeCard(20), resources: defaultResources, report: line => logs.push(line), confirmDownload: assert.fail,
+    watchTable: () => {
+      const verdict = verdicts[watches++];
+      return { stop: async () => verdict };
+    },
+  });
+  assert.equal(watches, 2);
+  assert.match(player.label, /^Ollama /);
+  assert.ok(logs.includes('Buddy won\'t use LM Studio qwen3-4b-instruct-2507: the table took more than 3 seconds to answer twice in a row ' +
+    'while it was thinking, so it is too heavy for this PC right now.'), logs.join('\n'));
+});
+
+test('each game can supply its own start-up sample turns', async t => {
+  const sample = { question: { prompt: 'Pick the third card.', letters: ['A', 'B', 'C'], name: 'sample_turn' }, answer: 'C' };
+  const asked = [];
+  mockServers(t, {
+    [lmStudio + '/api/v1/models']: () => ({ models: [{ ...lmModel, loaded_instances: [{ id: 'loaded-1' }] }] }),
+    [lmStudio + '/v1/chat/completions']: body => {
+      asked.push(body.messages[0].content);
+      return chatReply(body.response_format.json_schema.schema.properties.choice.enum.length === 3 ? 'C' : 'B');
+    },
+  });
+  const player = await selectLocalPlayer({ sampleTurns: [sample], confirmDownload: assert.fail });
+  assert.match(player.label, /^LM Studio /);
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /^Pick the third card\./);
+
+  const logs = [];
+  mockServers(t, {
+    [lmStudio + '/api/v1/models']: () => ({ models: [{ ...lmModel, loaded_instances: [{ id: 'loaded-1' }] }] }),
+    [lmStudio + '/v1/chat/completions']: () => chatReply('A'),
+  });
+  assert.equal(await selectLocalPlayer({ sampleTurns: [sample], report: line => logs.push(line), confirmDownload: assert.fail }), undefined);
+  assert.match(logs.join('\n'), /failed the startup check \(missed the best answer\)/);
 });

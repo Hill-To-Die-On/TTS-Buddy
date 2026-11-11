@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   GB, Strain, defaultResources, gbText, hardwareLine, measureHardware, modelNeed, nvidiaSmiArgs, nvidiaSmiCommand,
-  parseNvidiaSmi, planBudget, runCommand,
+  parseNvidiaSmi, planBudget, runCommand, startTableWatch,
 } from '../src/resources.js';
 
 const MiB = 2 ** 20;
@@ -139,7 +139,7 @@ test('the start-up line names the card, what is free, what is loaded and what Bu
     '24 GB graphics card, 20 GB free. Buddy keeps 3 GB free for Tabletop Simulator and Windows, so it will only use a model that is already loaded. ' +
     'This PC has 3 GB of memory free and Buddy keeps 4 GB free for Windows, so it won\'t load a model.');
   assert.equal(hardwareLine({ graphics: null, problem: 'nvidia-smi was not found', system: { totalBytes: 64 * GB, freeBytes: 40 * GB } }, defaultResources, []),
-    'Buddy could not read the graphics card\'s memory (nvidia-smi was not found), so it will play safe and won\'t load a model beside one over 6 GB that is already loaded.');
+    'Buddy could not read the graphics card\'s memory (nvidia-smi was not found), so it will play safe: it won\'t use a model over 6 GB or load one beside another model.');
   for (const line of [hardwareLine(measured(20), defaultResources, loaded), hardwareLine({ graphics: null, problem: 'nvidia-smi was not found' }, defaultResources, [])]) {
     assert.doesNotMatch(line, /\u2014/);
   }
@@ -179,4 +179,28 @@ test('free graphics memory under 0.5 GB gives a reason to pause, read at most ev
   assert.equal(await new Strain().memory(), null, 'no reading, no memory check');
   assert.equal(await new Strain({ readGraphics: async () => null }).memory(), null);
   assert.equal(await new Strain({ readGraphics: async () => { throw Error('no reading'); } }).memory(), null);
+});
+
+// Decision 8: while a model answers its start-up sample turn, Buddy times the table's answers.
+test('the table watch reports two slow answers in a row while a model is thinking', async () => {
+  let now = 0;
+  const costs = [4000, 4000];
+  const watch = startTableWatch({ ping: async () => { now += costs.shift() ?? 10; }, now: () => now, intervalMs: 0 });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const verdict = await watch.stop();
+  assert.equal(verdict.slow, true);
+  assert.equal(verdict.answers, 2, 'the watch stops asking once it has its answer');
+});
+
+test('the table watch stays quiet for a quick table and counts a failed answer by its time', async () => {
+  let now = 0;
+  let pings = 0;
+  const quick = startTableWatch({ ping: async () => { pings++; now += 50; }, now: () => now, intervalMs: 0 });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(await quick.stop(), { slow: false, answers: pings });
+  assert.ok(pings > 2);
+
+  const timedOut = startTableWatch({ ping: async () => { now += 5000; throw Error('Table response timed out'); }, now: () => now, intervalMs: 0 });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal((await timedOut.stop()).slow, true);
 });

@@ -48,6 +48,12 @@ export class Session {
   async turn() {
     if (this.mode !== 'running') return;
     const generation = this.generation;
+    // Graphics memory is read every few seconds while Buddy plays (decision 9), not only before a move.
+    const short = await this.strain?.memory();
+    if (short) {
+      this.pause(short);
+      return;
+    }
     try {
       const inspection = await this.request({
         protocol: 1, type: 'inspect', requestId: randomUUID(),

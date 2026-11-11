@@ -2,14 +2,14 @@ import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { createInterface as createPrompt } from 'node:readline/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { Recogniser, waitForSupportedTable } from './attach.js';
+import { Recogniser, pingTable, waitForSupportedTable } from './attach.js';
 import { Bridge } from './bridge.js';
 import { chooseFlammeRougeModel, chooseRulesBased, flammeRougeResources } from './flamme-rouge.js';
 import { FlammeRougeSession, flammeRougeCommands } from './fr-session.js';
 import { historyRecord } from './history.js';
 import { checkPinnedModel, defaultModel, selectLocalPlayer } from './local-models.js';
-import { chooseBaseline, chooseOllama, pickOllama, preloadOllama, publicDescription } from './player.js';
-import { Strain, defaultResources, measureHardware } from './resources.js';
+import { chooseBaseline, chooseOllama, pickOllama, preloadOllama, publicDescription, signalRunSampleTurns } from './player.js';
+import { Strain, defaultResources, measureHardware, startTableWatch } from './resources.js';
 import { Session, signalRunResources } from './session.js';
 import { startLoadingBar } from './startup-progress.js';
 import { explainOllama } from './tutor.js';
@@ -21,7 +21,12 @@ import { explainOllama } from './tutor.js';
 // Before a local model starts, Buddy measures what the PC can spare and keeps the game's reserve free
 // (docs/resource-awareness.md). The rules-based Buddy needs no graphics memory, so --baseline measures nothing.
 // While playing, both loops pause once if the table answers slowly or graphics memory runs low.
-const gameResources = { 'signal-run': signalRunResources, 'flamme-rouge': flammeRougeResources };
+// Each game adapter brings its resources block and, optionally, its own start-up sample turns. Flamme Rouge has
+// none yet, so its start-up check is the Signal Run turn, as before.
+const games = {
+  'signal-run': { resources: signalRunResources, sampleTurns: signalRunSampleTurns },
+  'flamme-rouge': { resources: flammeRougeResources },
+};
 export async function runBuddy({
   argv = process.argv.slice(2), env = process.env, stdin = process.stdin, stdout = process.stdout,
   log = console.log, error = console.error, bridge = new Bridge(), loadSource, sleep = delay,
@@ -89,9 +94,14 @@ export async function runBuddy({
         // Model start-up may ask a question on the console, so Buddy stops reading commands meanwhile.
         setLine(() => {});
         input.close();
-        const resources = gameResources[table.game] ?? defaultResources;
-        if (!baseline) hardware = await measure().catch(() => ({ graphics: null, problem: 'nvidia-smi gave no reading' }));
-        player = await preparePlayer({ baseline, local, model, baseUrl, env, stdin, stdout, log, error, selectPlayer, hardware, resources });
+        const game = games[table.game] ?? { resources: defaultResources };
+        const reading = () => measure().catch(() => ({ graphics: null, problem: 'nvidia-smi gave no reading' }));
+        if (!baseline) hardware = await reading();
+        player = await preparePlayer({
+          baseline, local, model, baseUrl, env, stdin, stdout, log, error, selectPlayer, hardware, ...game, measure: reading,
+          // The table is attached by now, so the start-up check can time its answers while a model thinks.
+          watchTable: () => startTableWatch({ ping: pingTable(bridge, table.game), ...strainOptions }),
+        });
         if (!player) return 1;
         listen();
       }
@@ -119,7 +129,9 @@ function onThisPc(url) {
   }
 }
 
-async function preparePlayer({ baseline, local, model, baseUrl, env, stdin, stdout, log, error, selectPlayer, hardware, resources }) {
+async function preparePlayer({
+  baseline, local, model, baseUrl, env, stdin, stdout, log, error, selectPlayer, hardware, resources, sampleTurns, measure, watchTable,
+}) {
   if (baseline) return { label: 'deterministic', choose: async snapshot => chooseBaseline(snapshot) };
   if (model) {
     // The baseline has no model, so in tutorial mode the table just shows the lesson text.
@@ -156,6 +168,9 @@ async function preparePlayer({ baseline, local, model, baseUrl, env, stdin, stdo
     unslothKey: env.TTS_BUDDY_UNSLOTH_API_KEY,
     hardware,
     resources,
+    measure,
+    watchTable,
+    ...(sampleTurns && { sampleTurns }),
     confirmDownload: stdin.isTTY && stdout.isTTY ? async ({ model, size }) => {
       const prompt = createPrompt({ input: stdin, output: stdout });
       try {

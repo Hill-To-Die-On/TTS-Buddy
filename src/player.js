@@ -198,3 +198,19 @@ export async function pickChat({ prompt, letters, name }, { model, baseUrl, key,
 export async function chooseChatModel(snapshot, options) {
   return actionFor(snapshot, await pickChat(modelTurn(snapshot), options));
 }
+
+// The Signal Run turn as a lettered question, the form every provider answers.
+export const signalRunQuestion = snapshot => modelTurn(snapshot);
+
+// Start-up sample turns: each game adapter can supply turns with a known best answer, and a model must get them
+// all right before Buddy trusts it. Signal Run's: B takes the immediate win. Games without their own use these.
+const sampleSnapshot = {
+  scores: { buddy: 5, human: 6 },
+  hand: [{ slot: 1, card: 'Jam' }, { slot: 2, card: 'Boost' }],
+  legalActions: ['1:1', '1:2'],
+  previews: [
+    { actionId: '1:1', buddy: 5, human: 5 },
+    { actionId: '1:2', buddy: 7, human: 6 },
+  ],
+};
+export const signalRunSampleTurns = Object.freeze([Object.freeze({ question: modelTurn(sampleSnapshot), answer: 'B' })]);

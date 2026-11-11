@@ -182,11 +182,17 @@ const modelPlayer = { label: 'test model', choose: async () => assert.fail('no S
 test('model selection gets the measured hardware and the game\'s reserve, and low memory in play pauses Buddy once', async t => {
   const agent = new FakeFlammeRouge();
   let seen;
+  let verdict;
   let readings = 0;
   const { stdin, lines, run } = await launch(t, tableHandler(agent), {
     argv: ['--local'],
     measure: async () => (readings++ === 0 ? plenty : short),
-    selectPlayer: async options => { seen = options; return modelPlayer; },
+    selectPlayer: async options => {
+      seen = options;
+      // The table is attached by now, so the start-up check can time its answers (decision 8).
+      verdict = await options.watchTable().stop();
+      return modelPlayer;
+    },
   });
   await until(() => lines.some(line => /Buddy joined Flamme Rouge \(test model/.test(line)), 'the join');
   stdin.write('start\n');
@@ -198,6 +204,9 @@ test('model selection gets the measured hardware and the game\'s reserve, and lo
   assert.equal(await run, 0);
   assert.equal(seen.hardware, plenty);
   assert.equal(seen.resources.graphicsReserveBytes, 3 * GB);
+  assert.equal(typeof seen.measure, 'function', 'selection can measure again before each load');
+  assert.equal(verdict.slow, false);
+  assert.ok(verdict.answers >= 1, 'the table answered Buddy\'s ping');
   assert.equal(lines.filter(line => /graphics card has less than 1 GB free/.test(line)).length, 1);
   assert.equal(agent.applied.length, 0, 'Buddy placed no rider while the card was short of memory');
 });

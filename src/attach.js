@@ -49,6 +49,14 @@ export function validateHello(reply) {
   };
 }
 
+// A trivial call that times how quickly the table answers, for the start-up check (docs/resource-awareness.md,
+// decision 8). Signal Run answers its own inspect message; any other table answers executed Lua.
+export const pingScript = '-- TTS Buddy ping\nreturn "tts-buddy-ping"';
+export function pingTable(bridge, game) {
+  if (game === 'signal-run') return () => bridge.request({ protocol: 1, type: 'inspect', requestId: randomUUID() });
+  return () => bridge.execute(pingScript, { accept: value => value === 'tts-buddy-ping' });
+}
+
 export class Recogniser {
   constructor({
     bridge, client = new AgentClient(executeTransport(bridge)), loadSource = () => loadAgentSource(), errorGraceMs = 500,

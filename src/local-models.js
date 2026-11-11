@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process';
-import { chooseChatModel, chooseOllama, pickChat, pickOllama } from './player.js';
+import { chooseChatModel, chooseOllama, pickChat, pickOllama, signalRunSampleTurns } from './player.js';
 import {
-  defaultResources, gbText, hardwareLine, noFitLine, noRoomAdvice, pinnedLines, planBudget, skipLine, systemShortText,
+  defaultResources, gbText, hardwareLine, noFitLine, noRoomAdvice, pinnedLines, planBudget, skipLine, slowCallMs,
+  systemShortText,
 } from './resources.js';
 import { explainChat, explainOllama } from './tutor.js';
 
@@ -13,24 +14,16 @@ const ollama = 'http://127.0.0.1:11434';
 const lmStudio = 'http://127.0.0.1:1234';
 const unsloth = 'http://127.0.0.1:8888';
 const contextLength = 2048;
+// The cautious fixed rule, only for a PC where graphics memory can't be measured (docs/resource-awareness.md).
 const maxModelBytes = 6_000_000_000;
 const probeTimeout = 60_000;
+const withTimeout = timeoutMs => (timeoutMs ? { timeoutMs } : {});
 
 export const defaultModel = 'qwen3:4b-instruct-2507-q4_K_M';
 const downloads = [
   { model: defaultModel, size: '2.5 GB', bytes: 2_500_000_000 },
   { model: 'qwen2.5:1.5b', size: '986 MB', bytes: 986_000_000 },
 ];
-
-const probe = {
-  scores: { buddy: 5, human: 6 },
-  hand: [{ slot: 1, card: 'Jam' }, { slot: 2, card: 'Boost' }],
-  legalActions: ['1:1', '1:2'],
-  previews: [
-    { actionId: '1:1', buddy: 5, human: 5 },
-    { actionId: '1:2', buddy: 7, human: 6 },
-  ],
-};
 
 function problem(error) {
   if (error.name === 'TimeoutError') return 'timed out';
@@ -70,25 +63,32 @@ function textModel(name) {
     !/(embed|rerank|whisper|speech|tts|guard|coder|:cloud\b|-cloud\b|^https?:)/i.test(name);
 }
 
-function smallEnough(size) {
-  return Number.isFinite(size) && size > 0 && size <= maxModelBytes;
+const knownSize = size => Number.isFinite(size) && size > 0;
+const smallEnough = size => knownSize(size) && size <= maxModelBytes;
+
+// Preference among the models that fit: one the player already has loaded (the Ollama default first, then
+// LM Studio, then Unsloth Studio), then the models this game has been tested with (best first, from its resources
+// block, which a later benchmark will fill), then the Ollama default, then LM Studio's copy of it, then the rest,
+// smaller first.
+function rank(candidate, testedModels = []) {
+  if (!candidate.needsLoad) return candidate.loadedRank;
+  const tested = testedModels.indexOf(candidate.name);
+  if (tested >= 0) return 1 + tested / 1000;
+  if (candidate.name === defaultModel) return 2;
+  return candidate.defaultCopy ? 2.5 : 3;
 }
 
-// Loading a second model while another is in memory can starve the game of graphics memory (seen live: loading
-// Ollama's copy beside a large model already in LM Studio froze Tabletop Simulator). So a suitable model that is
-// already loaded comes first: the Ollama default if it is loaded, then a loaded LM Studio model, and only then the
-// Ollama default that would have to be loaded.
 function ollamaCandidate(model, size, loaded = false) {
   return {
     label: 'Ollama ' + model,
     name: model,
     needsLoad: !loaded,
-    priority: model !== defaultModel ? 3 : loaded ? 0 : 1.5,
+    loadedRank: model === defaultModel ? 0 : 0.4,
     size,
     prepare: async () => prepared(
-      (snapshot, timeoutMs) => chooseOllama(snapshot, { model, timeoutMs, contextLength }),
+      (snapshot, timeoutMs) => chooseOllama(snapshot, { model, contextLength, ...withTimeout(timeoutMs) }),
       step => explainOllama(step, { model, contextLength }),
-      question => pickOllama(question, { model, contextLength }),
+      (question, timeoutMs) => pickOllama(question, { model, contextLength, ...withTimeout(timeoutMs) }),
     ),
   };
 }
@@ -99,8 +99,9 @@ function lmCandidate(model, key) {
     label: 'LM Studio ' + model.key,
     name: model.key,
     needsLoad: !instance,
-    priority: instance ? 1 : /(?:^|\/)qwen3-4b-instruct-2507$/i.test(model.key) ? 2 : 3,
-    size: model.size_bytes,
+    loadedRank: 0.5,
+    defaultCopy: /(?:^|\/)qwen3-4b-instruct-2507$/i.test(model.key),
+    size: Number(model.size_bytes) || 0,
     prepare: async () => {
       let id = instance;
       if (!id) {
@@ -111,11 +112,26 @@ function lmCandidate(model, key) {
         id = loaded.instance_id;
       }
       return prepared(
-        (snapshot, timeoutMs) => chooseChatModel(snapshot, { model: id, baseUrl: lmStudio, key, timeoutMs, structured: true }),
+        (snapshot, timeoutMs) => chooseChatModel(snapshot, { model: id, baseUrl: lmStudio, key, structured: true, ...withTimeout(timeoutMs) }),
         step => explainChat(step, { model: id, baseUrl: lmStudio, key, structured: true }),
-        question => pickChat(question, { model: id, baseUrl: lmStudio, key, structured: true }),
+        (question, timeoutMs) => pickChat(question, { model: id, baseUrl: lmStudio, key, structured: true, ...withTimeout(timeoutMs) }),
       );
     },
+  };
+}
+
+function unslothCandidate(model, key) {
+  return {
+    label: 'Unsloth Studio ' + model.id,
+    name: model.id,
+    needsLoad: false,
+    loadedRank: 0.6,
+    size: 0,
+    prepare: async () => prepared(
+      (snapshot, timeoutMs) => chooseChatModel(snapshot, { model: model.id, baseUrl: unsloth, key, ...withTimeout(timeoutMs) }),
+      step => explainChat(step, { model: model.id, baseUrl: unsloth, key }),
+      (question, timeoutMs) => pickChat(question, { model: model.id, baseUrl: unsloth, key, ...withTimeout(timeoutMs) }),
+    ),
   };
 }
 
@@ -150,11 +166,18 @@ const listed = (url, field, key) => request(url, { key }).then(data => Array.isA
 // Returned when Buddy chose not to use a local model to keep the game running smoothly, rather than finding none.
 const refused = Object.freeze({ refused: true });
 
-// hardware is a measurement from measureHardware (null skips the hardware check, as in older callers), and
-// resources is the loaded game's resources block.
+// Chooses a local model that fits on this PC and passes the game's sample turns (docs/resource-awareness.md).
+// - hardware: the start-up measurement from measureHardware. null skips the hardware check, so the cautious
+//   fixed rule applies, as for a PC whose graphics memory can't be measured.
+// - measure: takes a fresh measurement before each model load (decision 9).
+// - resources: the loaded game's resources block (its reserve, and later the models it has been tested with).
+// - watchTable: starts timing the table's answers while a model takes its sample turns (decision 8), and returns
+//   { stop() } that resolves to { slow }.
+// - sampleTurns: the game's sample turns, each a lettered question with its best answer.
 export async function selectLocalPlayer({
   report = () => {}, progress = () => () => {}, confirmDownload, pull = pullOllama,
-  lmStudioKey, unslothKey, hardware = null, resources = defaultResources,
+  lmStudioKey, unslothKey, hardware = null, resources = defaultResources, measure, watchTable,
+  sampleTurns = signalRunSampleTurns,
 } = {}) {
   const [ollamaModels, ollamaLoaded, lmModels, unslothModels] = await Promise.all([
     inventory('Ollama', ollama + '/api/tags', 'models', undefined, report),
@@ -163,104 +186,107 @@ export async function selectLocalPlayer({
     inventory('Unsloth Studio', unsloth + '/v1/models', 'data', unslothKey, report),
   ]);
 
+  // There is no fixed size limit when graphics memory can be measured: a model of any size is a candidate if it
+  // fits with the reserve to spare. The 6 GB limit only applies when memory can't be measured.
+  const start = planBudget(hardware, resources);
+  const sizeAllowed = (size, loaded) => (start.measured ? loaded || knownSize(size) : smallEnough(size));
+
   const candidates = [];
   for (const model of ollamaModels ?? []) {
-    if (!textModel(model.name) || !smallEnough(model.size) || model.remote_host || model.remote_model ||
+    if (!textModel(model.name) || model.remote_host || model.remote_model ||
         !/^(?:qwen|llama|gemma|mistral|phi|granite|smollm)/i.test(model.details?.family ?? '')) continue;
     const loaded = ollamaLoaded.some(entry => entry?.name === model.name || entry?.model === model.name);
+    if (!sizeAllowed(model.size, false)) continue;
     candidates.push(ollamaCandidate(model.name, model.size, loaded));
   }
   for (const model of lmModels ?? []) {
-    if (model.type !== 'llm' || !['gguf', 'mlx'].includes(model.format) ||
-        !textModel(model.key)) continue;
-    // Never a large model, even one already loaded: asking a loaded 27B model one sample turn froze Tabletop
-    // Simulator (seen live).
-    if (!smallEnough(model.size_bytes)) continue;
+    if (model.type !== 'llm' || !['gguf', 'mlx'].includes(model.format) || !textModel(model.key)) continue;
+    // Without a measurement, never a large model, even one already loaded: asking a loaded 27B model one sample
+    // turn froze Tabletop Simulator (seen live).
+    if (!sizeAllowed(model.size_bytes, model.loaded_instances?.some(item => item?.id))) continue;
     candidates.push(lmCandidate(model, lmStudioKey));
   }
   for (const model of unslothModels ?? []) {
-    if (model.loaded !== true || !textModel(model.id)) continue;
-    candidates.push({
-      label: 'Unsloth Studio ' + model.id,
-      priority: 2,
-      size: 0,
-      prepare: async () => prepared(
-        (snapshot, timeoutMs) => chooseChatModel(snapshot, { model: model.id, baseUrl: unsloth, key: unslothKey, timeoutMs }),
-        step => explainChat(step, { model: model.id, baseUrl: unsloth, key: unslothKey }),
-        question => pickChat(question, { model: model.id, baseUrl: unsloth, key: unslothKey }),
-      ),
-    });
+    if (model.loaded === true && textModel(model.id)) candidates.push(unslothCandidate(model, unslothKey));
   }
 
   async function tryModel(candidate) {
     report('Testing ' + candidate.label + ' on a sample turn.');
     const stop = progress();
+    const watch = watchTable?.();
     let failure;
+    let player;
     try {
-      const choose = await candidate.prepare();
-      if (await choose(probe, probeTimeout) !== '1:2') throw Error('missed the winning move');
-      return { label: candidate.label, choose: snapshot => choose(snapshot), explain: choose.explain, pick: choose.pick };
+      const ready = await candidate.prepare();
+      for (const sample of sampleTurns) {
+        if (await ready.pick(sample.question, probeTimeout) !== sample.answer) throw Error('missed the best answer');
+      }
+      player = { label: candidate.label, choose: snapshot => ready(snapshot), explain: ready.explain, pick: question => ready.pick(question) };
     } catch (error) {
       failure = problem(error);
     } finally {
       stop();
     }
+    // A model that slows the table while it thinks is too heavy for this PC right now, whatever the figures say.
+    if ((await watch?.stop())?.slow) {
+      report(`Buddy won't use ${candidate.label}: the table took more than ${slowCallMs / 1000} seconds to answer twice in a row ` +
+        'while it was thinking, so it is too heavy for this PC right now.');
+      return undefined;
+    }
+    if (player) return player;
     report(candidate.label + ' failed the startup check (' + failure + ').');
   }
 
-  // What is free on this PC (docs/resource-awareness.md). Buddy names the card, what is free and what is loaded.
-  // If the card is already below the game's reserve, Buddy uses no local model at all, not even a loaded one.
+  // What is free on this PC. Buddy names the card, what is free and what is loaded. If the card is already below
+  // the game's reserve, Buddy uses no local model at all, not even a loaded one.
   const inMemory = loadedModels(ollamaLoaded, lmModels ?? [], unslothModels ?? []);
-  const plan = planBudget(hardware, resources);
   if (hardware) {
     report(hardwareLine(hardware, resources, inMemory));
-    if (!plan.measured && plan.systemShort) report(systemShortText(hardware.system));
+    if (!start.measured && start.systemShort) report(systemShortText(hardware.system));
   }
-  if (!plan.roomForGame) {
+  if (!start.roomForGame) {
     report(noRoomAdvice(inMemory));
     return refused;
   }
 
-  // Without a measurement Buddy keeps the cautious rule: a large model already in memory leaves no room for
-  // another, because loading beside it can freeze Tabletop Simulator.
-  const large = plan.measured ? undefined : inMemory.find(entry => entry.size > maxModelBytes);
-
-  candidates.sort((a, b) => a.priority - b.priority || a.size - b.size);
-  let tried = 0;
+  // Before each load Buddy measures again (decision 9) and loads only if free memory covers the model's need and
+  // the reserve. Without a measurement the cautious rule applies: nothing over 6 GB, nothing beside another model.
+  let besideLoaded = false;
   let skipped = false;
+  async function mayLoad(label, size) {
+    const plan = measure ? planBudget(await measure().catch(() => null), resources) : start;
+    if (!plan.measured) {
+      if (inMemory.length) besideLoaded = true;
+      if (!inMemory.length && smallEnough(size) && !plan.systemShort) return true;
+    } else if (plan.fits(size)) {
+      return true;
+    } else if (plan.roomForGame && !plan.systemShort) {
+      report(skipLine(label, size, plan));
+    }
+    skipped = true;
+    return false;
+  }
+
+  candidates.sort((a, b) => rank(a, resources?.testedModels) - rank(b, resources?.testedModels) || a.size - b.size);
+  let tried = 0;
   for (const candidate of candidates) {
     if (tried >= 3) break;
-    if (candidate.needsLoad) {
-      if (large) continue;
-      // Buddy only loads a model if free memory covers its need and the reserve, and skips any that don't fit.
-      if (!plan.fits(candidate.size)) {
-        skipped = true;
-        if (plan.measured && !plan.systemShort) report(skipLine(candidate.label, candidate.size, plan));
-        continue;
-      }
-      const others = inMemory.filter(entry => entry.name !== candidate.name);
-      if (!plan.measured && others.length) {
-        report(`${others[0].provider} already has ${others[0].name} loaded. Loading ${candidate.label} as well can slow Tabletop Simulator down. If the game stutters, unload the other model.`);
-      }
-    }
+    if (candidate.needsLoad && !await mayLoad(candidate.label, candidate.size)) continue;
     tried++;
     const player = await tryModel(candidate);
     if (player) return player;
   }
-  if (large) {
-    report(`${large.provider} has ${large.name} loaded (about ${gbText(large.size)}). Buddy won't load another model beside it, because that can freeze Tabletop Simulator.`);
+  let offer = ollamaModels && downloads.find(({ model }) => !ollamaModels.some(entry => entry.name === model));
+  if (offer && !besideLoaded && !await mayLoad('Ollama ' + offer.model, offer.bytes)) offer = undefined;
+  if (besideLoaded) {
+    const named = inMemory.reduce((largest, entry) => (entry.size > largest.size ? entry : largest));
+    report(`${named.provider} has ${named.name} loaded (about ${gbText(named.size)}). Buddy won't load another model beside it, because that can freeze Tabletop Simulator.`);
     report('Unload that model, load a small one such as qwen3-4b-instruct-2507 yourself, or start with --baseline.');
     return refused;
   }
-
-  let offer = ollamaModels && downloads.find(({ model }) => !ollamaModels.some(entry => entry.name === model));
-  if (offer && !plan.fits(offer.bytes)) {
-    offer = undefined;
-    skipped = true;
-  }
   if (!offer) {
     if (skipped && !tried) {
-      if (!plan.systemShort) report(noFitLine);
+      if (!start.systemShort) report(noFitLine);
       return refused;
     }
     return undefined;
@@ -273,7 +299,7 @@ export async function selectLocalPlayer({
       report('To retry manually, run ollama pull ' + offer.model);
       return undefined;
     }
-    return tryModel(ollamaCandidate(offer.model, 0));
+    return tryModel(ollamaCandidate(offer.model, offer.bytes));
   }
   report('To install a suggested local model manually, run ollama pull ' + offer.model);
 }
