@@ -11,6 +11,7 @@ All as the contract says, with these details:
 - **act** can return `result: "waiting"` when the action needs another seat's yes (see Consent).
 - **control** commands:
   - `start`, with optional `monsters` (for example `["dracula","creature"]`; `frankenstein` brings the Bride) and `seed`;
+  - `start` may also carry `learned`, the Item numbers game memory already holds: an object mapping each Item name to `{strength, colour, how}`, for example (the number is made up) `{"Rifle": {"strength": 6, "colour": "red", "how": "told by Blue at the table"}}`. `colour` and `how` are optional. Those Items are never asked about. An entry is left out, and named in the reply's `reason`, when the name is no Item, the number isn't 1 to 9, or the colour doesn't match the token. The rulebook's ten numbers always stand. A `learned` that isn't an object rejects the start.
   - `pause` and `resume`;
   - `takeover` and `release`, with `seat`;
   - `done`, with `seat` (a person's Hero Phase is over);

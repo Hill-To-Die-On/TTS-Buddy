@@ -341,6 +341,52 @@ do
 end
 print('Horrified agent control tests passed')
 
+-- Item numbers learned in an earlier game, given at start, are used instead of asking again -------------------------
+do
+  local W2 = fresh()
+  seatsAre({Blue='person', Red='buddy'})
+  local unknown = {}
+  for k,t in ipairs(P.itemTokens) do if not D.items[t.name] and not unknown[t.name] then unknown[t.name] = k; unknown[#unknown+1] = t.name end end
+  local rifleLike, other = unknown[1], unknown[2]
+  local res = control('start', {seed=5, learned={
+    [rifleLike]={strength=6, colour=P.itemTokens[unknown[rifleLike]].colour, how='told by Blue at the table, 11 November'},
+    [other]={strength=2},
+    Nonsense={strength=3}, Torch={strength=1}, [unknown[3]]={strength=12}}})
+  eq(res.result, 'applied', 'start with learned numbers: '..tostring(res.reason))
+  has(res.reason, 'Nonsense'); has(res.reason, unknown[3])
+  local s = st().rules
+  for id,it in pairs(s.items) do
+    if it.name==rifleLike then eq(it.strength, 6, rifleLike..' strength from memory') end
+    if it.name==other then eq(it.strength, 2) end
+    if it.name=='Torch' then eq(it.strength, 5, 'the rulebook number wins over memory') end
+    if it.name==unknown[3] then eq(it.strength, nil, 'an impossible number is ignored') end
+  end
+  -- Put one on the board: nobody is asked about it.
+  local id = unknown[rifleLike]
+  for _,list in pairs(s.at) do for n=#list,1,-1 do if list[n]==id then table.remove(list, n) end end end
+  for n=#s.bag,1,-1 do if s.bag[n]==id then table.remove(s.bag, n) end end
+  local place = P.itemTokens[id].place
+  s.at[place] = s.at[place] or {}; table.insert(s.at[place], id)
+  st().revision = st().revision+1
+  pub = call{op='public'}
+  for _,u in ipairs(pub.state.unknownItems) do assert(u.name~=rifleLike, rifleLike..' is not asked about again') end
+  eq(pub.state.learnedItems[rifleLike].strength, 6); eq(pub.state.learnedItems[rifleLike].how, 'told by Blue at the table, 11 November')
+  eq(pub.state.learnedItems[other].how, 'remembered from an earlier game')
+  eq(pub.state.learnedItems.Torch, nil)
+  local onBoard = find(pub.state.items[place], function(x) return x.id==id end)
+  eq(onBoard.strength, 6, 'the view shows the number')
+  -- A colour that doesn't match the token is a different item: ignored.
+  fresh(); seatsAre({Red='buddy'})
+  local bad = control('start', {learned='nonsense'})
+  eq(bad.result, 'rejected', 'learned must be a table'); has(bad.reason, 'learned'); eq(st().phase, 'seating')
+  local wrongColour = P.itemTokens[unknown[rifleLike]].colour=='red' and 'blue' or 'red'
+  res = control('start', {learned={[rifleLike]={strength=4, colour=wrongColour}}})
+  eq(res.result, 'applied'); has(res.reason, rifleLike)
+  for _,it in pairs(st().rules.items) do if it.name==rifleLike then eq(it.strength, nil) end end
+  eq(next(st().learned), nil, 'nothing kept from an ignored entry')
+end
+print('Horrified agent remembered-number tests passed')
+
 -- A whole game through the agent: Red and Green are Buddies, Blue a person ------------------------------------------
 do
   local games = {won=0, lost=0}
