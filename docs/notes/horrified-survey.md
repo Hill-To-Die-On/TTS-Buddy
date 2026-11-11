@@ -27,7 +27,7 @@ Scratch notes from 11 November 2026, for the orchestrating session to fold into 
 | The board, every figure and its place, the Terror and Frenzy markers | The order of the Monster and Perk decks |
 | Items lying on the board, and every Hero's Items (kept face up beside the badge) | Which Items are still in the bag (only how many) |
 | Perk cards in front of players (kept face up) | Anything placed in a hand zone (the mod doesn't use them for Universal, but they exist for eight colours) |
-| Monster mats and everything on them (coffins, scarabs, boat, humanity dials, evidence) | The face-down card `dac053` by the Frankenstein mat (purpose unknown) |
+| Monster mats and everything on them (coffins, scarabs, boat, humanity dials, evidence) | |
 | The Monster card just drawn, and both discard piles | |
 | Dice results | |
 
@@ -46,5 +46,6 @@ Horrified is fully cooperative and plays with open information. Players are told
 
 ## Not done yet
 
-- Card identities (30 Monster, 20 Perk cards are unnamed; their images are needed), Item strengths for most kinds, the board's adjacency map and the water, bridge and path spaces. All recorded as unknown in the profile.
+- Done offline on 11 November from the cached images: the 30 Monster and 20 Perk cards, the board map, the mats and the dice are in `tts/horrified/data.lua`; the face-down card `dac053` turned out to be a spare mat back, which carries the Monster setup steps. Rules logic is drafted in `tts/horrified/rules.lua` (see `rules-coverage.md` for what passes).
+- Item strengths and colours for 29 of the 39 kinds: the tokens carry no data and their images were never cached (the bag was not opened), so they need the tokens seen in a live game, for example by drawing them in a scratch game and reading their images.
 - Starting the game through the mod (it would shuffle and deal, so it was left alone).
