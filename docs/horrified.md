@@ -39,7 +39,7 @@ So the layout isn't fixed. It depends on which set is unpacked, and the mod's ow
 
 The orchestrating session reviews the result before anything is trusted.
 
-**C. Seats.** Protocol version 2 with a list of seats, each a person, a Buddy or empty. Several Buddy players in one Node process, each with its own view. Tests that each Buddy sees only its own hidden information.
+**C. Seats.** The contract is in [several people and Buddies at one table](multi-seat.md). Protocol version 2 with a list of seats, each a person, a Buddy or empty. Several Buddy players in one Node process, each with its own view. Tests that each Buddy sees only its own hidden information.
 
 **D. Play.**
 - A cooperative game with one person and one Buddy, then one person and three Buddies, then two people and two Buddies.
