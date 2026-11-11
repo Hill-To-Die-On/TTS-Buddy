@@ -247,3 +247,19 @@ test('loading a model while another is loaded comes with a plain warning', async
   assert.match(player.label, /^Ollama /);
   assert.match(logs.join('\n'), /Ollama already has llama3\.2:3b loaded\. Loading .* as well can slow Tabletop Simulator down/);
 });
+
+// Seen live: LM Studio lists a loaded 27B model as a text model, and asking it even one sample turn froze
+// Tabletop Simulator. A model over the size limit is never used, loaded or not.
+test('a large text model that is already loaded is never used', async t => {
+  const logs = [];
+  const requests = mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [lmStudio + '/api/v1/models']: () => ({ models: [{ ...bigModel, type: 'llm' }, lmModel] }),
+    [lmStudio + '/v1/chat/completions']: () => assert.fail('the large model must not be asked anything'),
+  });
+  const player = await selectLocalPlayer({ report: line => logs.push(line), confirmDownload: assert.fail });
+  assert.equal(player, undefined);
+  assert.equal(requests.filter(({ url }) => /\/(generate|load|chat\/completions)$/.test(url)).length, 0);
+  assert.match(logs.join('\n'), /LM Studio has qwen3\.5-27b loaded \(about 13 GB\)\. Buddy won't load another model beside it/);
+});
