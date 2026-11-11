@@ -64,3 +64,19 @@ eq(M.edge(yard, 3, 4, 4, 4), 'wall'); eq(M.edge(yard, 5, 2, 5, 3), 'door:door-no
 eq(#M.pointsOf(yard, 'deployment'), 4); eq(#M.pointsOf(yard, 'terminal'), 2)
 eq(M.reachable(yard, 1, 4)['7,1'], nil, 'the north room is behind a door')
 print('Imperial Assault map grid tests passed')
+
+-- Aftermath's placement data (not yet a grid): every piece sits on the square grid it claims.
+dofile('tts/imperial-assault/maps/aftermath-placement.lua')
+local A = IAMapPlacement.aftermath
+assert(A and #A.tiles>0 and #A.markers>0, 'Aftermath placement data loads')
+local function nearHalf(v) return math.abs(v*2-math.floor(v*2+0.5))<0.15 end
+for _,t in ipairs(A.tiles) do assert(nearHalf(t.x) and nearHalf(t.z), t.name..' sits on the square grid') end
+local terminals, doors, crates = 0, 0, 0
+for _,mk in ipairs(A.markers) do
+  if string.find(mk.name, 'Terminal', 1, true) then terminals = terminals+1 end
+  if mk.name=='Door' then doors = doors+1 end
+  if mk.name=='Crate' then crates = crates+1 end
+end
+eq(terminals, 3, 'three terminals'); eq(doors, 1, 'one door'); eq(crates, 3, 'three crates')
+eq(M.maps.aftermath, nil, 'no Aftermath grid until the tile footprints are known')
+print('Imperial Assault Aftermath placement tests passed')
