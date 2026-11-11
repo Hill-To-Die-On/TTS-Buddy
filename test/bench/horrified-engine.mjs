@@ -63,4 +63,7 @@ export class HorrifiedEngine {
   control(command, colour) { return this.call('control', command, colour); }
   touch() { return this.call('touch'); }
   state() { return JSON.parse(this.call('state')); }
+  trace() { return JSON.parse(this.call('trace')); }
+  // The bench's look-ahead player (Lua, benchmark only): the action it would take for a seat now.
+  lookahead(colour, weights) { return this.call('lookahead', colour, weights ? JSON.stringify(weights) : null); }
 }
