@@ -142,7 +142,7 @@ function validateAction(action, state) {
   copy('hero', value => heroSeat(state, value));
   copy('villager', asName);
   copy('with', value => names(value, 12));
-  copy('items', value => itemList(value, 12, state.items));
+  copy('items', value => itemList(value, 60, state.items)); // a Delivery hands over every Item a Hero holds
   copy('cure', value => value === true);
   copy('monster', asKey);
   copy('path', value => names(value, 10));

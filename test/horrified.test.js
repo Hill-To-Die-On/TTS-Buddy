@@ -220,3 +220,12 @@ test('a Hero with nothing to block with picks up an Item before standing near a 
   const stocked = scoreHorrifiedActions(seatView('Red')).find(entry => entry.action.type === 'pickup').score;
   assert.equal(bare, stocked + defaultHorrifiedSettings.reserveBonus, "one Item picked up towards the reserve");
 });
+
+test('an action may carry many Items, as a Delivery of all of a Hero\'s Items does', () => {
+  game();
+  const raw = engine.view('Red');
+  const many = Array.from({ length: 20 }, (_, i) => ({ id: 100 + i, name: 'Item', colour: 'red', strength: 2, place: 'Barn' }));
+  raw.legalActions.push({ id: 'x:delivery', type: 'perk', perk: 'delivery', card: 10909, label: 'Deliver all my Items to the Scientist', items: many });
+  const view = validateHorrifiedSeatView(raw, 'Red');
+  assert.equal(view.legalActions.at(-1).items.length, 20);
+});
