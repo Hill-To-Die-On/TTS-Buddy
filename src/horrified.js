@@ -229,6 +229,41 @@ export const defaultHorrifiedSettings = Object.freeze({
   agree: true, // say yes when another Hero asks to take an Item or move this Hero
 });
 
+// Plain names for the start-up line, in the order of the settings above.
+const settingNames = {
+  defeat: 'defeating a Monster', advance: 'task step', villagerHome: 'Villager home', villagerStep: 'Villager step',
+  pickupPerItem: 'Items', shareUseful: 'sharing', distanceDecay: 'distance', dangerPenalty: 'danger', endTurn: 'ending a turn',
+  perkCost: 'Perk cost', dawnFromTerror: 'Break of Dawn from Terror', blockFromTerror: 'blocking from Terror', focusBonus: 'own Monster',
+  reserveItems: 'Items kept', reserveBonus: 'Items kept bonus', bareExposure: 'no Items danger', agree: 'saying yes',
+};
+const wholeSettings = new Set(['dawnFromTerror', 'blockFromTerror', 'reserveItems']);
+
+// Settings read back from the game's memory. A setting it doesn't name takes the built-in value, so settings
+// tuned before a new one was added still load; anything out of range means none of them are used.
+export function checkHorrifiedSettings(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const out = {};
+  for (const [name, builtIn] of Object.entries(defaultHorrifiedSettings)) {
+    const entry = name in value ? value[name] : builtIn;
+    if (typeof builtIn === 'boolean') {
+      if (typeof entry !== 'boolean') return null;
+    } else if (typeof entry !== 'number' || !Number.isFinite(entry) || entry < 0 || entry > 1000
+      || (wholeSettings.has(name) && !Number.isInteger(entry)) || (name === 'distanceDecay' && !(entry > 0 && entry <= 1))) {
+      return null;
+    }
+    out[name] = entry;
+  }
+  return Object.freeze(out);
+}
+
+// One plain phrase for the start-up line and the tuner: the settings that differ from the built-in ones.
+export function describeHorrifiedSettings(settings) {
+  const word = value => value === true ? 'yes' : value === false ? 'no' : String(value);
+  const changed = Object.entries(defaultHorrifiedSettings).filter(([name, builtIn]) => settings[name] !== builtIn)
+    .map(([name, builtIn]) => `${settingNames[name]} ${word(settings[name])} (built in ${word(builtIn)})`);
+  return changed.length ? changed.join(', ') : 'the built-in settings';
+}
+
 const kindOf = state => state.map.spaces;
 function graph(state) {
   const land = {};

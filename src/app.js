@@ -15,7 +15,7 @@ import {
 } from './horrified.js';
 import { MultiSeatSession, multiSeatCommands, parseMonsters, parseSeats } from './multi-seat.js';
 import { historyRecord } from './history.js';
-import { flammeRougeSettingsFrom, rememberedItems, saveLearnedItems, testedModels } from './learnings.js';
+import { flammeRougeSettingsFrom, horrifiedSettingsFrom, rememberedItems, saveLearnedItems, testedModels } from './learnings.js';
 import { checkPinnedModel, defaultModel, pinnedRelease, selectLocalPlayer } from './local-models.js';
 import { chooseBaseline, chooseOllama, pickOllama, preloadOllama, publicDescription, signalRunSampleTurns } from './player.js';
 import { Strain, defaultResources, measureHardware, startTableWatch } from './resources.js';
@@ -121,6 +121,7 @@ export async function runBuddy({
   const memories = new Map();
   let memory = null;
   let flammeRougeSettings = defaultFlammeRougeSettings;
+  let horrifiedSettings = defaultHorrifiedSettings;
   const openMemory = game => {
     if (!memories.has(game)) {
       const opened = GameMemory.open({ home: memoryHome, pack: packFor(game, gameNames[game]), report: log });
@@ -128,6 +129,11 @@ export async function runBuddy({
       if (game === 'flamme-rouge') {
         const loaded = flammeRougeSettingsFrom(opened);
         flammeRougeSettings = loaded.settings;
+        log(loaded.line);
+      }
+      if (game === 'horrified') {
+        const loaded = horrifiedSettingsFrom(opened);
+        horrifiedSettings = loaded.settings;
         log(loaded.line);
       }
     }
@@ -218,7 +224,7 @@ export async function runBuddy({
       // Each request carries the protocol version the recognised game uses.
       recogniser.client.protocol = table.protocol ?? 1;
       if (table.protocol === 2) {
-        const session = await runHorrified({ ...context, player, client: recogniser.client, hello: table.hello, strain: watch(), seats, monsters, memory });
+        const session = await runHorrified({ ...context, player, client: recogniser.client, hello: table.hello, strain: watch(), seats, monsters, memory, settings: horrifiedSettings });
         if (!session.lost) break;
         log('Buddy lost touch with its helper on the table and will look at the table again.');
         continue;
@@ -477,9 +483,9 @@ async function runFlammeRouge({
 // player of the kind chosen in the usual order, unless --seats names one for it (only rules can be named apart for
 // now). With a desktop assistant, typing baseline moves every seat to the rules-based player.
 async function runHorrified({
-  client, hello, player, strain, seats, monsters, memory, log, appendHistory, setLine, stop, sleep, pollMs, switchToRules, showMemory,
+  client, hello, player, strain, seats, monsters, memory, settings = defaultHorrifiedSettings, log, appendHistory, setLine, stop, sleep, pollMs,
+  switchToRules, showMemory,
 }) {
-  const settings = defaultHorrifiedSettings;
   let everyoneRules = player.kind === 'rules' || !player.pick;
   const rules = () => ({
     label: 'the rules-based player',

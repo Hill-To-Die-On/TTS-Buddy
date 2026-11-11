@@ -237,3 +237,14 @@ test('the defaults are the settings the benchmark tuned', () => {
   assert.equal(defaultHorrifiedSettings.pickupPerItem, 24);
   assert.equal(defaultHorrifiedSettings.dangerPenalty, 4);
 });
+
+test('stored settings are checked, and described by how they differ from the built-in ones', async () => {
+  const { checkHorrifiedSettings, describeHorrifiedSettings } = await import('../src/horrified.js');
+  assert.deepEqual(checkHorrifiedSettings({ pickupPerItem: 30, later: 'ignored' }), { ...defaultHorrifiedSettings, pickupPerItem: 30 });
+  assert.ok(Object.isFrozen(checkHorrifiedSettings({})));
+  for (const bad of [null, [], 'x', { distanceDecay: 1.5 }, { distanceDecay: 0 }, { pickupPerItem: -1 }, { pickupPerItem: 'lots' }, { reserveItems: 1.5 }, { agree: 'yes' }, { endTurn: 1e9 }]) {
+    assert.equal(checkHorrifiedSettings(bad), null, JSON.stringify(bad));
+  }
+  assert.equal(describeHorrifiedSettings(defaultHorrifiedSettings), 'the built-in settings');
+  assert.equal(describeHorrifiedSettings({ ...defaultHorrifiedSettings, dangerPenalty: 2, reserveItems: 3 }), 'danger 2 (built in 4), Items kept 3 (built in 2)');
+});
