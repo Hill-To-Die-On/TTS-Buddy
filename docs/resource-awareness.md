@@ -1,6 +1,6 @@
 # Hardware and resource awareness
 
-Written 11 November 2026. The start-up checks and the back-off are built (see [what was built](#what-was-built)). The benchmark and per-game sample turns are not. Buddy shares a PC with Tabletop Simulator, with Windows and with whatever else the player has running. A local model that takes too much graphics memory doesn't just make Buddy slow: it can freeze the game. This page sets out how Buddy should look at the hardware before it loads anything, and how it should back off while it plays.
+Written 11 November 2026. The start-up checks and the back-off are built (see [what was built](#what-was-built)). The Flamme Rouge [benchmark](model-benchmark.md) is built too. Per-game sample turns are not. Buddy shares a PC with Tabletop Simulator, with Windows and with whatever else the player has running. A local model that takes too much graphics memory doesn't just make Buddy slow: it can freeze the game. This page sets out how Buddy should look at the hardware before it loads anything, and how it should back off while it plays.
 
 ## Why
 
@@ -66,7 +66,7 @@ Built on 11 November 2026 in `src/resources.js`, with the selection logic in `sr
 - With several NVIDIA cards, Buddy plans with the first one it can read.
 - The start-up sample turn is still Signal Run's, even on a Flamme Rouge table.
 
-**Checked so far.** 174 Node tests, with fakes for the measurements, the providers and the table. The real measurement was run once on the development PC and read its RTX 4090 in about a tenth of a second. Nothing has been checked with Tabletop Simulator running yet: whether 3 GB is the right reserve, whether the slow-table rule ever pauses during normal play, and whether the once-a-second ping disturbs the game.
+**Checked so far.** Automated tests with fakes for the measurements, the providers and the table. The real measurement was run once on the development PC and read its RTX 4090 in about a tenth of a second. Nothing has been checked with Tabletop Simulator running yet: whether 3 GB is the right reserve, whether the slow-table rule ever pauses during normal play, and whether the once-a-second ping disturbs the game.
 
 ## What this doesn't do yet
 

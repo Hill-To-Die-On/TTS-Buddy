@@ -1,6 +1,6 @@
 # Prototype validation record
 
-Updated 10 November 2026. The local MVP is playable and has passed live technical checks. Independent player feedback and distribution review are pending for the pilot.
+Updated 11 November 2026. The local MVP is playable and has passed live technical checks. Independent player feedback and distribution review are pending for the pilot.
 
 ## Completed so far
 
@@ -106,7 +106,7 @@ Not yet checked live:
 - The rebuilt save no longer matches the save checksums recorded above, so the earlier match and recovery evidence applies to the older save.
 - The Flamme Rouge rules aren't connected to any table yet.
 
-The launcher tests need `NoDefaultCurrentDirectoryInExePath` unset in shells that set it (see [CONTRIBUTING](../CONTRIBUTING.md#troubleshooting-the-tests)).
+The launcher tests need `NoDefaultCurrentDirectoryInExePath` unset in shells that set it (see the [quick start](quick-start.md#checks-and-troubleshooting)).
 
 ## Flamme Rouge on the Workshop table
 

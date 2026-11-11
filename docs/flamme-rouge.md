@@ -1,6 +1,6 @@
 # Flamme Rouge head-to-head plan
 
-Selected on 10 November 2026 as the next game after Signal Run, and as the first test of Buddy joining an existing Workshop table. The rules engine and tutorial lessons are written and tested. Table integration and live validation are pending (see [progress](#progress) and [joining the Workshop table](#joining-the-workshop-table) below).
+Selected on 10 November 2026 as the next game after Signal Run, and as the first test of Buddy joining an existing Workshop table. The rules engine and tutorial lessons are written and tested. Buddy now plays it on the Workshop table and has finished full live races, including one played by a person (see [progress](#progress), [joining the Workshop table](#joining-the-workshop-table) and [validation](validation.md#flamme-rouge-on-the-workshop-table)).
 
 ## First playable race
 
@@ -76,7 +76,7 @@ Decided on 10 November 2026: Flamme Rouge runs on its existing Workshop table, n
 4. **Physical moves.** Buddy draws into its hand, places its chosen card face down, and after the reveal moves riders to the right squares, worked out from the tile positions. The player uses the normal TTS controls, and the agent only reads their choices once they're turned over.
 5. **Play, then teach.** First comes a full race against the rules-based Buddy, then one against the local model. After that, a guided first round on the live table, where Buddy explains each phase as it happens, using the lessons in `tts/flamme-rouge/tutorial.lua`.
 
-Questions for the first spike:
+Questions for the first spike, now answered in the [build plan](workshop-attach.md#open-questions-for-the-spike):
 - Can code sent through the External Editor API register the event handlers the agent needs, such as `onExternalMessage`, without a Save & Play, which would reload the table? The fallback is Save & Play, which is how the [M0 spike](m0-evidence.md) installed its handler on a disposable table.
 - How reliably can the player's committed card be detected while it's face down, and when is it safe to read its value?
 - How well can rider positions be read back if someone nudges a piece by hand?

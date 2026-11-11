@@ -1,4 +1,4 @@
-# Signal Run — personal Windows MVP quick start
+# Signal Run: personal Windows MVP quick start
 
 This is a local prototype for Windows and Tabletop Simulator. The bridge, packaged save and complete matches have been tested locally. The [validation record](validation.md) tracks the remaining pilot checks. Signal Run uses a scripted on-screen hand and physical tabletop markers for the deck count and last played card. The human sits at White. Treat the Windows host and table script as trusted.
 
@@ -14,7 +14,7 @@ If you have the personal-use MVP ZIP, start with its `START HERE.txt` and use th
 
 | Provider | Setup |
 | --- | --- |
-| Ollama | Start [Ollama for Windows](https://ollama.com/download/windows) on port 11434. Buddy tries its preferred Qwen3 4B tag first if it is installed. |
+| Ollama | Start [Ollama for Windows](https://ollama.com/download/windows) on port 11434. Buddy prefers a model that is already loaded, then its preferred Qwen3 4B tag if it is installed. |
 | LM Studio | Start the [local server](https://lmstudio.ai/docs/developer/core/server) from the Developer tab on port 1234. Buddy can load a suitable model from the installed library. For a server that requires a token, set `TTS_BUDDY_LM_STUDIO_API_KEY` in the PowerShell session used to launch Buddy. |
 | Unsloth Studio | Start the local API on port 8888 and load a text model in Studio. For a server that requires a key, set `TTS_BUDDY_UNSLOTH_API_KEY` in the PowerShell session used to launch Buddy. [Unsloth local API](https://unsloth.ai/) |
 
@@ -33,7 +33,7 @@ If you have the personal-use MVP ZIP, start with its `START HERE.txt` and use th
 
 ## Pin an Ollama model or use the baseline
 
-Set `TTS_BUDDY_MODEL` to pin a specific Ollama model. Set `TTS_BUDDY_OLLAMA_URL` to choose the server, which defaults to `http://127.0.0.1:11434`. Either setting takes precedence over automatic discovery. For example, to use a model imported into a separate development instance, run the following in PowerShell.
+Set `TTS_BUDDY_MODEL` to pin a specific Ollama model. Set `TTS_BUDDY_OLLAMA_URL` to choose the Ollama server for that pinned model, which defaults to `http://127.0.0.1:11434`. Setting the URL on its own pins Buddy's default model on that server. Either setting skips automatic discovery, which always looks at the usual local ports. For example, to use a model imported into a separate development instance, run the following in PowerShell.
 
 ```powershell
 $env:TTS_BUDDY_MODEL = 'tts-buddy-qwen3-4b:latest'
@@ -62,9 +62,9 @@ New to Signal Run? Press **Tutorial** on the table for a step-by-step walkthroug
 
 The launcher keeps an interactive window open after a startup error. Read the message before pressing Enter to close it. Check that the entire ZIP is extracted and the server you want is running. If port 39998 is busy, close the other external editor or Buddy instance and restart. If Buddy cannot connect to the table, confirm Signal Run is open in Singleplayer.
 
-If the table chat shows a Global Lua error during load and **New match** is missing, preserve any match you want to keep. Load a fresh copy of the supplied Signal Run save in a separate slot. Once it loads, **New match** is the leftmost button in the center panel.
+If the table chat shows a Global Lua error during load and **New match** is missing, preserve any match you want to keep. Load a fresh copy of the supplied Signal Run save in a separate slot. Once it loads, **New match** is the leftmost button in the centre panel.
 
-Run `npm ci` once to install the pinned development-only Lua test harness, then `npm test`. The application uses Node built-ins at runtime.
+Run `npm ci` once to install the pinned development-only Lua test harness, then `npm test`. The application uses Node built-ins at runtime. If the three launcher tests fail with "'start-buddy.cmd' is not recognized", your shell has `NoDefaultCurrentDirectoryInExePath` set (some AI coding tools set it). Clear it for the test run, for example `env -u NoDefaultCurrentDirectoryInExePath npm test` in Git Bash.
 
 ## Flamme Rouge on the Workshop table (early test build)
 

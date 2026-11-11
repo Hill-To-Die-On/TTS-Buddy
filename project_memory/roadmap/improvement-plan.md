@@ -1,6 +1,6 @@
 # TTS Buddy MVP plan and roadmap
 
-Personal-use Windows MVP 0.1.2 · Updated 10 November 2026
+Personal-use Windows MVP 0.1.2 · Updated 11 November 2026
 
 [Detailed implementation plan](mvp-implementation-plan.md)
 
@@ -55,10 +55,10 @@ The private 0.1.0 ZIP contains the exact runtime and save that finished a script
 - [ ] External pilot · Collect independent feedback, complete distribution review and tag the accepted pilot build. #mvp <!-- rm:mvp-pilot -->
 - [x] Flamme Rouge · Verify the local table, lock the introductory course and test the rules and private commitments. #post-mvp <!-- rm:flamme-rouge-rules -->
 - [ ] Flamme Rouge · Finish a live race against a deterministic Buddy and verify recovery during the reveal phase. #post-mvp <!-- rm:flamme-rouge-baseline -->
-- [ ] Flamme Rouge · Finish a live head-to-head race with a local model and rerun Signal Run checks. #post-mvp <!-- rm:flamme-rouge-model -->
+- [ ] Flamme Rouge · Finish a live head-to-head race with a local model and rerun Signal Run checks. A full live race with the local model ran on 11 November against a scripted stand-in; a person still has to play one. #post-mvp <!-- rm:flamme-rouge-model -->
 - [ ] Tutorial · Play through the Signal Run tutorial live in TTS, with a local model explaining each step. #post-mvp <!-- rm:tutorial-signal-run-live -->
 - [ ] Tutorial · Give every game adapter its own lessons, starting with Flamme Rouge on its table. #post-mvp <!-- rm:tutorial-every-game -->
-- [x] Workshop tables · Attach Buddy to a loaded Workshop table at runtime, survey its pieces and save a confirmed table profile, starting with Flamme Rouge. #post-mvp <!-- rm:workshop-attach-survey -->
+- [x] Workshop tables · Attach Buddy to a loaded Workshop table at runtime and recognise it from a table profile, starting with Flamme Rouge. #post-mvp <!-- rm:workshop-attach-survey -->
 - [ ] Workshop tables · Survey a table Buddy has no profile for, with the player confirming the mapping. #post-mvp <!-- rm:workshop-survey-unknown-table -->
 - [x] Resources · Check graphics and system memory before using a local model, keep a reserve for the game and Windows, and pause when the table slows down. #post-mvp <!-- rm:resource-awareness -->
 - [ ] Resources · Check the reserve, the slow-table pause and model unloading with Tabletop Simulator running. #post-mvp <!-- rm:resource-awareness-live -->
@@ -74,8 +74,8 @@ The private 0.1.0 ZIP contains the exact runtime and save that finished a script
 - [ ] Horrified · Play a cooperative game to the end with at least one person and two Buddies, then teach it with lessons and a guided first game. #post-mvp <!-- rm:horrified-play-teach -->
 - [ ] Models · Let thinking models answer, then benchmark larger models. #post-mvp <!-- rm:thinking-models -->
 - [ ] Models · Give each game its own start-up sample turns and a list of models that pass its benchmark. #post-mvp <!-- rm:per-game-sample-turns -->
-- [x] Assistants · Let a desktop assistant on the player's subscription (Claude, ChatGPT) play as Buddy through local tools, with the same restricted question a local model gets. #post-mvp <!-- rm:assistant-brain-tools -->
-- [x] Assistants · Offer a page with lettered buttons for assistants that use desktop control, and let a game say it needs an assistant. #post-mvp <!-- rm:assistant-brain-desktop-control -->
+- [x] Assistants · Build the local tools for a desktop assistant on the player's subscription (Claude, ChatGPT) to play as Buddy, with the same restricted question a local model gets. Tested with fakes only. #post-mvp <!-- rm:assistant-brain-tools -->
+- [x] Assistants · Build a page with lettered buttons for assistants that use desktop control, and let a game say it needs an assistant. Tested with fakes only. #post-mvp <!-- rm:assistant-brain-desktop-control -->
 - [ ] Assistants · Play a full live race with a real assistant through each route (Claude and Codex first), and record timings and what it took to connect. #post-mvp <!-- rm:assistant-brain-live -->
 - [ ] Tutorial · Teach through a guided first round on the live table, starting with Flamme Rouge. #post-mvp <!-- rm:tutorial-guided-round -->
 <!-- atlasmind:roadmap-items:end -->

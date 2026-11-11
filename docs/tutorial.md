@@ -43,4 +43,4 @@ Add the game to the walkthrough in `test/tutorial.lua`, with a check for each pr
 ## Limits
 
 - The number check can't catch everything. A model could still write numbers as words or paraphrase a rule badly, which is why the lesson text always stays on screen.
-- Tutorial mode hasn't been tried live in Tabletop Simulator yet. See [validation](validation.md).
+- Tutorial mode has been played through once live, on the Signal Run table, as a personal playtest on 10 November 2026. Whether Buddy's model notes appeared wasn't recorded. See [validation](validation.md).

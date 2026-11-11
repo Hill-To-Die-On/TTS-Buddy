@@ -29,9 +29,9 @@ Either way, each answer goes through the same checks as a local model's: it must
 ## Choosing the player
 
 Buddy decides at start-up and says what it decided, in this order:
-1. What the player asked for on the command line.
+1. What the player asked for: a flag such as `--baseline` or `--assistant`, or a model pinned with `TTS_BUDDY_MODEL`.
 2. A local model, if one fits in memory and is good enough for this game.
-3. A desktop assistant, if one is connected or the player wants to connect one.
+3. A desktop assistant, if one is already connected. For a game that needs an assistant, Buddy waits for one to connect.
 4. The rules-based Buddy, which always works.
 
 Each game says how strong a player it needs. Signal Run and Flamme Rouge are fine with a small local model or the rules-based Buddy. A more complex game can say it needs a desktop assistant, and Buddy will then ask for one and won't quietly play badly.

@@ -15,7 +15,8 @@ Run `npm ci` once to install the development dependencies, then `npm test` to ru
 
 - [Signal Run rules](docs/signal-run.md)
 - [Validation and live playtest evidence](docs/validation.md)
-- [Flamme Rouge plan](docs/flamme-rouge.md) for the next head-to-head game
+- [Flamme Rouge on the Workshop table](docs/quick-start.md#flamme-rouge-on-the-workshop-table-early-test-build), an early test build
+- [Horrified plan](docs/horrified.md) for the next game, with several players
 - [Roadmap](project_memory/roadmap/improvement-plan.md) and [external pilot gates](docs/pilot.md)
 
 The repository records development. The pilot ZIP remains a personal-use build while the external pilot review is open.

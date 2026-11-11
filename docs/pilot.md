@@ -1,4 +1,4 @@
-# Signal Run — external Windows pilot
+# Signal Run: external Windows pilot
 
 The personal-use packages through 0.1.2 and their technical checks are recorded in [validation](validation.md). The earlier technical pilot ZIP used commit `10285982045d0ba2bc47bc852e918fdd36b9a506`. Select and tag an external pilot revision after the checks below.
 
