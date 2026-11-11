@@ -73,6 +73,19 @@ The orchestrating session reviews the result before anything is trusted.
 - Looking closer at the cards and mats corrected five points in the first rule sheet, for example that the Wolf Man's mat has two spots for each strength.
 - **Still unknown:** the colour and strength of 29 of the 39 Item kinds. Their tokens carry no data, and their images weren't cached because the bag was never opened. A live game will show them. A few of Buddy's readings of the rules also want confirming in play.
 
+**Stage C: built offline on 11 November 2026.**
+- **The Horrified table agent** speaks [protocol version 2](multi-seat.md):
+  - seat buttons on the table;
+  - setup from the rules, with the mod's Start Game button hidden while the agent runs;
+  - every piece moved to follow the rules after each action and Monster Phase step;
+  - people's moves read from the table when they press Done, with every legal action also offered as a button;
+  - Yes and No buttons when a person must agree to an action;
+  - item strengths learned at the table and remembered for the next game.
+- **The Node side runs every Buddy seat from one process.** It has a rules-based teamwork player,  and , and the commands seats, seat, takeover, release, yes, no, done, answer and learn.
+- **Tests:** 298 Node tests drive the real agent on a fake table.
+- **Not tried on the live table yet.** The PC was locked when the live check was due.
+- **A problem to solve first:** in the benchmark the Buddies won only 9 of 800 games with 2 Monsters, and none with 3 or 4. Universal Monsters with 2 Monsters is the suggested first game, so something is wrong: the rules logic, the stand-in Item bag or the player. It is being investigated.
+
 **What multi-player play will need from the protocol.**
 - Seats as a list of colours, each with its fixed hero.
 - The current seat and its phase in the view, and a `seat` field on every action.
