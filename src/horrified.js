@@ -214,10 +214,10 @@ export const defaultHorrifiedSettings = Object.freeze({
   advance: 60, // a step on a Monster's task
   villagerHome: 40, // bringing a Villager home
   villagerStep: 10, // each space a Villager comes nearer home
-  pickupPerItem: 8, // each Item picked up
+  pickupPerItem: 24, // each Item picked up (tuned from 8 in the benchmark; Items both fund tasks and block hits)
   shareUseful: 15, // handing an Item to a Hero who can use it on a task when the giver can't
   distanceDecay: 0.7, // how much a goal is worth per space away (0 to 1)
-  dangerPenalty: 12, // ending up in a Monster's space without a task there
+  dangerPenalty: 4, // a Monster's reach, halving each space away (tuned from 12 in the benchmark)
   endTurn: 0.05, // ending the turn: anything worth more is done first, so spare actions walk towards a goal
   perkCost: 10, // what playing a Perk card costs (it's gone once played)
   dawnFromTerror: 4, // play Break of Dawn from this Terror level

@@ -229,3 +229,11 @@ test('an action may carry many Items, as a Delivery of all of a Hero\'s Items do
   const view = validateHorrifiedSeatView(raw, 'Red');
   assert.equal(view.legalActions.at(-1).items.length, 20);
 });
+
+test('the defaults are the settings the benchmark tuned', () => {
+  // test/bench/hr-tune.mjs, Dracula and the Creature with 2 and 3 Buddy seats on the rulebook bag: Items 24 and
+  // danger 4 won 175 of 400 games on seeds 3001 to 3200 and again on 4001 to 4200; the first settings (8 and 12)
+  // won 64 of 400 on seeds 2001 to 2200, where Items 16 and danger 4 won 156.
+  assert.equal(defaultHorrifiedSettings.pickupPerItem, 24);
+  assert.equal(defaultHorrifiedSettings.dangerPenalty, 4);
+});

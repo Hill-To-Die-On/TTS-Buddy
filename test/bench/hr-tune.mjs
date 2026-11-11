@@ -7,7 +7,8 @@
 // Horrified is cooperative, so a candidate is raced against the current settings on the same games: the same seeds,
 // Heroes, Monsters and bag. Only games where exactly one of them wins tell them apart. A candidate is kept when it
 // wins more of those, with the lower end of the 95% interval above an even split (the keep rule from tune.mjs), and
-// the climb repeats until none passes. --compare a=1,b=2 only compares those settings with the defaults.
+// the climb repeats until none passes. --compare a=1,b=2 only compares those settings with the defaults, or with
+// --base a=1,b=2 when given.
 import { writeFileSync } from 'node:fs';
 import { availableParallelism, constants, setPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -82,6 +83,8 @@ async function main(argv) {
   const bag = option(argv, 'bag', 'rulebook');
   const maxPasses = Number(option(argv, 'max-passes', '3'));
   const compare = option(argv, 'compare');
+  // --base a=1,b=2: start from these settings instead of the defaults (for --compare and the climb).
+  const base = Object.fromEntries((option(argv, 'base', '') || '').split(',').filter(Boolean).map(pair => { const [name, value] = pair.split('='); return [name, Number(value)]; }));
   try { setPriority(constants.priority.PRIORITY_BELOW_NORMAL); } catch {}
   const ttsOpen = Boolean(await checkTabletopSimulator());
   const cores = availableParallelism();
@@ -97,7 +100,7 @@ async function main(argv) {
   const started = Date.now();
   try {
     say(`Horrified settings tuner: ${specs.length} games a candidate (${heroCounts.join(' and ')} seats, ${set.join(' and ')}, the ${bag} bag), ${workers} workers.`);
-    let current = { ...defaultHorrifiedSettings };
+    let current = { ...defaultHorrifiedSettings, ...base };
     let currentWins = await play(current);
     log(`Current settings win ${currentWins.filter(Boolean).length} of ${specs.length}.`);
     if (compare) {
