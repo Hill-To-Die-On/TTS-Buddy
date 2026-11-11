@@ -31,7 +31,7 @@ const reasonText = reply => {
 // row, or low graphics memory before a move is chosen, pause Buddy once with the reason until the player resumes.
 export class FlammeRougeSession {
   constructor(client, choose, {
-    log = () => {}, record = () => {}, maxResends = 3, maxRejections = 3, maxPollFailures = 5, strain,
+    log = () => {}, record = () => {}, maxResends = 3, maxRejections = 3, maxPollFailures = 5, strain, fallback, onFallback = () => {},
   } = {}) {
     this.client = client;
     this.choose = choose;
@@ -41,6 +41,9 @@ export class FlammeRougeSession {
     this.maxRejections = maxRejections;
     this.maxPollFailures = maxPollFailures;
     this.strain = strain;
+    // With a desktop assistant, typing baseline switches to the rules-based player for the rest of the game.
+    this.fallback = fallback;
+    this.onFallback = onFallback;
     this.mode = 'running';
     this.generation = 0;
     this.stopped = false;
@@ -107,6 +110,14 @@ export class FlammeRougeSession {
       this.stopped = true;
       return;
     }
+    if (name === 'baseline' && this.fallback) {
+      this.choose = this.fallback;
+      this.fallback = undefined;
+      this.onFallback();
+      this.log('Buddy will use the rules-based player for the rest of this game.');
+      this.resume();
+      return;
+    }
     if (name === 'status') {
       this.log(this.view ? describeView(this.view) : 'Buddy has no view of the table yet.');
       return;
@@ -152,9 +163,9 @@ export class FlammeRougeSession {
     let actionId;
     try {
       actionId = await this.choose(view);
-    } catch {
+    } catch (error) {
       this.pause();
-      this.log('Buddy paused because it could not choose a move. Check the table, then type resume.');
+      this.log(error?.pauseMessage ?? 'Buddy paused because it could not choose a move. Check the table, then type resume.');
       return;
     }
     if (this.generation !== generation || this.mode !== 'running') return;

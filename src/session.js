@@ -82,8 +82,9 @@ export class Session {
         matchId: snapshot.matchId, revision: snapshot.revision, actionId,
       });
       if (result.result !== 'applied' && this.mode === 'running') this.pause();
-    } catch {
-      if (this.mode === 'running') this.pause();
+    } catch (error) {
+      // A desktop assistant that did not answer, or answered badly, says why in pauseMessage.
+      if (this.mode === 'running') this.pause(error?.pauseMessage);
     }
   }
 
