@@ -1,0 +1,395 @@
+-- The Horrified table agent on protocol version 2 (docs/multi-seat.md), tested as the single chunk Buddy's host
+-- sends to the game (the bundle from tts/horrified/agent-files.json, passed in by src/run-lua.js) against the fake
+-- table in test/fake-horrified.lua.
+local bundle = arg and arg[1]
+assert(bundle, 'pass the Horrified agent bundle (src/run-lua.js does)')
+dofile('test/fake-tts.lua')
+dofile('test/fake-horrified.lua')
+dofile(bundle)
+local J, P, D, A = Workshop.json, HorrifiedProfile, HorrifiedData, HorrifiedAgent
+local function eq(a, b, label) assert(a==b, (label or 'value')..': '..tostring(a)..' ~= '..tostring(b)) end
+local function has(text, part, label) assert(type(text)=='string' and string.find(text, part, 1, true), (label or 'text')..' should contain '..part..': '..tostring(text)) end
+
+local W
+local calls = 0
+local function fresh(opts)
+  W = FakeTTS.horrified(P, D, opts)
+  W.install()
+  TTSBuddy.horrified = A.newState(P)
+  return W
+end
+local function call(req)
+  calls = calls+1
+  req.protocol = req.protocol or 2
+  req.callId = req.callId or calls
+  local res = J.decode(TTSBuddy.handle(J.encode(req)))
+  W.frame()
+  return res
+end
+local function st() return TTSBuddy.horrified end
+local function control(command, extra)
+  local req = {op='control', requestId='c'..calls..'-'..command, command=command}
+  for k,v in pairs(extra or {}) do req[k] = v end
+  return call(req)
+end
+local function drain() for _=1,400 do if #st().queue==0 then return end W.advance(2); TTSBuddy.tick() end error('the queue never drained') end
+local function said(part) for _,s in ipairs(W.said) do if string.find(s.text, part, 1, true) then return true end end return false end
+local function near(guid, pos, reach)
+  local obj = W.byGuid[guid]
+  assert(obj, guid..' is on the table')
+  return math.sqrt((obj.pos.x-pos.x)^2+(obj.pos.z-pos.z)^2)<=(reach or 0.7)
+end
+local function seatsAre(assign) return call{op='seats', assign=assign} end
+local function view(seat) return call{op='view', seat=seat} end
+local function act(seat, action, v)
+  v = v or view(seat)
+  return call{op='act', requestId='a'..calls, seat=seat, matchId=v.matchId, revision=v.revision, actionId=action.id}
+end
+local function find(list, pred) for _,a in ipairs(list) do if pred(a) then return a end end end
+local function click(colour, id) TTSBuddyClick({color=colour}, nil, id); W.frame() end
+
+-- hello -----------------------------------------------------------------------------------------------------------
+fresh()
+local hello = call{op='hello'}
+eq(hello.ok, true); eq(hello.game, 'horrified'); eq(hello.agent, A.VERSION); eq(hello.protocol, 2)
+eq(#hello.protocols, 1); eq(hello.protocols[1], 2); eq(hello.table.matched, true)
+local v1 = call{op='hello', protocol=1}; eq(v1.ok, true, 'hello answers a version 1 client'); eq(v1.protocols[1], 2)
+local wrong = call{op='public', protocol=1}; eq(wrong.ok, false); has(wrong.error, 'protocol 2')
+eq(call{op='nonsense'}.ok, false)
+local bad = J.decode(TTSBuddy.handle('not json')); eq(bad.ok, false)
+local okRaise = pcall(TTSBuddy.handle, nil); assert(okRaise, 'never raises')
+-- Before unpacking: no board on the table.
+fresh(); W.byGuid[P.board.guid].destruct()
+local packed = call{op='hello'}
+eq(packed.table.matched, false); has(packed.table.problems[1], 'unpack Universal Monsters')
+print('Horrified agent hello tests passed')
+
+-- seats -------------------------------------------------------------------------------------------------------------
+fresh()
+local seats = call{op='seats'}
+eq(#seats.seats, 7)
+for _,s in ipairs(seats.seats) do eq(s.controller, 'empty'); eq(s.hero, P.seats[s.colour].hero); eq(s.team, 'heroes') end
+eq(seatsAre({Blue='person', Red='buddy', Green='buddy'}).result, 'applied')
+eq(seatsAre({Blue='robot'}).result, 'rejected'); eq(seatsAre({Teal='buddy'}).result, 'rejected'); eq(seatsAre({White='person'}).result, 'rejected')
+local pub = call{op='public'}
+eq(pub.phase, 'seating'); eq(#pub.waitingFor, 0)
+for _,s in ipairs(pub.seats) do if s.colour=='Blue' then eq(s.controller, 'person') end end
+-- On the table: the host cycles a seat with its button; anyone else is told no.
+has(W.xml, 'seat:Purple'); has(W.xml, 'Start the game')
+assert(not string.find(W.xml, 'globalStartGameU', 1, true), 'the mod\'s own Start Game button is out of the way')
+has(st().modXml, 'globalStartGameU', 'the mod\'s panel is kept to put back')
+click('Red', 'seat:Purple'); eq(call{op='seats'}.seats[5].controller, 'empty', 'only the host chooses seats')
+click('Blue', 'seat:Purple'); click('Blue', 'seat:Purple')
+local purple = find(call{op='seats'}.seats, function(s) return s.colour=='Purple' end); eq(purple.controller, 'buddy')
+click('Blue', 'seat:Purple')
+purple = find(call{op='seats'}.seats, function(s) return s.colour=='Purple' end); eq(purple.controller, 'empty')
+click('Blue', 'monsters'); eq(st().preset, 2); click('Blue', 'monsters'); click('Blue', 'monsters'); click('Blue', 'monsters'); click('Blue', 'monsters'); eq(st().preset, 1)
+print('Horrified agent seat tests passed')
+
+-- start -------------------------------------------------------------------------------------------------------------
+fresh()
+eq(control('start').result, 'rejected', 'no seats chosen')
+seatsAre({Pink='buddy'}); local solo = control('start'); eq(solo.result, 'rejected'); has(solo.reason, 'Courier')
+seatsAre({Pink='empty', Blue='person', Red='buddy', Green='buddy'})
+local started = control('start', {seed=11})
+eq(started.result, 'applied', 'start: '..tostring(started.reason))
+eq(seatsAre({Blue='empty'}).result, 'rejected', 'seats are fixed once started')
+eq(control('start').result, 'rejected', 'only once')
+pub = call{op='public'}
+eq(pub.phase, 'playing'); assert(pub.matchId~='', 'a match id')
+eq(pub.turn.seat, 'Red', 'Red sits first clockwise'); eq(pub.turn.step, 'hero'); eq(pub.turn.actionsLeft, 5)
+eq(pub.monsters[1], 'dracula'); eq(pub.monsters[2], 'creature')
+eq(pub.state.terror, 0); eq(pub.state.frenzy, 'dracula'); eq(pub.state.monsterDeckCount, 30); eq(pub.state.perkDeckCount, 17); eq(pub.state.bagCount, 48)
+-- The table follows: heroes at their starts, monsters at theirs, 12 items out at their spots, a Perk face up by every badge.
+local HT = HorrifiedTable
+assert(near(P.heroes.mayor.figure, HT.heroSpot(P, D, 'mayor', 'Theatre')), 'the Mayor at the Theatre')
+assert(near(P.heroes.explorer.figure, HT.heroSpot(P, D, 'explorer', 'Camp')), 'the Explorer at the Camp')
+assert(near(P.heroes.scientist.figure, HT.heroSpot(P, D, 'scientist', 'Institute')), 'the Scientist at the Institute')
+assert(near(P.monsters.dracula.figure, HT.monsterSpot(P, D, 'dracula', 'Crypt')), 'Dracula at the Crypt')
+assert(near(P.monsters.creature.figure, HT.monsterSpot(P, D, 'creature', 'Lagoon')), 'the Creature in the Lagoon')
+eq(W.byGuid[P.items.bag.guid].getQuantity(), 48, 'twelve tokens came out of the bag')
+local out = 0
+for space,list in pairs(st().rules.at) do for _,id in ipairs(list) do out = out+1; assert(near(P.itemTokens[id].guid, HT.itemSpot(P, id)), 'item '..id..' at its spot') end end
+eq(out, 12)
+eq(W.byGuid[P.decks.perk.guid].getQuantity(), 17, 'three Perks dealt')
+for i,colour in ipairs(st().order) do
+  local card = st().rules.heroes[i].perks[1]
+  local obj = W.byGuid[st().cardGuid[card]]
+  assert(obj and not obj.is_face_down, colour..'\'s Perk is out, face up')
+  assert(near(obj.guid, HT.besideBadge(Workshop.tts(), P, colour, 1, 1)), colour..'\'s Perk is by the badge')
+end
+assert(near(P.markers.terror.guid, HT.terrorSpot(P, 0)), 'Terror marker on 0')
+assert(near(P.markers.frenzy.guid, HT.matSpot(Workshop.tts(), P, 'dracula', 1)), 'Frenzy marker on Dracula\'s mat')
+for n,place in ipairs(D.monsters.dracula.coffins) do local c = HT.spacePos(P, D, place); assert(near(P.monsterTokens.coffins.guids[n], {x=c.x+0.9, z=c.z-0.9}), 'coffin at '..place) end
+assert(said('Horrified begins'), 'announced')
+print('Horrified agent start tests passed')
+
+-- views, acting and receipts ----------------------------------------------------------------------------------------
+local red = view('Red')
+eq(red.seat, 'Red'); assert(#red.legalActions>5, 'Red has moves')
+local move = find(red.legalActions, function(a) return a.type=='move' and a.to=='North Junction' end)
+assert(move, 'Red may move to the North Junction')
+assert(find(red.legalActions, function(a) return a.type=='end' end), 'and may end the Hero Phase')
+local blue = view('Blue')
+for _,a in ipairs(blue.legalActions) do assert(a.type=='perk' or a.type=='pass', 'Blue only has Perks off its turn: '..a.type) end
+local waiting = {} for _,w in ipairs(pub.waitingFor) do waiting[w.seat..':'..w.kind] = true end
+assert(waiting['Red:turn'], 'Red is waited for'); assert(waiting['Green:perk'] and waiting['Blue:perk'], 'anyone may play a Perk')
+eq(act('Blue', blue.legalActions[1], blue).result, 'rejected', 'a person\'s seat is not played through act')
+local stale = call{op='act', requestId='stale', seat='Red', matchId=red.matchId, revision=red.revision-1, actionId=move.id}; eq(stale.result, 'rejected')
+eq(call{op='act', requestId='wrongmatch', seat='Red', matchId='other', revision=red.revision, actionId=move.id}.result, 'rejected')
+local req = {op='act', requestId='move-1', seat='Red', matchId=red.matchId, revision=red.revision, actionId=move.id}
+local first = call(req); eq(first.result, 'applied', 'move: '..tostring(first.reason))
+eq(st().rules.heroes[1].space, 'North Junction')
+assert(near(P.heroes.mayor.figure, HT.heroSpot(P, D, 'mayor', 'North Junction')), 'the Mayor figure followed')
+assert(said('Red (Buddy, the Mayor): Move to the North Junction'), 'announced with the seat')
+local again = call(req); eq(again.result, 'applied'); eq(again.revision, first.revision, 'a repeated requestId changes nothing')
+eq(st().rules.actions, 4)
+-- A Green pass holds until the next round.
+local green = view('Green')
+local pass = find(green.legalActions, function(a) return a.type=='pass' end); assert(pass)
+eq(act('Green', pass, green).result, 'applied')
+waiting = {} for _,w in ipairs(call{op='public'}.waitingFor) do waiting[w.seat..':'..w.kind] = true end
+assert(not waiting['Green:perk'], 'Green passed')
+print('Horrified agent act tests passed')
+
+-- consent -----------------------------------------------------------------------------------------------------------
+do
+  local s = st().rules
+  local function give(i, name) local id = HorrifiedActions and nil; for k,t in ipairs(P.itemTokens) do if t.name==name then id = k end end; table.insert(s.heroes[i].items, id); return id end
+  s.heroes[2].space = 'North Junction'; s.heroes[3].space = 'North Junction'
+  local torch = give(2, 'Torch'); local kite = give(3, 'Kite')
+  st().revision = st().revision+1
+  red = view('Red')
+  local take = find(red.legalActions, function(a) return a.type=='share' and a.from==2 end)
+  assert(take, 'Red may ask for Green\'s Torch'); eq(take.needsConsentFrom, 'Green')
+  local res = act('Red', take, red); eq(res.result, 'waiting'); has(res.reason, 'Green')
+  local w = call{op='public'}.waitingFor; eq(#w, 1); eq(w[1].seat, 'Green'); eq(w[1].kind, 'consent')
+  eq(#view('Red').legalActions, 0, 'Red waits for the answer')
+  green = view('Green'); eq(green.decision.kind, 'consent')
+  local yes = find(green.legalActions, function(a) return a.answer=='yes' end)
+  eq(act('Green', yes, green).result, 'applied')
+  eq(s.heroes[1].items[#s.heroes[1].items], torch, 'the Torch went to the Mayor')
+  -- From a person: Blue sees yes and no on the table.
+  red = view('Red')
+  take = find(red.legalActions, function(a) return a.type=='share' and a.from==3 end)
+  eq(take.needsConsentFrom, 'Blue')
+  eq(act('Red', take, red).result, 'waiting')
+  has(W.xml, 'Blue|yes'); has(W.xml, 'Blue|no')
+  click('Red', 'Blue|yes'); eq(st().pending.seat, 'Blue', 'only Blue answers for Blue')
+  click('Blue', 'Blue|no')
+  eq(st().pending, nil); eq(s.heroes[3].items[1], kite, 'Blue kept the Kite'); assert(said('Blue says no'))
+  -- And by command from the Buddy window.
+  red = view('Red'); take = find(red.legalActions, function(a) return a.type=='share' and a.from==3 end)
+  eq(act('Red', take, red).result, 'waiting')
+  eq(control('yes', {seat='Green'}).result, 'rejected', 'not Green\'s question')
+  eq(control('yes', {seat='Blue'}).result, 'applied')
+  eq(#s.heroes[3].items, 0, 'Blue agreed this time')
+end
+print('Horrified agent consent tests passed')
+
+-- Monster Phase: dice, a card on the discard, a choice asked of the seat that is hit ---------------------------------
+do
+  local s = st().rules
+  s.monsterDeck[1], s.monsterDeck[2] = 10809, s.monsterDeck[1] -- Renfield at the Docks; Dracula and the Frenzied strike
+  s.monsters.dracula.space = 'North Junction'
+  local realRandom = math.random
+  math.random = function(a, b) if a==6 then return 1 end return realRandom(a, b) end -- every die a hit
+  red = view('Red')
+  local stop = find(red.legalActions, function(a) return a.type=='end' end)
+  eq(act('Red', stop, red).result, 'applied')
+  local p = st().pending
+  assert(p and p.kind=='decision', 'a choice is waiting')
+  eq(p.seat, 'Red', 'the current player chooses who Dracula attacks')
+  red = view('Red'); eq(red.decision.kind, 'decision'); eq(#red.decision.options, 3, 'three Heroes in his space')
+  eq(act('Red', red.legalActions[1], red).result, 'applied')
+  p = st().pending
+  assert(p and p.seat=='Red', 'then the Mayor, hit twice with items, chooses whether to block')
+  red = view('Red')
+  eq(act('Red', red.legalActions[1], red).result, 'applied')
+  -- The second strike is the Frenzied Dracula again: he attacks once more.
+  for _=1,4 do
+    p = st().pending
+    if not p then break end
+    local v = view(p.seat)
+    if p.seat=='Blue' then click('Blue', 'Blue|opt:1') else act(p.seat, v.legalActions[1], v) end
+  end
+  math.random = realRandom
+  eq(st().pending, nil)
+  assert(#st().queue>0, 'steps queued'); eq(call{op='public'}.busy, true)
+  drain()
+  eq(W.byGuid[P.dice.guids[1]].face, 'Hit', 'the mod\'s dice show the roll')
+  assert(near(st().cardGuid[10809], P.spots.monsterDiscard, 0.5), 'the Monster card is on its discard, face up')
+  assert(not W.byGuid[st().cardGuid[10809]].is_face_down)
+  assert(said('Monster card'), 'the card announced'); assert(said('Dracula attacks'), 'the attack announced')
+  eq(call{op='public'}.turn.seat, 'Green', 'Green\'s turn next')
+end
+print('Horrified agent Monster Phase tests passed')
+
+-- A person's turn: moving pieces and pressing Done -------------------------------------------------------------------
+do
+  local s = st().rules
+  -- Green ends at once; then it is Blue's turn.
+  for _=1,6 do
+    if call{op='public'}.turn.seat=='Blue' and not st().pending and #st().queue==0 then break end
+    local p = st().pending
+    if p then local v = view(p.seat); if p.seat=='Blue' then click('Blue', 'Blue|opt:1') else act(p.seat, v.legalActions[1], v) end
+    elseif #st().queue>0 then drain()
+    else green = view('Green'); act('Green', find(green.legalActions, function(a) return a.type=='end' end), green) end
+  end
+  eq(call{op='public'}.turn.seat, 'Blue')
+  has(W.xml, 'Blue|done', 'Blue has a Done button')
+  s = st().rules -- each Monster Phase leaves a new rules state
+  local i = 3
+  local hero = s.heroes[i]
+  local from = hero.space
+  -- An unfollowable move: the Scientist put further away than four actions can walk.
+  local far, farthest = nil, 0
+  local dist = Horrified.distances(s, from, false)
+  for name,dd in pairs(dist) do if dd>farthest or (dd==farthest and far and name<far) then far, farthest = name, dd end end
+  assert(farthest>s.actions, 'somewhere out of reach')
+  do
+    W.byGuid[P.heroes.scientist.figure].pos = HT.heroSpot(P, D, 'scientist', far)
+    eq(control('done', {seat='Blue'}).result, 'rejected')
+    assert(near(P.heroes.scientist.figure, HT.heroSpot(P, D, 'scientist', from)), 'put back')
+    assert(said('couldn\'t follow'), 'and said why')
+  end
+  -- A real turn: one step to a place with items, and pick one up there.
+  local next, tokenId = nil, nil
+  local places = {} for name,dd in pairs(dist) do if dd==1 then places[#places+1] = name end end
+  table.sort(places)
+  for _,name in ipairs(places) do
+    for k,t in ipairs(P.itemTokens) do if t.place==name and not tokenId then next, tokenId = name, k end end
+  end
+  assert(next, 'a place with items next door')
+  -- Put that item on the board at that space for the test.
+  for _,list in pairs(s.at) do for n=#list,1,-1 do if list[n]==tokenId then table.remove(list, n) end end end
+  for n=#s.bag,1,-1 do if s.bag[n]==tokenId then table.remove(s.bag, n) end end
+  s.at[next] = s.at[next] or {}; table.insert(s.at[next], tokenId)
+  HT.sync(st(), Workshop.tts(), P, D, s)
+  W.byGuid[P.heroes.scientist.figure].pos = HT.heroSpot(P, D, 'scientist', next)
+  local badge = W.badges.Blue
+  W.byGuid[P.itemTokens[tokenId].guid].pos = {x=badge[1]+3, y=1, z=badge[2]+1}
+  local res = control('done', {seat='Blue'})
+  eq(res.result, 'applied', 'done: '..tostring(res.reason))
+  eq(s.heroes[i].space==next or st().rules.heroes[i].space==next, true, 'the Scientist moved')
+  local holds = false for _,id in ipairs(st().rules.heroes[i].items) do if id==tokenId then holds = true end end
+  assert(holds, 'and picked up the item')
+  assert(said('Blue (person, the Scientist): Move to'), 'the inferred move announced')
+  drain()
+  eq(call{op='public'}.turn.seat, 'Red', 'back round to Red')
+end
+print('Horrified agent Done tests passed')
+
+-- Learning an item's number ----------------------------------------------------------------------------------------
+do
+  local s = st().rules
+  local unknownId
+  for k,t in ipairs(P.itemTokens) do if not D.items[t.name] and not unknownId then unknownId = k end end
+  local name = P.itemTokens[unknownId].name
+  for _,list in pairs(s.at) do for n=#list,1,-1 do if list[n]==unknownId then table.remove(list, n) end end end
+  for n=#s.bag,1,-1 do if s.bag[n]==unknownId then table.remove(s.bag, n) end end
+  local place = P.itemTokens[unknownId].place
+  s.at[place] = s.at[place] or {}; table.insert(s.at[place], unknownId)
+  st().revision = st().revision+1
+  pub = call{op='public'}
+  local u = find(pub.state.unknownItems, function(x) return x.name==name end)
+  assert(u, name..' is listed as unknown'); eq(u.colour, P.itemTokens[unknownId].colour)
+  local asked = false for _,w in ipairs(pub.waitingFor) do if w.seat=='Blue' and w.kind=='learn' then asked = true end end
+  assert(asked, 'the person at the table is asked')
+  has(W.xml, 'Blue|learn:4')
+  -- Answer every unknown item on view, the first being ours.
+  local first = st().learned
+  click('Blue', 'Blue|learn:4')
+  local learned = call{op='public'}.state.learnedItems
+  local got = nil for n,l in pairs(learned) do got = got or l end
+  assert(got and got.strength==4 and string.find(got.how, 'Blue', 1, true), 'learned with how')
+  eq(control('learn', {item='Nothing', strength=3}).result, 'rejected')
+  eq(control('learn', {item=name, strength=5, how='read from the token image'}).result, 'applied')
+  eq(st().rules.items[unknownId].strength, 5)
+  eq(call{op='public'}.state.learnedItems[name].how, 'read from the token image')
+end
+print('Horrified agent learning tests passed')
+
+-- Paired hidden state: the bag order and the deck orders never show in any view -------------------------------------
+do
+  local function strip(v) v.announcements = nil; return J.encode(v) end
+  local base = st()
+  local twin = (function(t) local function copy(x) if type(x)~='table' then return x end local o = {} for k,y in pairs(x) do o[k] = copy(y) end return o end return copy(t) end)(base)
+  twin.rules.board = base.rules.board
+  local function reverse(list) local o = {} for k=#list,1,-1 do o[#o+1] = list[k] end return o end
+  twin.rules.bag = reverse(twin.rules.bag); twin.rules.monsterDeck = reverse(twin.rules.monsterDeck); twin.rules.perkDeck = reverse(twin.rules.perkDeck)
+  assert(twin.rules.bag[1]~=base.rules.bag[1] and twin.rules.monsterDeck[1]~=base.rules.monsterDeck[1], 'the twin differs only in hidden order')
+  local T = Workshop.tts()
+  eq(strip(A.public(base, T, P)), strip(A.public(twin, T, P)), 'public views match')
+  for _,colour in ipairs(base.order) do eq(strip(A.view(base, T, P, colour)), strip(A.view(twin, T, P, colour)), colour..' views match') end
+  local text = strip(A.public(base, T, P))
+  assert(not string.find(text, '"monsterDeck"', 1, true) and not string.find(text, '"bag"', 1, true), 'no deck or bag lists')
+end
+print('Horrified agent paired hidden-state tests passed')
+
+-- takeover, release, pause -----------------------------------------------------------------------------------------
+do
+  eq(control('takeover', {seat='Blue'}).result, 'rejected', 'Blue is not a Buddy seat')
+  eq(control('takeover', {seat='Green'}).result, 'applied')
+  local g = find(call{op='public'}.seats, function(s) return s.colour=='Green' end); eq(g.controller, 'person')
+  green = view('Green')
+  if #green.legalActions>0 then eq(act('Green', green.legalActions[1], green).result, 'rejected', 'Buddy steps back from a taken-over seat') end
+  eq(control('release', {seat='Green'}).result, 'applied')
+  eq(control('pause').result, 'applied'); eq(call{op='public'}.status, 'paused'); eq(#call{op='public'}.waitingFor, 0)
+  red = view('Red'); eq(#red.legalActions, 0, 'nothing to do while paused')
+  eq(control('pause').result, 'rejected'); eq(control('resume').result, 'applied')
+end
+print('Horrified agent control tests passed')
+
+-- A whole game through the agent: Red and Green are Buddies, Blue a person ------------------------------------------
+do
+  local games = {won=0, lost=0}
+  for seed=1,3 do
+    fresh()
+    seatsAre({Blue='person', Red='buddy', Green='buddy'})
+    eq(control('start', {seed=100+seed, monsters={'dracula','creature'}}).result, 'applied')
+    local steps = 0
+    math.randomseed(seed)
+    while st().phase=='playing' and steps<3000 do
+      steps = steps+1
+      if #st().queue>0 then drain() end
+      if st().phase~='playing' then break end
+      pub = call{op='public'}
+      local w = pub.waitingFor[1]
+      assert(w, 'someone is always waited for while playing (step '..steps..')')
+      if w.kind=='learn' then
+        local u = st().rules and pub.state.unknownItems[1]
+        control('learn', {item=u.name, strength=3})
+      elseif pub.seats and find(pub.seats, function(s) return s.colour==w.seat end).controller=='person' then
+        if w.kind=='turn' then
+          local res = control('done', {seat=w.seat}); eq(res.result, 'applied', 'done: '..tostring(res.reason))
+        elseif w.kind=='consent' then control('yes', {seat=w.seat})
+        elseif w.kind=='decision' then control('answer', {seat=w.seat, option=1}) end
+      else
+        local v = view(w.seat)
+        assert(#v.legalActions>0, w.seat..' waited for with nothing to do ('..w.kind..')')
+        local choice
+        if w.kind=='turn' then
+          local useful = {}
+          for _,a in ipairs(v.legalActions) do if a.type~='perk' and a.type~='end' and a.type~='special' then useful[#useful+1] = a end end
+          if st().rules.actions>0 and #useful>0 and math.random(4)>1 then choice = useful[math.random(#useful)]
+          else choice = find(v.legalActions, function(a) return a.type=='end' end) end
+        elseif w.kind=='perk' then choice = find(v.legalActions, function(a) return a.type=='pass' end)
+        else choice = v.legalActions[1] end
+        local res = act(w.seat, choice, v)
+        assert(res.result~='rejected', w.seat..' '..choice.type..' rejected: '..tostring(res.reason))
+      end
+      -- The table keeps up with the rules once nothing is moving.
+      if #st().queue==0 and st().rules then
+        for i,h in ipairs(st().rules.heroes) do if h.space then assert(near(P.heroes[h.id].figure, HT.heroSpot(P, D, h.id, h.space)), h.id..' figure in step') end end
+        for name,m in pairs(st().rules.monsters) do if m.space then assert(near(P.monsters[name].figure, HT.monsterSpot(P, D, name, m.space)), name..' figure in step') end end
+      end
+    end
+    eq(st().phase, 'finished', 'game '..seed..' finished within the step limit')
+    games[st().result] = games[st().result]+1
+    pub = call{op='public'}
+    assert(pub.result=='won' or pub.result=='lost'); assert(pub.winner=='heroes' or pub.winner=='monsters')
+  end
+  print('Horrified whole games: '..games.won..' won, '..games.lost..' lost')
+end
+print('Horrified agent tests passed')

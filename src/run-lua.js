@@ -9,6 +9,10 @@ const agentFiles = JSON.parse(readFileSync('tts/flamme-rouge/agent-files.json', 
 const bundleDir = mkdtempSync(join(tmpdir(), 'tts-buddy-agent-'));
 const bundle = join(bundleDir, 'flamme-rouge-agent.lua');
 writeFileSync(bundle, agentFiles.map(file => readFileSync(file, 'utf8')).join('\n'));
+// The Horrified table agent (protocol version 2) is bundled the same way from its own manifest.
+const horrifiedFiles = JSON.parse(readFileSync('tts/horrified/agent-files.json', 'utf8'));
+const horrifiedBundle = join(bundleDir, 'horrified-agent.lua');
+writeFileSync(horrifiedBundle, horrifiedFiles.map(file => readFileSync(file, 'utf8')).join('\n'));
 
 const suites = [
   ['test/rules.lua', 'Rule preview checks passed'],
@@ -21,6 +25,7 @@ const suites = [
   ['test/flamme-rouge-agent.lua', 'Table agent control tests passed', [bundle]],
   ['test/horrified.lua', 'Horrified drafted profile tests passed'],
   ['test/horrified-rules.lua', 'Horrified rules tests passed'],
+  ['test/horrified-agent.lua', 'Horrified agent tests passed', [horrifiedBundle]],
 ];
 let failed = false;
 for (const [file, marker, args = []] of suites) {

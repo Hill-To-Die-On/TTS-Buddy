@@ -14,7 +14,7 @@ HorrifiedData = {
     sure = 'high',
     spaces = {
       Abbey = {kind='place'}, Barn = {kind='place'}, Camp = {kind='place'}, Cave = {kind='place'},
-      Church = {kind='place'}, Crypt = {kind='place', x=-14.61, z=-6.88}, Docks = {kind='place'},
+      Church = {kind='place'}, Crypt = {kind='place', x=-14.46, z=-9.22, note="Dracula's teleporter spot"}, Docks = {kind='place'},
       Dungeon = {kind='place', x=14.78, z=12.05}, Graveyard = {kind='place'}, Hospital = {kind='place'},
       Inn = {kind='place'}, Institute = {kind='place'}, Laboratory = {kind='place'}, Mansion = {kind='place'},
       Museum = {kind='place'}, Precinct = {kind='place'}, Shop = {kind='place'}, Theatre = {kind='place'},
@@ -23,7 +23,7 @@ HorrifiedData = {
       ['South Junction'] = {kind='street', x=-4.59, z=-2.67, note='the round space with a lamp post south of the Mansion'},
       ['West Bridge'] = {kind='bridge', x=-5.92, z=6.89, note='between the Camp road and the Mansion'},
       ['East Bridge'] = {kind='bridge', x=6.49, z=1.22, note='between the Theatre and the Shop'},
-      Lagoon = {kind='water', x=-11.25, z=6.44}, River = {kind='water', x=-0.67, z=3.15},
+      Lagoon = {kind='water', x=-11.34, z=4.17, note="the Creature's teleporter spot"}, River = {kind='water', x=-0.67, z=3.15},
       Waterfront = {kind='water', x=13.71, z=-5.55},
     },
     -- Lit paths: anyone may use them.

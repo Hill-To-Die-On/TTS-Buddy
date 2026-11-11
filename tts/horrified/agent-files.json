@@ -1,0 +1,12 @@
+[
+  "tts/workshop/json.lua",
+  "tts/workshop/protocol.lua",
+  "tts/workshop/tts.lua",
+  "tts/horrified/data.lua",
+  "tts/horrified/profile.lua",
+  "tts/horrified/rules.lua",
+  "tts/horrified/actions.lua",
+  "tts/horrified/table.lua",
+  "tts/horrified/agent.lua",
+  "tts/horrified/main.lua"
+]

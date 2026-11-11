@@ -42,7 +42,11 @@ function FakeTTS.new(opts)
     obj.getData = function()
       W.reads[#W.reads+1] = {guid=obj.guid, faceDown=obj.is_face_down, inHand=W.handOf(obj), type=obj.type, cardId=obj.cardId}
       if obj.type=='Card' then return {Name='Card', CardID=obj.cardId} end
-      if obj.type=='Deck' then return {Name='Deck', DeckIDs=copy(obj.cards)} end
+      if obj.type=='Deck' then
+        local contained = {}
+        for i,id in ipairs(obj.cards) do contained[i] = {GUID=obj.cardGuids[i], CardID=id} end
+        return {Name='Deck', DeckIDs=copy(obj.cards), ContainedObjects=contained}
+      end
       if obj.pdfData then return {Name='Custom_PDF', CustomPDF={PDFUrl=obj.pdfData, PDFPassword='', PDFPage=0}} end
       return {Name=obj.name}
     end
@@ -55,8 +59,36 @@ function FakeTTS.new(opts)
     obj.getSnapPoints = function() return copy(obj.snaps or {}) end
     obj.getLock = function() return obj.locked==true end
     if obj.type=='Bag' then
-      obj.getQuantity = function() return #(obj.contents or {}) end
-      obj.getObjects = function() local out = {} for i,n in ipairs(obj.contents or {}) do out[i] = {name=n, guid='in'..i, index=i-1} end return out end
+      -- Contents are names (a survey fixture) or real tokens {guid, name, description, type} that can be taken out
+      -- and put back.
+      obj.contents = obj.contents or {}
+      obj.getQuantity = function() return #obj.contents end
+      obj.getObjects = function()
+        local out = {}
+        for i,n in ipairs(obj.contents) do
+          if type(n)=='table' then out[i] = {name=n.name, guid=n.guid, description=n.description, index=i-1}
+          else out[i] = {name=n, guid='in'..i, index=i-1} end
+        end
+        return out
+      end
+      obj.takeObject = function(p)
+        p = p or {}
+        local at = 1
+        if p.guid then at = nil; for i,n in ipairs(obj.contents) do if type(n)=='table' and n.guid==p.guid then at = i end end end
+        if not at or not obj.contents[at] then error('not in this bag') end
+        local n = table.remove(obj.contents, at)
+        return W.make{guid=n.guid, type=n.type or 'Tile', nickname=n.name, description=n.description, pos=p.position or obj.pos}
+      end
+      obj.putObject = function(o)
+        unregister(o)
+        table.insert(obj.contents, {guid=o.guid, name=o.nickname, description=o.description, type=o.type})
+        return obj
+      end
+    end
+    if obj.type=='Dice' then
+      obj.face = o.face or 'Miss'
+      obj.setRotationValue = function(v) obj.face = v; return true end
+      obj.getRotationValue = function() return obj.face end
     end
     -- The images, as TTS reports them without the card ID: a card's own, or one entry per sheet for a deck.
     -- Rouleur and Sprinteur cards (and their exhaustion cards) have different backs; every team shares them.
@@ -72,21 +104,28 @@ function FakeTTS.new(opts)
       return {}
     end
     if obj.type=='Deck' then
+      -- Each card keeps its own GUID inside the deck, as in TTS.
+      obj.cardGuids = o.cardGuids and copy(o.cardGuids) or {}
+      for i,id in ipairs(obj.cards) do obj.cardGuids[i] = obj.cardGuids[i] or ('k'..tostring(id)..'n'..i) end
       obj.getQuantity = function() return #obj.cards end
       obj.getObjects = function()
         local out = {}
-        for i,id in ipairs(obj.cards) do out[i] = {name=(obj.cardNames and obj.cardNames[i]) or '', guid='c'..id..'-'..i, index=i-1} end
+        for i,id in ipairs(obj.cards) do out[i] = {name=(obj.cardNames and obj.cardNames[i]) or '', guid=obj.cardGuids[i], index=i-1} end
         return out
       end
       obj.shuffle = function() W.shuffle(obj.cards); return true end
       obj.takeObject = function(p)
         p = p or {}
         if #obj.cards==0 then error('this deck has gone') end
-        local id = table.remove(obj.cards, 1)
-        local card = W.make{type='Card', cardId=id, pos=p.position or obj.pos, rot=p.rotation or obj.rot}
+        local at = 1
+        if p.guid then at = nil; for i,g in ipairs(obj.cardGuids) do if g==p.guid then at = i end end
+        elseif p.index then at = p.index+1 end
+        if not at or not obj.cards[at] then error('no such card in this deck') end
+        local id, guid = table.remove(obj.cards, at), table.remove(obj.cardGuids, at)
+        local card = W.make{guid=guid, type='Card', cardId=id, pos=p.position or obj.pos, rot=p.rotation or obj.rot}
         if #obj.cards==1 then
           -- As on the live table, the emptied deck is still listed until the next frame.
-          obj.remainder = W.make{type='Card', cardId=table.remove(obj.cards, 1), pos=obj.pos, rot=obj.rot}
+          obj.remainder = W.make{guid=table.remove(obj.cardGuids, 1), type='Card', cardId=table.remove(obj.cards, 1), pos=obj.pos, rot=obj.rot}
           W.dying[#W.dying+1] = obj
         end
         return card
