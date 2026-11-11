@@ -18,8 +18,6 @@ import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-if (process.argv.includes('--run')) process.exitCode = await main(process.argv.slice(2));
-
 function option(argv, name, fallback) {
   const i = argv.indexOf('--' + name);
   return i >= 0 && i + 1 < argv.length ? argv[i + 1] : fallback;
@@ -127,3 +125,6 @@ async function main(argv) {
   say('Raw results: ' + out);
   return stoppedReason && !/time cap/.test(stoppedReason) ? 1 : 0;
 }
+
+// Last, so every declaration above exists before main runs.
+if (process.argv.includes('--run')) process.exitCode = await main(process.argv.slice(2));
