@@ -51,7 +51,7 @@ A rider with no cards at all plays an exhaustion card, because the rulebook does
 - Buddy draws its own physical cards into its seat's hand, commits face down, then reveals, moves all four riders, applies slipstream, deals exhaustion cards and removes played cards, announcing each step in chat.
 - One race per table load. To race again, load the Workshop game afresh. Typing `start` after a finish says so.
 - Whether the player's card is down is judged only by what the table shows: one face-down card at rest on the spot with the right back. The card is first read at the reveal, which checks it came from that rider's deck.
-- First full live race, 2026-11-10: 14 rounds against the rules-based Buddy with a scripted stand-in for the player, no interventions. The local-model race is still to run. [Validation](../../docs/validation.md#flamme-rouge-on-the-workshop-table)
+- First full live races, with a scripted stand-in for the player and no interventions: 14 rounds against the rules-based Buddy on 2026-11-10, and 13 rounds against the local model (`qwen3:4b-instruct-2507-q4_K_M` in Ollama, about 0.15 seconds a choice, no invalid replies) on 2026-11-11. The stand-in won both, and nothing yet measures how well Buddy chooses. [Validation](../../docs/validation.md#flamme-rouge-on-the-workshop-table)
 - `--baseline` gives the rules-based Buddy: frontmost free start squares, its highest card below 7 away from the finish, and its biggest card in the run-in or when a card crosses the line. With a local model, the model chooses only the cards, from lettered options built from the validated view.
 - History adds a public record per round and one per finish for Flamme Rouge. Nothing private to Buddy is written.
 
