@@ -20,6 +20,14 @@ Defaults: 3 GB of graphics memory kept free per game (Signal Run and Flamme Roug
 
 2026-11-11 · The User's ruling: there is no fixed size limit on local models. A model over 6 GB is fine when the PC has the capacity, so Buddy must read the hardware and decide each time, at start-up and while it plays. The fixed 6 GB rule stays only as the fallback when graphics memory can't be measured. Whether a model plays a given game well enough is a separate question, to be answered per game with sample turns and an offline benchmark.
 
+## How Well Buddy Plays Flamme Rouge
+
+Measured on 2026-11-11 with the offline benchmark in `test/bench/` (whole simulated races against the rules-based Buddy, each seed raced twice with the sides swapped). Results and how to repeat them are in the [benchmark](../../docs/model-benchmark.md).
+- The rules-based Buddy is weak: "always play the biggest card" beats it in 88% of 200 races, and random legal play in 23%.
+- The 4B model (`qwen3:4b-instruct-2507-q4_K_M`) beats the rules-based Buddy in 69% of 200 races (95% interval 62 to 75%), with no invalid replies and under 0.1 seconds a choice. It is still clearly worse than "always the biggest card".
+- The 27B model in LM Studio could not be judged: it is a thinking model and used Buddy's 96 reply tokens on reasoning, so 227 of 236 replies were invalid. Any thinking model fails this way today, at the table too.
+- At 100 races, changing only the seeds moves a result by about ten points.
+
 ## Desktop Assistants
 
 2026-11-11 · The User's ruling: Buddy should be able to use a desktop assistant on the player's own subscription, such as Claude or ChatGPT, when a local model isn't appropriate, isn't available or the PC isn't powerful enough. It may also be the only workable player for much more complex games. The design is in [desktop assistants](../../docs/desktop-assistants.md). The assistant answers the same lettered question a local model gets, either through local tools (preferred) or by clicking a button on a plain page with desktop control. It never controls Tabletop Simulator itself, because the first desktop-control test (M0) couldn't drag pieces. Each game says how strong a player it needs.

@@ -31,11 +31,11 @@ What Buddy asks of a model is deliberately small. The rules engine works out the
 - Signal Run: after the prompt gained score previews, the 4B model matched the preferred move in all six tactical samples, where the rules-based Buddy matched five.
 - Flamme Rouge: a full live race of 13 rounds with no invalid replies, at about 0.15 seconds a choice.
 
-That shows a small model can take legal, reasonable turns. It doesn't show it plays well. In both live Flamme Rouge races the scripted stand-in for the player won, and nothing yet measures how good Buddy's choices are. Harder jobs will need more: planning several rounds ahead, bigger games, playing as a games master and explaining rules to a new player.
+That shows a small model can take legal, reasonable turns. The first [benchmark](model-benchmark.md) now measures how well it chooses: the 4B model beat the rules-based Buddy in 69% of 200 simulated races, but a player that always plays its biggest card beat the rules-based Buddy in 88%. So the small model is better than the rules-based Buddy, and both are weaker than a very simple strategy. Harder jobs will need more: planning several rounds ahead, bigger games, playing as a games master and explaining rules to a new player.
 
 So each game needs its own measure of "good enough":
 - **Game-specific sample turns at start-up.** Today the start-up check is one Signal Run turn, even when the table is Flamme Rouge. Each game adapter should supply its own sample turns with a known best answer.
-- **An offline benchmark.** Run a model against the rules-based Buddy over many seeded games in the rules engine, with no table needed, and record the win rate and time per choice. That gives each game a list of models it has been tested with.
+- **An offline benchmark.** Run a model against the rules-based Buddy over many seeded games in the rules engine, with no table needed, and record the win rate and time per choice. That gives each game a list of models it has been tested with. This exists for Flamme Rouge (see the [benchmark](model-benchmark.md)).
 - **Choose the most capable model that fits.** Among models that fit in memory, pass the game's sample turns and don't slow the table: one the player already has loaded comes first, then the best one the game has been tested with, then the default small model.
 
 ## What was built
@@ -72,7 +72,7 @@ Built on 11 November 2026 in `src/resources.js`, with the selection logic in `sr
 
 - It reads NVIDIA cards only. AMD and Intel cards fall back to the cautious rule.
 - Windows doesn't report graphics memory per program on this kind of card, so Buddy can't say how much the game itself is using. That's why the reserve is a fixed amount per game for now.
-- The benchmark and the per-game sample turns in "Is the model good enough for the game?" are planned, not built. Until then Buddy can't tell a strong model from a weak one.
+- The per-game sample turns in "Is the model good enough for the game?" are planned, not built, and no model is listed as tested for a game yet. Until then Buddy can't tell a strong model from a weak one when it starts.
 - It doesn't look at processor load.
 
 ## Done means

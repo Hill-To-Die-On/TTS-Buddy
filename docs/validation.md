@@ -112,7 +112,7 @@ The launcher tests need `NoDefaultCurrentDirectoryInExePath` unset in shells tha
 
 Checked on 10 November 2026 on the development PC, with TTS 14.2.2 and the Workshop game Flamme Rouge [ENG] [RUS] freshly loaded in Singleplayer. The design is in the [build plan](workshop-attach.md).
 
-**Automated.** On the merged branch, `npm test` passed 213 Node tests and every Lua suite. They cover:
+**Automated.** On the merged branch, `npm test` passed 215 Node tests and every Lua suite. The 8 benchmark harness tests are skipped there and pass when run on their own. They cover:
 - the execute-and-return transport against a mock TTS endpoint, including an error message, a late reply, a wrong call ID and a timeout;
 - table recognition, checked against the real Signal Run script;
 - the Flamme Rouge view validator, both Buddies and the session loop, with a whole simulated race driven to the finish;
@@ -158,6 +158,8 @@ Nothing was saved either time, and neither race got past the start. These led to
 One bug showed up: typing `stop` straight after the finish lost the last round and the finish record from the history file, because Buddy only wrote them on its next poll. That race's history had 12 of 13 rounds and no finish. It's fixed, with a test: on `stop`, Buddy now takes one last look at the table first.
 
 **Resource awareness.** Built after those attempts and covered by automated tests with fakes (see [resource awareness](resource-awareness.md#what-was-built)). Buddy's real measurement was run once on the development PC, with Tabletop Simulator closed and a 27B model loaded: it read the RTX 4090 in about a tenth of a second and reported 24 GB with about 6 GB free. Not yet checked with the game running: the start-up line on a real table, whether 3 GB is the right reserve, whether the slow-table pause fires when it should and only then, and Buddy unloading a model it loaded.
+
+**Benchmark.** An offline benchmark now measures card choices over whole simulated races (see the [benchmark](model-benchmark.md)). It showed the rules-based Buddy loses 88% of races to a player that always plays its biggest card, that the 4B model beats the rules-based Buddy in 69% of 200 races, and that the 27B thinking model returns almost no valid replies with Buddy's current reply limit.
 
 **Desktop assistant player.** Built and covered by automated tests only: the local port and its token checks, the question page, the tool helper against a scripted client, and a whole simulated Flamme Rouge race played through each route by a scripted stand-in. No real assistant has been connected. See [desktop assistants](desktop-assistants.md#what-was-built) for what a live run still has to show.
 
