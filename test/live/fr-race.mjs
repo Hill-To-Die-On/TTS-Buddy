@@ -200,6 +200,12 @@ async function main() {
     summary.buddyReshuffles = buddyLines.filter(l => /shuffles its/.test(l.line)).length;
     summary.buddyPauses = buddyLines.filter(l => /Buddy paused/.test(l.line)).map(l => l.line);
     summary.modelCalls = modelCalls.filter(c => !/\/api\/(tags|ps|show|version)/.test(c.url));
+    // Buddy records the last round and the finish on its next look at the table. Typing stop before that loses
+    // them from its history, so give it a few seconds to say who won.
+    if (summary.winner) {
+      for (let i = 0; i < 20 && !buddyLines.some(l => /wins the race!/.test(l.line)); i++) await pause(500);
+      await pause(1500);
+    }
     summary.buddyStartup = buddyLines.filter(l => l.error || /model|Testing|Loading|loaded/i.test(l.line)).map(l => l.line);
     summary.health = health;
     type('stop');
