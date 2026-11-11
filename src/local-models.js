@@ -152,7 +152,9 @@ export async function selectLocalPlayer({
   for (const model of lmModels ?? []) {
     if (model.type !== 'llm' || !['gguf', 'mlx'].includes(model.format) ||
         !textModel(model.key)) continue;
-    if (!smallEnough(model.size_bytes) && !model.loaded_instances?.some(item => item?.id)) continue;
+    // Never a large model, even one already loaded: asking a loaded 27B model one sample turn froze Tabletop
+    // Simulator (seen live).
+    if (!smallEnough(model.size_bytes)) continue;
     candidates.push(lmCandidate(model, lmStudioKey));
   }
   for (const model of unslothModels ?? []) {
