@@ -26,7 +26,7 @@ function FakeTTS.new(opts)
     local obj = {guid=o.guid or W.newGuid(), type=o.type, name=o.name or o.type, resting=true, held_by_color=nil,
       pos=vec(o.pos), rot=vec(o.rot or {x=0,y=0,z=0}), scale=o.scale or 1, cardId=o.cardId, cards=o.cards and copy(o.cards), locked=o.locked,
       nickname=o.nickname, description=o.description, tags=o.tags, script=o.script, buttons=o.buttons, url=o.url,
-      contents=o.contents and copy(o.contents), cardNames=o.cardNames and copy(o.cardNames), snaps=o.snaps}
+      contents=o.contents and copy(o.contents), cardNames=o.cardNames and copy(o.cardNames), snaps=o.snaps, pdfData=o.pdfData}
     obj.is_face_down = downOf(obj.rot)
     local function setRot(v) obj.rot=vec(v); obj.is_face_down=downOf(obj.rot) end
     obj.getGUID = function() return obj.guid end
@@ -43,6 +43,7 @@ function FakeTTS.new(opts)
       W.reads[#W.reads+1] = {guid=obj.guid, faceDown=obj.is_face_down, inHand=W.handOf(obj), type=obj.type, cardId=obj.cardId}
       if obj.type=='Card' then return {Name='Card', CardID=obj.cardId} end
       if obj.type=='Deck' then return {Name='Deck', DeckIDs=copy(obj.cards)} end
+      if obj.pdfData then return {Name='Custom_PDF', CustomPDF={PDFUrl=obj.pdfData, PDFPassword='', PDFPage=0}} end
       return {Name=obj.name}
     end
     obj.destruct = function() unregister(obj); return true end

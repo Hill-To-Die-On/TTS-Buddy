@@ -95,8 +95,13 @@ function S.entry(obj, inHand, opts)
   local snaps = try(field(obj, 'getSnapPoints'))
   if type(snaps)=='table' and #snaps>0 then e.sn = #snaps end
   if e.n=='Custom_PDF' then
+    -- In TTS 14.2.2 a PDF's getCustomObject() comes back empty, so its saved data is the fallback (seen live).
     local custom = try(field(obj, 'getCustomObject'))
     e.url = custom and nonEmpty(custom.url)
+    if not e.url then
+      local data = try(field(obj, 'getData'))
+      e.url = data and data.CustomPDF and nonEmpty(data.CustomPDF.PDFUrl)
+    end
   end
   return e
 end
