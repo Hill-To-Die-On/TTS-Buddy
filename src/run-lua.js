@@ -29,6 +29,11 @@ const suites = [
   ['test/horrified-agent.lua', 'Horrified agent tests passed', [horrifiedBundle]],
   ['test/ia-maps.lua', 'Imperial Assault Aftermath placement tests passed'],
   ['test/ia-profile.lua', 'Imperial Assault profile tests passed'],
+  ['test/ia-tactics.lua', 'Imperial Assault tactics tests passed'],
+  ['test/ia-tactics-sight.lua', 'Imperial Assault line of sight tests passed'],
+  ['test/ia-tactics-attack.lua', 'Imperial Assault attack tests passed'],
+  ['test/ia-tactics-coverage.lua', 'Imperial Assault rules coverage tests passed'],
+  ['test/ia-tactics-skirmish.lua', '10 seeded Imperial Assault skirmishes passed'],
 ];
 let failed = false;
 for (const [file, marker, args = []] of suites) {

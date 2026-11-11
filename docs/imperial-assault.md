@@ -90,7 +90,20 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
 - `tts/imperial-assault/profile.lua` describes the table, drafted and mostly high confidence. Unit speeds, costs and abilities are missing because they're only on the card images.
 - `tts/imperial-assault/rule-sheet.md` is Buddy's own-words rule sheet. `rules-coverage.md` lists every rule with a test position, each marked sure or to check against the Rules Reference Guide.
 - `maps/FORMAT.md` and `maps/map.lua` set out the grid format, and `maps/training-yard.lua` is an original practice map. Aftermath's placement of 17 tiles and 12 markers is mapped; its playable grid isn't yet.
-- The tactical rules engine is being built separately against the same format.
+- **The tactical rules engine is built** in `tts/imperial-assault/tactics/`, with a full reference in its README. It covers:
+  - the six dice, using the mod's own face table;
+  - units as data;
+  - movement, line of sight and counting spaces;
+  - activations, attacks, surges, conditions, rounds, deployment and reinforcement;
+  - a list of legal choices for the figure activating.
+- **Tests:** every rule on the coverage list has one, except extra attacks, rerolls, attribute tests and the mission layer. There are also thousands of line-of-sight checks and ten seeded skirmishes played to the end with every state checked.
+- **Readings still to confirm against the Rules Reference Guide:** 26 of them, listed in the README. The main ones:
+  - Moving into a hostile figure's square costs one extra point, and passing through is allowed. The plan's first draft said moving next to one costs extra; the coverage list's reading was used.
+  - A diagonal move past a wall end or blocking terrain is refused.
+  - Range is counted around blocking terrain.
+  - A sight line touching a figure's edge is clear.
+  - Under these readings line of sight is not always two-way: 4 of 91 sampled pairs on the practice map see one way only. If the game means it to be two-way, a reading will have to change.
+- **Every unit's stats are from memory and marked to confirm** against the cards, which aren't downloaded yet. The dice from memory were wrong on four of the six colours, which shows why confirming matters.
 
 ## Done means
 
