@@ -24,7 +24,9 @@ function FakeTTS.new(opts)
 
   function W.make(o)
     local obj = {guid=o.guid or W.newGuid(), type=o.type, name=o.name or o.type, resting=true, held_by_color=nil,
-      pos=vec(o.pos), rot=vec(o.rot or {x=0,y=0,z=0}), scale=o.scale or 1, cardId=o.cardId, cards=o.cards and copy(o.cards), locked=o.locked}
+      pos=vec(o.pos), rot=vec(o.rot or {x=0,y=0,z=0}), scale=o.scale or 1, cardId=o.cardId, cards=o.cards and copy(o.cards), locked=o.locked,
+      nickname=o.nickname, description=o.description, tags=o.tags, script=o.script, buttons=o.buttons, url=o.url,
+      contents=o.contents and copy(o.contents), cardNames=o.cardNames and copy(o.cardNames), snaps=o.snaps}
     obj.is_face_down = downOf(obj.rot)
     local function setRot(v) obj.rot=vec(v); obj.is_face_down=downOf(obj.rot) end
     obj.getGUID = function() return obj.guid end
@@ -44,6 +46,17 @@ function FakeTTS.new(opts)
       return {Name=obj.name}
     end
     obj.destruct = function() unregister(obj); return true end
+    obj.getName = function() return obj.nickname or '' end
+    obj.getDescription = function() return obj.description or '' end
+    obj.getTags = function() return copy(obj.tags or {}) end
+    obj.getLuaScript = function() return obj.script or '' end
+    obj.getButtons = function() return obj.buttons and copy(obj.buttons) or nil end
+    obj.getSnapPoints = function() return copy(obj.snaps or {}) end
+    obj.getLock = function() return obj.locked==true end
+    if obj.type=='Bag' then
+      obj.getQuantity = function() return #(obj.contents or {}) end
+      obj.getObjects = function() local out = {} for i,n in ipairs(obj.contents or {}) do out[i] = {name=n, guid='in'..i, index=i-1} end return out end
+    end
     -- The images, as TTS reports them without the card ID: a card's own, or one entry per sheet for a deck.
     -- Rouleur and Sprinteur cards (and their exhaustion cards) have different backs; every team shares them.
     local function images(id)
@@ -52,12 +65,18 @@ function FakeTTS.new(opts)
       return {face='sheet-'..sheet, back=back, width=10, height=7, sideways=false, unique_back=false}
     end
     obj.getCustomObject = function()
+      if obj.url then return {url=obj.url, password=''} end
       if obj.type=='Card' then return images(obj.cardId) end
       if obj.type=='Deck' then return {images(obj.cards[1])} end
       return {}
     end
     if obj.type=='Deck' then
       obj.getQuantity = function() return #obj.cards end
+      obj.getObjects = function()
+        local out = {}
+        for i,id in ipairs(obj.cards) do out[i] = {name=(obj.cardNames and obj.cardNames[i]) or '', guid='c'..id..'-'..i, index=i-1} end
+        return out
+      end
       obj.shuffle = function() W.shuffle(obj.cards); return true end
       obj.takeObject = function(p)
         p = p or {}
@@ -105,8 +124,14 @@ function FakeTTS.new(opts)
     printToAll = function(text) W.said[#W.said+1]={text=text, loud=false} end
     Time = {time=W.time}
     Wait = opts.wait and {time=function(fn, s) W.waits[#W.waits+1]={fn=fn, at=W.time+s}; return #W.waits end} or nil
-    Global = {getVectorLines=function() return copy(W.lines or {}) end, setVectorLines=function(l) W.lines=copy(l) end}
-    UI = {setXml=function(xml) W.xml=xml end}
+    Global = {getVectorLines=function() return copy(W.lines or {}) end, setVectorLines=function(l) W.lines=copy(l) end,
+      getLuaScript=function() return W.globalScript or '' end, getSnapPoints=function() return copy(W.globalSnaps or {}) end}
+    UI = {setXml=function(xml) W.xml=xml end, getXml=function() return W.xml or '' end}
+    Notes = {getNotebookTabs=function()
+      local out = {}
+      for i,t in ipairs(W.tabs or {}) do out[i] = {index=i-1, title=t.title, body=t.body, color='Grey'} end
+      return out
+    end}
     group = function(list)
       local ids, first = {}, list[1]
       for _,o in ipairs(list) do
@@ -116,7 +141,9 @@ function FakeTTS.new(opts)
       for _,o in ipairs(list) do unregister(o) end
       return {deck}
     end
-    Player = {getPlayers=function()
+    Player = {getAvailableColors=function()
+      local out = {} for colour in pairs(W.hands) do out[#out+1] = colour end table.sort(out) return out
+    end, getPlayers=function()
       local out = {}
       for _,p in ipairs(W.players) do out[#out+1]={color=p.color, host=p.host, seated=true} end
       return out
