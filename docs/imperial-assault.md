@@ -72,6 +72,26 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
 
 **E. Teach it.** Lessons and a guided first mission, as for Horrified, with Buddy reading out the briefing as games master.
 
+## Progress
+
+**Stage A, survey: done offline on 11 November 2026.** Full notes are in [the stage A notes](notes/imperial-assault-stage-a.md).
+- **Blocker: the mod's files aren't on this PC.** It has never been loaded here, so none of its 1,553 files have been downloaded: no map models or images, no card images, no PDFs. One live load in TTS would download them all.
+- **The mission texts:** whether either of the two unnamed PDFs is the Campaign Guide can't be told until they're downloaded. The mod's Aftermath story card carries no mission text.
+- **The map table:** 135 entries are in use. 116 are whole 3D map models placed from a bag, and 19 are flat images that also list their doors, crates, tokens and terminals. Aftermath's pieces sit on a square grid, so where every tile and marker goes is known. Which squares each tile covers, and its walls and terrain, are in the files not yet downloaded.
+- **The mod's script:**
+  - drawing a story card gives it a button that loads the map and pieces;
+  - deployment cards spawn figure tokens;
+  - dice are physical and read against a table of faces;
+  - threat and round change only through functions limited to the games master colour, Black.
+  - The plan is to use the mod's map loading and trackers, but roll dice and place figures in Buddy's own rules logic and mirror the result on the table, as with Horrified.
+- **What the games master holds, hidden:** the GM Only bag (under fog of war), the agenda and Imperial class decks, the order of every deck, and Black's hand.
+
+**Stage B so far.**
+-  describes the table, drafted and mostly high confidence. Unit speeds, costs and abilities are missing because they're only on the card images.
+-  is Buddy's own-words rule sheet.  lists every rule with a test position, each marked sure or to check against the Rules Reference Guide.
+-  and  set out the grid format, and  is an original practice map. Aftermath's placement of 17 tiles and 12 markers is mapped; its playable grid isn't yet.
+- The tactical rules engine is being built separately against the same format.
+
 ## Done means
 
 - The first mission played to its end with Buddy as the Empire and games master and a person as the Rebels, with every trigger firing at the right moment and the right side declared the winner.
