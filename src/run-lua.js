@@ -27,6 +27,7 @@ const suites = [
   ['test/horrified-rules.lua', 'Horrified rules tests passed'],
   ['test/horrified-tutorial.lua', 'Horrified tutorial tests passed'],
   ['test/horrified-agent.lua', 'Horrified agent tests passed', [horrifiedBundle]],
+  ['test/ia-maps.lua', 'Imperial Assault map grid tests passed'],
 ];
 let failed = false;
 for (const [file, marker, args = []] of suites) {
