@@ -163,8 +163,13 @@ One bug showed up: typing `stop` straight after the finish lost the last round a
 
 **Desktop assistant player.** Built and covered by automated tests only: the local port and its token checks, the question page, the tool helper against a scripted client, and a whole simulated Flamme Rouge race played through each route by a scripted stand-in. No real assistant has been connected. See [desktop assistants](desktop-assistants.md#what-was-built) for what a live run still has to show.
 
+**First race played by a person, 11 November.** The developer sat at Blue and raced the rules-based Buddy (`--baseline`), which took Brown. This is a personal playtest, not an independent one.
+- The race finished in 14 rounds and the developer won. Their Sprinteur crossed the line to square 77 with three 9s in the last four rounds. Their Rouleur and Buddy's Rouleur both ended on 69, and Buddy's Sprinteur on 55.
+- The on-screen buttons worked when clicked: the race was started and the riders confirmed from them.
+- Buddy wasn't running when the race was started. The table accepted start and ready anyway, because Buddy's helper was still loaded from an earlier check, and then nothing placed Buddy's riders. Starting Buddy afterwards made it join the race in progress and carry on correctly. The table shouldn't offer its buttons when Buddy isn't connected.
+- The developer's report: neck and neck until the end, then they shot ahead. The history shows why. Buddy's Rouleur led for most of the race and took an exhaustion card in 11 of 14 rounds, so it ran out of good cards. Buddy's Sprinteur played a 2 in each of the last five rounds, holding its 9s for a final stretch it never reached.
+
 **Not checked by a person yet.**
-- Clicking the on-screen button. The handler lookup a click uses does work.
 - How the riders sit in the turns, by eye. The numbers match.
 - Whether Buddy's hand looks hidden from the player's seat.
 - Several riders crossing the line in one live round, and recovery from a problem during a live reveal. Both are covered by automated tests only.

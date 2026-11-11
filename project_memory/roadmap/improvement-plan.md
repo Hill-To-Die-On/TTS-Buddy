@@ -64,6 +64,7 @@ The private 0.1.0 ZIP contains the exact runtime and save that finished a script
 - [ ] Resources · Check the reserve, the slow-table pause and model unloading with Tabletop Simulator running. #post-mvp <!-- rm:resource-awareness-live -->
 - [x] Models · Benchmark models against the rules-based Buddy in Flamme Rouge. #post-mvp <!-- rm:model-benchmark -->
 - [ ] Models · Make the rules-based Buddy beat "always the biggest card" in Flamme Rouge, and give the model a preview of each option. #post-mvp <!-- rm:flamme-rouge-stronger-player -->
+- [ ] Workshop tables · Show on the table when Buddy isn't connected, and don't offer the race buttons until it is. #post-mvp <!-- rm:workshop-buddy-connected -->
 - [ ] Models · Let thinking models answer, then benchmark larger models. #post-mvp <!-- rm:thinking-models -->
 - [ ] Models · Give each game its own start-up sample turns and a list of models that pass its benchmark. #post-mvp <!-- rm:per-game-sample-turns -->
 - [x] Assistants · Let a desktop assistant on the player's subscription (Claude, ChatGPT) play as Buddy through local tools, with the same restricted question a local model gets. #post-mvp <!-- rm:assistant-brain-tools -->
