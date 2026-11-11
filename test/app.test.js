@@ -9,6 +9,7 @@ import { runBuddy } from '../src/app.js';
 import { Bridge } from '../src/bridge.js';
 import { FakeFlammeRouge, tableHandler } from './fake-flamme-rouge.js';
 import { mockTts } from './mock-tts.js';
+import { GB } from '../src/resources.js';
 
 async function until(predicate, what, timeoutMs = 8000) {
   const end = Date.now() + timeoutMs;
@@ -26,6 +27,8 @@ async function launch(t, onMessage, options = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'tts-buddy-app-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const stdin = new PassThrough();
+  // A failed check still stops Buddy, so a broken test ends instead of running forever.
+  t.after(() => stdin.write('stop\n'));
   const lines = [];
   const historyFile = join(dir, 'history.jsonl');
   const run = runBuddy({
@@ -106,6 +109,7 @@ const signalRunSetup = {
 };
 
 test('Signal Run still runs its own loop unchanged after recognition', async t => {
+  let measured = 0;
   const inspects = [];
   const scripts = [];
   const { stdin, lines, run } = await launch(t, (message, tts) => {
@@ -118,7 +122,7 @@ test('Signal Run still runs its own loop unchanged after recognition', async t =
       inspects.push(message.customMessage);
       tts.send({ messageID: 4, customMessage: { requestId: message.customMessage.requestId, snapshotJson: JSON.stringify(signalRunSetup) } });
     }
-  });
+  }, { measure: async () => { measured++; } });
   await until(() => inspects.length >= 2, 'Signal Run inspections');
   stdin.write('dance\n');
   await until(() => lines.includes('Commands: pause, resume, stop'), 'the Signal Run help');
@@ -127,6 +131,7 @@ test('Signal Run still runs its own loop unchanged after recognition', async t =
   assert.ok(lines.includes('Buddy started (deterministic). Commands: pause, resume, stop. Use the table controls for takeover.'));
   assert.equal(scripts.length, 1, 'only the probe ran as Lua');
   assert.ok(inspects.every(message => message.type === 'inspect' && message.protocol === 1));
+  assert.equal(measured, 0, 'the rules-based Buddy needs no graphics memory, so nothing is measured');
 });
 
 test('an unknown table gets one clear message, no model start and no actions, and stop still works', async t => {
@@ -164,4 +169,84 @@ test('a busy callback port is reported clearly', async () => {
   const bridge = { start: async () => { throw Error('EADDRINUSE'); }, close() {} };
   assert.equal(await runBuddy({ argv: ['--baseline'], env: {}, bridge, error: line => lines.push(line) }), 1);
   assert.deepEqual(lines, ['Cannot listen on 127.0.0.1:39998. Close another external editor or Buddy instance.']);
+});
+
+// Hardware and resource awareness (docs/resource-awareness.md). The measurements are fakes: no nvidia-smi runs here.
+const plenty = {
+  graphics: { name: 'Test card', totalBytes: 24 * GB, usedBytes: 4 * GB, freeBytes: 20 * GB, utilization: 5 },
+  system: { totalBytes: 64 * GB, freeBytes: 40 * GB },
+};
+const short = { ...plenty, graphics: { ...plenty.graphics, usedBytes: 23.7 * GB, freeBytes: 0.3 * GB } };
+const modelPlayer = { label: 'test model', choose: async () => assert.fail('no Signal Run here'), pick: async () => 'A' };
+
+test('model selection gets the measured hardware and the game\'s reserve, and low memory in play pauses Buddy once', async t => {
+  const agent = new FakeFlammeRouge();
+  let seen;
+  let readings = 0;
+  const { stdin, lines, run } = await launch(t, tableHandler(agent), {
+    argv: ['--local'],
+    measure: async () => (readings++ === 0 ? plenty : short),
+    selectPlayer: async options => { seen = options; return modelPlayer; },
+  });
+  await until(() => lines.some(line => /Buddy joined Flamme Rouge \(test model/.test(line)), 'the join');
+  stdin.write('start\n');
+  await until(() => agent.phase === 'placement', 'the start');
+  stdin.write('ready\n');
+  await until(() => lines.some(line => /graphics card has less than 1 GB free/.test(line)), 'the low-memory pause');
+  await sleep(50);
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+  assert.equal(seen.hardware, plenty);
+  assert.equal(seen.resources.graphicsReserveBytes, 3 * GB);
+  assert.equal(lines.filter(line => /graphics card has less than 1 GB free/.test(line)).length, 1);
+  assert.equal(agent.applied.length, 0, 'Buddy placed no rider while the card was short of memory');
+});
+
+test('when Buddy declines a local model to protect the game it says so once, without the server advice', async t => {
+  const { lines, run } = await launch(t, tableHandler(new FakeFlammeRouge()), {
+    argv: ['--local'], measure: async () => short, selectPlayer: async () => ({ refused: true }),
+  });
+  assert.equal(await run, 1);
+  assert.ok(lines.includes('Buddy did not start a local model, so that the game keeps running smoothly.'), lines.join('\n'));
+  assert.doesNotMatch(lines.join('\n'), /Start Ollama/);
+});
+
+test('Signal Run prints why it paused when the table answers slowly, and sends nothing more', async t => {
+  const inspects = [];
+  const { stdin, lines, run } = await launch(t, async (message, tts) => {
+    if (message.messageID === 3) {
+      const nonce = /tts-buddy-probe:([0-9a-f-]+):/.exec(message.script)[1];
+      tts.reply(message, `tts-buddy-probe:${nonce}:signal-run`);
+    }
+    if (message.messageID === 2) {
+      inspects.push(message.customMessage);
+      await sleep(40);
+      tts.send({ messageID: 4, customMessage: { requestId: message.customMessage.requestId, snapshotJson: JSON.stringify(signalRunSetup) } });
+    }
+  }, { strain: { slowMs: 20 } });
+  await until(() => lines.some(line => /took more than/.test(line)), 'the slow-table pause');
+  const seen = inspects.length;
+  await sleep(60);
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+  assert.equal(inspects.length, seen, 'no more inspections while paused');
+  assert.equal(lines.filter(line => /took more than/.test(line)).length, 1);
+  assert.ok(!lines.some(line => /uncertain response/.test(line)));
+});
+
+test('a pinned model that does not fit is still used, after the findings and a clear warning', async t => {
+  const pinned = 'qwen3:4b-instruct-2507-q4_K_M';
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url.endsWith('/api/ps')) return Response.json({ models: [] });
+    if (url.endsWith('/api/tags')) return Response.json({ models: [{ name: pinned, size: 2500000000 }] });
+    throw new TypeError('fetch failed');
+  });
+  const { stdin, lines, run } = await launch(t, tableHandler(new FakeFlammeRouge()), {
+    argv: [], env: { TTS_BUDDY_MODEL: pinned }, measure: async () => short,
+  });
+  await until(() => lines.some(line => /Buddy joined Flamme Rouge \(local model qwen3/.test(line)), 'the join');
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+  assert.ok(lines.includes('24 GB graphics card, less than 1 GB free. Buddy needs 3 GB free for Tabletop Simulator and Windows.'), lines.join('\n'));
+  assert.ok(lines.includes(`Warning: there is no room for ${pinned} beside the game. Buddy will use it because TTS_BUDDY_MODEL is set, but the game may slow down or stop responding.`));
 });

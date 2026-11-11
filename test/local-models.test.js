@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { defaultModel, selectLocalPlayer } from '../src/local-models.js';
+import { checkPinnedModel, defaultModel, selectLocalPlayer } from '../src/local-models.js';
+import { GB, defaultResources, parseNvidiaSmi } from '../src/resources.js';
 
 const ollama = 'http://127.0.0.1:11434';
 const lmStudio = 'http://127.0.0.1:1234';
@@ -217,9 +218,9 @@ test('Buddy loads nothing beside a large model that is already loaded', async t 
     [lmStudio + '/api/v1/models']: () => ({ models: [bigModel, lmModel] }),
   });
   const player = await selectLocalPlayer({ report: line => logs.push(line), confirmDownload: assert.fail });
-  assert.equal(player, undefined);
+  assert.equal(player?.refused, true, 'Buddy chose not to use a model, rather than finding none');
   assert.equal(requests.filter(({ url }) => /\/(generate|load|chat\/completions)$/.test(url)).length, 0, 'no model was loaded or asked');
-  assert.match(logs.join('\n'), /LM Studio has qwen3\.5-27b loaded \(about 13 GB\)\. Buddy won't load another model beside it/);
+  assert.match(logs.join('\n'), /LM Studio has qwen3\.5-27b loaded \(about 12 GB\)\. Buddy won't load another model beside it/);
   assert.match(logs.join('\n'), /--baseline/);
 });
 
@@ -246,4 +247,197 @@ test('loading a model while another is loaded comes with a plain warning', async
   const player = await selectLocalPlayer({ report: line => logs.push(line), confirmDownload: assert.fail });
   assert.match(player.label, /^Ollama /);
   assert.match(logs.join('\n'), /Ollama already has llama3\.2:3b loaded\. Loading .* as well can slow Tabletop Simulator down/);
+});
+
+// Hardware and resource awareness (docs/resource-awareness.md). Buddy measures free graphics memory and keeps the
+// game's reserve free. These fakes stand in for nvidia-smi's reading; no real model is loaded.
+const system = { totalBytes: 64 * GB, freeBytes: 40 * GB };
+const freeCard = (freeGb, systemFreeGb = 40) => ({
+  graphics: { name: 'Test card', totalBytes: 24 * GB, usedBytes: (24 - freeGb) * GB, freeBytes: freeGb * GB, utilization: 5 },
+  system: { ...system, freeBytes: systemFreeGb * GB },
+});
+const busyCard = { graphics: parseNvidiaSmi('NVIDIA GeForce RTX 4090, 24564, 23231, 908, 100'), system };
+const asked = requests => requests.filter(({ url }) => /\/(generate|load|chat\/completions)$/.test(url));
+const okChat = body => {
+  const choices = body.response_format.json_schema.schema.properties.choice.enum;
+  return chatReply(choices.length === 1 ? 'A' : 'B');
+};
+
+test('with the card nearly full Buddy uses no local model, names what is loaded and suggests --baseline', async t => {
+  const logs = [];
+  const requests = mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [lmStudio + '/api/v1/models']: () => ({ models: [bigModel, lmModel] }),
+  });
+  const player = await selectLocalPlayer({
+    hardware: busyCard, resources: defaultResources, report: line => logs.push(line), confirmDownload: assert.fail, pull: assert.fail,
+  });
+  assert.equal(player?.refused, true);
+  assert.equal(asked(requests).length, 0, 'not even the loaded 27B model is asked');
+  assert.ok(logs.includes('24 GB graphics card, 1 GB free. LM Studio has qwen3.5-27b loaded. ' +
+    'Buddy needs 3 GB free for Tabletop Simulator and Windows, so it won\'t use a local model.'), logs.join('\n'));
+  assert.ok(logs.includes('Unload qwen3.5-27b in LM Studio to make room, or start with --baseline to play against the rules-based Buddy.'));
+  assert.doesNotMatch(logs.join('\n'), /Testing|ollama pull/);
+});
+
+test('with plenty of graphics memory free Buddy chooses exactly as before and says what it found', async t => {
+  const logs = [];
+  const requests = mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [ollama + '/api/generate']: () => assert.fail('Ollama should not be asked to load its model'),
+    [lmStudio + '/api/v1/models']: () => ({ models: [{ ...lmModel, loaded_instances: [{ id: 'already-loaded' }] }] }),
+    [lmStudio + '/v1/chat/completions']: okChat,
+  });
+  const player = await selectLocalPlayer({ hardware: freeCard(14), resources: defaultResources, report: line => logs.push(line), confirmDownload: assert.fail });
+  assert.match(player.label, /^LM Studio qwen3-4b/);
+  assert.equal(asked(requests).length, 1);
+  assert.ok(logs.includes('24 GB graphics card, 14 GB free. LM Studio has qwen3-4b-instruct-2507 loaded. ' +
+    'Buddy keeps 3 GB free for Tabletop Simulator and Windows, so it can use a model that is already loaded or load another of up to 10 GB.'), logs.join('\n'));
+
+  const quiet = [];
+  mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [{ name: 'llama3.2:3b', size: 2000000000 }] }),
+    [ollama + '/api/generate']: () => ({ response: '{"choice":"B"}' }),
+  });
+  const loaded = await selectLocalPlayer({ hardware: freeCard(20), resources: defaultResources, report: line => quiet.push(line), confirmDownload: assert.fail });
+  assert.match(loaded.label, /^Ollama qwen3:4b/);
+  assert.doesNotMatch(quiet.join('\n'), /can slow Tabletop Simulator down/, 'the measured fit replaces the vague warning');
+});
+
+test('a model that would not leave the reserve is skipped and the next one that fits is tried', async t => {
+  const logs = [];
+  const loads = [];
+  const small = { ...lmModel, size_bytes: 1200000000 };
+  mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [ollama + '/api/generate']: () => assert.fail('the Ollama default does not fit'),
+    [lmStudio + '/api/v1/models']: () => ({ models: [small] }),
+    [lmStudio + '/api/v1/models/load']: body => {
+      loads.push(body.model);
+      return { status: 'loaded', instance_id: 'small-instance' };
+    },
+    [lmStudio + '/v1/chat/completions']: okChat,
+  });
+  const player = await selectLocalPlayer({ hardware: freeCard(5.5), resources: defaultResources, report: line => logs.push(line), confirmDownload: assert.fail });
+  assert.match(player.label, /^LM Studio qwen3-4b/);
+  assert.deepEqual(loads, ['qwen3-4b-instruct-2507']);
+  assert.ok(logs.includes(`Buddy won't load Ollama ${defaultModel}: it needs about 3 GB of graphics memory and only 2 GB can be spared.`), logs.join('\n'));
+});
+
+test('a game that asks for a bigger reserve leaves less room for a model', async t => {
+  const logs = [];
+  mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [ollama + '/api/generate']: () => assert.fail('nothing fits beside a 7 GB reserve'),
+  });
+  const player = await selectLocalPlayer({
+    hardware: freeCard(8), resources: { graphicsReserveBytes: 7 * GB }, report: line => logs.push(line), confirmDownload: assert.fail,
+  });
+  assert.equal(player?.refused, true);
+  assert.match(logs.join('\n'), /Buddy keeps 7 GB free for Tabletop Simulator and Windows/);
+});
+
+test('when no model fits Buddy loads nothing, offers no download and says what to do', async t => {
+  const logs = [];
+  const requests = mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+  });
+  const player = await selectLocalPlayer({ hardware: freeCard(4), resources: defaultResources, report: line => logs.push(line), confirmDownload: assert.fail, pull: assert.fail });
+  assert.equal(player?.refused, true);
+  assert.equal(asked(requests).length, 0);
+  assert.ok(logs.includes('No local model fits in the graphics memory Buddy can spare. ' +
+    'Unload a model or close programs that use the graphics card, or start with --baseline to play against the rules-based Buddy.'), logs.join('\n'));
+});
+
+test('a download is offered only when the offered model fits', async t => {
+  let offered;
+  mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+  });
+  await selectLocalPlayer({ hardware: freeCard(10), resources: defaultResources, confirmDownload: async offer => { offered = offer.model; return false; } });
+  assert.equal(offered, defaultModel);
+});
+
+test('short of system memory, Buddy only uses a model that is already loaded', async t => {
+  const logs = [];
+  mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [ollama + '/api/generate']: () => assert.fail('nothing new is loaded'),
+    [lmStudio + '/api/v1/models']: () => ({ models: [{ ...lmModel, loaded_instances: [{ id: 'small-loaded' }] }] }),
+    [lmStudio + '/v1/chat/completions']: okChat,
+  });
+  const player = await selectLocalPlayer({ hardware: freeCard(20, 3), resources: defaultResources, report: line => logs.push(line), confirmDownload: assert.fail });
+  assert.match(player.label, /^LM Studio qwen3-4b/);
+  assert.match(logs.join('\n'), /This PC has 3 GB of memory free and Buddy keeps 4 GB free for Windows, so it won't load a model\./);
+});
+
+test('without nvidia-smi Buddy says so and keeps today\'s cautious rule', async t => {
+  const logs = [];
+  const requests = mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [lmStudio + '/api/v1/models']: () => ({ models: [bigModel, lmModel] }),
+  });
+  const hardware = { graphics: null, problem: 'nvidia-smi was not found', system };
+  const player = await selectLocalPlayer({ hardware, resources: defaultResources, report: line => logs.push(line), confirmDownload: assert.fail });
+  assert.equal(player?.refused, true);
+  assert.equal(asked(requests).length, 0);
+  assert.ok(logs.includes('Buddy could not read the graphics card\'s memory (nvidia-smi was not found), ' +
+    'so it will play safe and won\'t load a model beside one over 6 GB that is already loaded.'));
+  assert.match(logs.join('\n'), /LM Studio has qwen3\.5-27b loaded \(about 12 GB\)\. Buddy won't load another model beside it/);
+
+  mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [ollama + '/api/generate']: () => ({ response: '{"choice":"B"}' }),
+  });
+  const fallback = await selectLocalPlayer({ hardware, resources: defaultResources, confirmDownload: assert.fail });
+  assert.match(fallback.label, /^Ollama /, 'with nothing large loaded it still loads the default, as today');
+});
+
+// An explicit TTS_BUDDY_MODEL still wins (decision 7): the same findings, and a clear warning if it doesn't fit.
+const pinned = 'qwen3:4b-instruct-2507-q4_K_M';
+async function pinnedLines(t, hardware, { tags = [model], ps = [], lm = [] } = {}) {
+  const logs = [];
+  mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: tags }),
+    [ollama + '/api/ps']: () => ({ models: ps }),
+    [lmStudio + '/api/v1/models']: () => ({ models: lm }),
+  });
+  await checkPinnedModel({ model: pinned, baseUrl: ollama, hardware, resources: defaultResources, report: line => logs.push(line) });
+  return logs;
+}
+
+test('a pinned model that fits gets the findings and no warning', async t => {
+  assert.deepEqual(await pinnedLines(t, freeCard(20)),
+    [`24 GB graphics card, 20 GB free. Buddy keeps 3 GB free for Tabletop Simulator and Windows, and ${pinned} fits.`]);
+  assert.deepEqual(await pinnedLines(t, freeCard(4), { ps: [{ name: pinned, size: 2500000000 }] }),
+    [`24 GB graphics card, 4 GB free. Ollama has ${pinned} loaded. Buddy keeps 3 GB free for Tabletop Simulator and Windows, and ${pinned} fits.`],
+    'a pinned model that is already loaded needs only the reserve');
+});
+
+test('a pinned model that does not fit gets a clear warning and is still used', async t => {
+  assert.deepEqual(await pinnedLines(t, busyCard, { lm: [bigModel] }), [
+    '24 GB graphics card, 1 GB free. LM Studio has qwen3.5-27b loaded. Buddy needs 3 GB free for Tabletop Simulator and Windows.',
+    `Warning: there is no room for ${pinned} beside the game. Buddy will use it because TTS_BUDDY_MODEL is set, but the game may slow down or stop responding.`,
+  ]);
+  assert.deepEqual(await pinnedLines(t, freeCard(5), { tags: [{ ...model, size: 4000000000 }] }), [
+    '24 GB graphics card, 5 GB free. Buddy keeps 3 GB free for Tabletop Simulator and Windows.',
+    `Warning: ${pinned} needs about 5 GB of graphics memory and only 2 GB can be spared. Buddy will use it because TTS_BUDDY_MODEL is set, but the game may slow down or stop responding.`,
+  ]);
+});
+
+test('a pinned model Buddy cannot measure is named honestly', async t => {
+  assert.deepEqual(await pinnedLines(t, { graphics: null, problem: 'nvidia-smi was not found', system }),
+    [`Buddy could not read the graphics card's memory (nvidia-smi was not found), so it can't check that ${pinned} fits.`]);
+  assert.deepEqual(await pinnedLines(t, freeCard(20), { tags: [] }),
+    [`24 GB graphics card, 20 GB free. Buddy keeps 3 GB free for Tabletop Simulator and Windows, but it could not find ${pinned} in Ollama to check that it fits.`]);
 });

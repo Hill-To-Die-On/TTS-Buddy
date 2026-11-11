@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chooseRulesBased } from '../src/flamme-rouge.js';
 import { FlammeRougeSession } from '../src/fr-session.js';
+import { GB, Strain } from '../src/resources.js';
 
 const rider = (id, pos) => ({ id, team: id.split('-')[0], kind: id.split('-')[1], pos, lane: 1 });
 const view = (overrides = {}) => ({
@@ -296,4 +297,46 @@ test('a table that needs the player says so clearly, once each time it happens',
     'Type start to begin.',
     'Buddy needs you at the table: Type start to begin.',
   ]);
+});
+
+// Backing off while playing (docs/resource-awareness.md, decision 6): Buddy pauses once, says why and waits for resume.
+test('two slow table calls in a row pause Buddy once, and resume carries on', async () => {
+  const clock = { now: 0, cost: 4000 };
+  const slow = result => { clock.now += clock.cost; return result; };
+  const client = scriptedClient({ view: () => slow(view()), act: request => slow(applied(request)), control: applied });
+  const strain = new Strain({ now: () => clock.now });
+  const { buddy, lines } = session(client, async current => chooseRulesBased(current), { strain });
+  await buddy.tick();
+  assert.equal(buddy.mode, 'paused');
+  assert.equal(acts(client).length, 0, 'no move goes to a table that is struggling');
+  await buddy.tick();
+  await buddy.tick();
+  assert.deepEqual(lines.filter(line => /took more than 3 seconds/.test(line)), [
+    'Buddy paused because the table took more than 3 seconds to answer twice in a row, which suggests the game is struggling. Type resume when it runs smoothly again.',
+  ]);
+  clock.cost = 100;
+  buddy.command('resume');
+  await buddy.tick();
+  assert.equal(buddy.mode, 'running');
+  assert.equal(acts(client).length, 1);
+});
+
+test('low graphics memory pauses Buddy once before it asks the model, and resume carries on', async () => {
+  let free = 0.3 * GB;
+  let asked = 0;
+  const strain = new Strain({ readGraphics: async () => ({ totalBytes: 24 * GB, freeBytes: free }) });
+  const client = scriptedClient({ view: () => view(), act: applied, control: applied });
+  const { buddy, lines } = session(client, async current => { asked++; return chooseRulesBased(current); }, { strain });
+  await buddy.tick();
+  await buddy.tick();
+  assert.equal(asked, 0, 'the model is not asked while the card is short of memory');
+  assert.equal(acts(client).length, 0);
+  assert.deepEqual(lines.filter(line => /graphics card/.test(line)), [
+    "Buddy paused because the graphics card has less than 1 GB free, and the game can freeze when it runs out. Close programs or unload models you don't need, then type resume.",
+  ]);
+  free = 6 * GB;
+  buddy.command('resume');
+  await buddy.tick();
+  assert.equal(asked, 1);
+  assert.equal(acts(client).length, 1);
 });

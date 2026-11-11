@@ -1,5 +1,8 @@
 import { spawn } from 'node:child_process';
 import { chooseChatModel, chooseOllama, pickChat, pickOllama } from './player.js';
+import {
+  defaultResources, gbText, hardwareLine, noFitLine, noRoomAdvice, pinnedLines, planBudget, skipLine, systemShortText,
+} from './resources.js';
 import { explainChat, explainOllama } from './tutor.js';
 
 // A prepared player chooses Signal Run moves, explains tutorial steps and answers any game's
@@ -15,8 +18,8 @@ const probeTimeout = 60_000;
 
 export const defaultModel = 'qwen3:4b-instruct-2507-q4_K_M';
 const downloads = [
-  { model: defaultModel, size: '2.5 GB' },
-  { model: 'qwen2.5:1.5b', size: '986 MB' },
+  { model: defaultModel, size: '2.5 GB', bytes: 2_500_000_000 },
+  { model: 'qwen2.5:1.5b', size: '986 MB', bytes: 986_000_000 },
 ];
 
 const probe = {
@@ -131,13 +134,31 @@ function pullOllama(model) {
   });
 }
 
+// Models already in memory in any provider, with names safe to print.
+const plainName = value => String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 100);
+function loadedModels(ollamaLoaded = [], lmModels = [], unslothModels = []) {
+  return [
+    ...ollamaLoaded.map(entry => ({ provider: 'Ollama', name: plainName(entry?.name ?? entry?.model), size: Number(entry?.size) || 0 })),
+    ...lmModels.filter(entry => entry?.loaded_instances?.some(item => item?.id))
+      .map(entry => ({ provider: 'LM Studio', name: plainName(entry.key), size: Number(entry.size_bytes) || 0 })),
+    ...unslothModels.filter(entry => entry?.loaded === true).map(entry => ({ provider: 'Unsloth Studio', name: plainName(entry.id), size: 0 })),
+  ].filter(entry => entry.name);
+}
+
+const listed = (url, field, key) => request(url, { key }).then(data => Array.isArray(data[field]) ? data[field] : [], () => []);
+
+// Returned when Buddy chose not to use a local model to keep the game running smoothly, rather than finding none.
+const refused = Object.freeze({ refused: true });
+
+// hardware is a measurement from measureHardware (null skips the hardware check, as in older callers), and
+// resources is the loaded game's resources block.
 export async function selectLocalPlayer({
   report = () => {}, progress = () => () => {}, confirmDownload, pull = pullOllama,
-  lmStudioKey, unslothKey,
+  lmStudioKey, unslothKey, hardware = null, resources = defaultResources,
 } = {}) {
   const [ollamaModels, ollamaLoaded, lmModels, unslothModels] = await Promise.all([
     inventory('Ollama', ollama + '/api/tags', 'models', undefined, report),
-    request(ollama + '/api/ps').then(data => Array.isArray(data.models) ? data.models : [], () => []),
+    listed(ollama + '/api/ps', 'models'),
     inventory('LM Studio', lmStudio + '/api/v1/models', 'models', lmStudioKey, report),
     inventory('Unsloth Studio', unsloth + '/v1/models', 'data', unslothKey, report),
   ]);
@@ -185,36 +206,63 @@ export async function selectLocalPlayer({
     report(candidate.label + ' failed the startup check (' + failure + ').');
   }
 
-  // Models already in memory, whatever they are. A large one leaves no room for another: loading beside it can
-  // freeze Tabletop Simulator, so Buddy then only uses a suitable model that is already loaded.
-  const inMemory = [
-    ...ollamaLoaded.map(entry => ({ provider: 'Ollama', name: String(entry?.name ?? entry?.model ?? ''), size: Number(entry?.size) || 0 })),
-    ...(lmModels ?? []).filter(entry => entry?.loaded_instances?.some(item => item?.id))
-      .map(entry => ({ provider: 'LM Studio', name: String(entry.key ?? ''), size: Number(entry.size_bytes) || 0 })),
-  ].filter(entry => entry.name);
-  const large = inMemory.find(entry => entry.size > maxModelBytes);
-  const gigabytes = bytes => Math.round(bytes / 1e9);
+  // What is free on this PC (docs/resource-awareness.md). Buddy names the card, what is free and what is loaded.
+  // If the card is already below the game's reserve, Buddy uses no local model at all, not even a loaded one.
+  const inMemory = loadedModels(ollamaLoaded, lmModels ?? [], unslothModels ?? []);
+  const plan = planBudget(hardware, resources);
+  if (hardware) {
+    report(hardwareLine(hardware, resources, inMemory));
+    if (!plan.measured && plan.systemShort) report(systemShortText(hardware.system));
+  }
+  if (!plan.roomForGame) {
+    report(noRoomAdvice(inMemory));
+    return refused;
+  }
+
+  // Without a measurement Buddy keeps the cautious rule: a large model already in memory leaves no room for
+  // another, because loading beside it can freeze Tabletop Simulator.
+  const large = plan.measured ? undefined : inMemory.find(entry => entry.size > maxModelBytes);
 
   candidates.sort((a, b) => a.priority - b.priority || a.size - b.size);
-  for (const candidate of candidates.slice(0, 3)) {
+  let tried = 0;
+  let skipped = false;
+  for (const candidate of candidates) {
+    if (tried >= 3) break;
     if (candidate.needsLoad) {
       if (large) continue;
+      // Buddy only loads a model if free memory covers its need and the reserve, and skips any that don't fit.
+      if (!plan.fits(candidate.size)) {
+        skipped = true;
+        if (plan.measured && !plan.systemShort) report(skipLine(candidate.label, candidate.size, plan));
+        continue;
+      }
       const others = inMemory.filter(entry => entry.name !== candidate.name);
-      if (others.length) {
+      if (!plan.measured && others.length) {
         report(`${others[0].provider} already has ${others[0].name} loaded. Loading ${candidate.label} as well can slow Tabletop Simulator down. If the game stutters, unload the other model.`);
       }
     }
+    tried++;
     const player = await tryModel(candidate);
     if (player) return player;
   }
   if (large) {
-    report(`${large.provider} has ${large.name} loaded (about ${gigabytes(large.size)} GB). Buddy won't load another model beside it, because that can freeze Tabletop Simulator.`);
+    report(`${large.provider} has ${large.name} loaded (about ${gbText(large.size)}). Buddy won't load another model beside it, because that can freeze Tabletop Simulator.`);
     report('Unload that model, load a small one such as qwen3-4b-instruct-2507 yourself, or start with --baseline.');
-    return undefined;
+    return refused;
   }
 
-  const offer = ollamaModels && downloads.find(({ model }) => !ollamaModels.some(entry => entry.name === model));
-  if (!offer) return undefined;
+  let offer = ollamaModels && downloads.find(({ model }) => !ollamaModels.some(entry => entry.name === model));
+  if (offer && !plan.fits(offer.bytes)) {
+    offer = undefined;
+    skipped = true;
+  }
+  if (!offer) {
+    if (skipped && !tried) {
+      if (!plan.systemShort) report(noFitLine);
+      return refused;
+    }
+    return undefined;
+  }
   if (await confirmDownload?.(offer) === true) {
     try {
       await pull(offer.model);
@@ -226,4 +274,25 @@ export async function selectLocalPlayer({
     return tryModel(ollamaCandidate(offer.model, 0));
   }
   report('To install a suggested local model manually, run ollama pull ' + offer.model);
+}
+
+// A model pinned with TTS_BUDDY_MODEL is used as told, after the same findings and a clear warning if it doesn't
+// fit (decision 7). It is looked up in the Ollama server Buddy will use.
+export async function checkPinnedModel({ model, baseUrl = ollama, hardware, resources = defaultResources, report = () => {}, lmStudioKey } = {}) {
+  if (!hardware) return;
+  if (!hardware.graphics) {
+    for (const line of pinnedLines(hardware, resources, [], model)) report(line);
+    return;
+  }
+  const [tags, ps, lm] = await Promise.all([
+    listed(baseUrl + '/api/tags', 'models'),
+    listed(baseUrl + '/api/ps', 'models'),
+    listed(lmStudio + '/api/v1/models', 'models', lmStudioKey),
+  ]);
+  const named = entry => entry?.name === model || entry?.model === model;
+  const size = Number(tags.find(named)?.size);
+  const lines = pinnedLines(hardware, resources, loadedModels(ps, lm), model, {
+    isLoaded: ps.some(named), sizeBytes: Number.isFinite(size) && size > 0 ? size : undefined,
+  });
+  for (const line of lines) report(line);
 }

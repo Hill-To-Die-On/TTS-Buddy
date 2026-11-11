@@ -1,3 +1,8 @@
+import { defaultResources } from './resources.js';
+
+// What Flamme Rouge needs from the PC once its Workshop table is loaded (docs/resource-awareness.md, decision 8).
+export const flammeRougeResources = Object.freeze({ ...defaultResources });
+
 // Flamme Rouge on its Workshop table: the view Buddy reads, and the two Buddies that act on it.
 // Field names and meanings follow protocol version 1 in docs/workshop-attach.md.
 
