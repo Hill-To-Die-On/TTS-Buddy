@@ -86,6 +86,14 @@ The orchestrating session reviews the result before anything is trusted.
 - **Not tried on the live table yet.** The first attempt waited because the PC was locked. A second, on the test VM, loaded Horrified there but the VM stalled before Buddy could attach, because the host's processor was fully busy with a local model serving another app. The VM can only run Tabletop Simulator when the host copy is closed, because both use the same Steam account.
 - **A problem to solve first:** in the benchmark the Buddies won only 9 of 800 games with 2 Monsters, and none with 3 or 4. Universal Monsters with 2 Monsters is the suggested first game, so something is wrong: the rules logic, the stand-in Item bag or the player. It is being investigated. One cause found so far: the Mummy's tablet had been misread so that most starts could not be solved, which made most Mummy games unwinnable; it is fixed, with a test that every legal start can be solved. The views now also carry the board map and explicit move destinations.
 
+**Why the Buddies lost, and the fix.** Diagnosed on 11 November 2026 in the benchmark, with Dracula and the Creature:
+- **How games were lost:** 65 to 88% were lost to Terror, around round 22. Most of it came from Heroes being defeated, because only about half the hits they took were blocked: they carried too few Items.
+- **The main cause was the player's own settings.** It valued Items too little and danger too much. Tuning two numbers (Item value 8 to 24, danger 12 to 4) raised the win rate with 2 or 3 Buddy seats from 16% (13 to 20%) to 44% (39 to 49%), over 400 games each on fresh seeds. Those are now the defaults.
+- **The stand-in Item bag** spread Items evenly, where the real bag clusters them. A bag like the real one roughly tripled wins with the old settings.
+- **The Mummy tablet misreading** affected about half of the first benchmark's games, and is fixed.
+- **No other rules problem:** 120 Monster Phases were traced against the rule sheet and all matched.
+- **A "look one step ahead" player** played too safely and lost to time. Winning more will need whole-turn plans and teamwork between seats.
+
 **What multi-player play will need from the protocol.**
 - Seats as a list of colours, each with its fixed hero.
 - The current seat and its phase in the view, and a `seat` field on every action.
