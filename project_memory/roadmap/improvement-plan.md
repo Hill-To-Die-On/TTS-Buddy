@@ -72,6 +72,7 @@ The private 0.1.0 ZIP contains the exact runtime and save that finished a script
 - [ ] Horrified · Learn the rules from the table and rulebook into drafted game memory: profile, own-words rule sheet, rules logic with tests. #post-mvp <!-- rm:horrified-learn -->
 - [ ] Seats · Protocol version 2 with any mix of people, Buddies and empty seats, each Buddy seeing only its own seat. #post-mvp <!-- rm:multi-seat -->
 - [ ] Horrified · Play a cooperative game to the end with at least one person and two Buddies, then teach it with lessons and a guided first game. #post-mvp <!-- rm:horrified-play-teach -->
+- [ ] Imperial Assault · Choose the mod and plan Buddy as the Imperial player and campaign games master: mission rules, trigger points, both sides' win conditions, and running every Imperial unit. #post-mvp <!-- rm:imperial-assault-plan -->
 - [ ] Models · Let thinking models answer, then benchmark larger models. #post-mvp <!-- rm:thinking-models -->
 - [ ] Models · Give each game its own start-up sample turns and a list of models that pass its benchmark. #post-mvp <!-- rm:per-game-sample-turns -->
 - [x] Assistants · Build the local tools for a desktop assistant on the player's subscription (Claude, ChatGPT) to play as Buddy, with the same restricted question a local model gets. Tested with fakes only. #post-mvp <!-- rm:assistant-brain-tools -->
