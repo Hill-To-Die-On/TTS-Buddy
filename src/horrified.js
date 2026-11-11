@@ -210,6 +210,7 @@ export const defaultHorrifiedSettings = Object.freeze({
   perkCost: 10, // what playing a Perk card costs (it's gone once played)
   dawnFromTerror: 4, // play Break of Dawn from this Terror level
   blockFromTerror: 0, // spend Items to block hits from this Terror level (a defeated Hero adds Terror too)
+  focusBonus: 1.5, // how much more a Hero's own Monster's task counts than another's
   agree: true, // say yes when another Hero asks to take an Item or move this Hero
 });
 
@@ -262,13 +263,24 @@ const together = ctx => {
 };
 
 // Where this Hero could do something useful, and how much it is worth.
+// Heroes share out the Monsters: each one's own (by seat order) counts focusBonus times as much, so they don't all
+// chase the same task. Frankenstein and the Bride are one task.
+function focusOf(ctx, hero) {
+  const names = [...new Set(ctx.monsters.map(monster => monster.name === 'bride' ? 'frankenstein' : monster.name))].sort();
+  const index = ctx.state.heroes.findIndex(entry => entry.seat === hero.seat);
+  return names.length && index >= 0 ? names[index % names.length] : null;
+}
+
 function goals(ctx, hero, settings) {
   const { state } = ctx;
   const out = [];
-  const add = (space, value) => { if (space && kindOf(state)[space] && kindOf(state)[space] !== 'water') out.push({ space, value }); };
+  const focus = focusOf(ctx, hero);
+  let bonus = 1;
+  const add = (space, value) => { if (space && kindOf(state)[space] && kindOf(state)[space] !== 'water') out.push({ space, value: value >= settings.advance ? value * bonus : value }); };
   const red = sum(ctx, hero.items, 'red');
   const yellow = sum(ctx, hero.items, 'yellow');
   for (const monster of ctx.monsters) {
+    bonus = (monster.name === 'bride' ? 'frankenstein' : monster.name) === focus ? settings.focusBonus : 1;
     switch (monster.name) {
       case 'dracula':
         if (state.coffins.length && red >= 6) state.coffins.forEach(place => add(place, settings.advance));
@@ -308,7 +320,8 @@ function goals(ctx, hero, settings) {
       default:
     }
   }
-  for (const [space, ids] of Object.entries(state.itemsAt)) if (ids.length) add(space, worthOf(ctx, settings, ids));
+  bonus = 1;
+  for (const [space, ids] of Object.entries(state.itemsAt)) if (ids.length) add(space, worthOf(ctx, settings, ids, focus));
   for (const villager of state.villagers) add(villager.space, settings.villagerHome / 2);
   return out;
 }
@@ -340,11 +353,13 @@ function danger(ctx, space, settings, cache) {
   return total;
 }
 
-// What an Item is worth to the team: its colour's use on the tasks still to do.
-function itemWorth(ctx, settings, id) {
+// What an Item is worth: most for a colour this Hero's own Monster needs, less for one another task needs.
+const needsOf = { dracula: ['red', 'yellow'], mummy: ['yellow', 'red'], frankenstein: ['yellow', 'blue'], creature: ['red', 'blue', 'yellow'], wolfman: ['blue', 'red'], invisibleman: ['red'] };
+function itemWorth(ctx, settings, id, focus) {
   const colour = ctx.item(id)?.colour;
   if (!colour) return settings.pickupPerItem / 2;
-  return (cachedNeeds(ctx).has(colour) ? 1 : 0.25) * settings.pickupPerItem;
+  if (focus && needsOf[focus]?.includes(colour)) return settings.pickupPerItem;
+  return (cachedNeeds(ctx).has(colour) ? 0.5 : 0.25) * settings.pickupPerItem;
 }
 function cachedNeeds(ctx) {
   if (ctx.needs) return ctx.needs;
@@ -362,7 +377,7 @@ function cachedNeeds(ctx) {
   ctx.needs = needs;
   return needs;
 }
-const worthOf = (ctx, settings, ids) => (ids ?? []).reduce((total, id) => total + itemWorth(ctx, settings, id), 0);
+const worthOf = (ctx, settings, ids, focus) => (ids ?? []).reduce((total, id) => total + itemWorth(ctx, settings, id, focus), 0);
 
 function villagerGain(ctx, settings, villagerName, to) {
   const villager = ctx.state.villagers.find(entry => entry.name === villagerName);
@@ -385,7 +400,7 @@ function scoreAction(ctx, settings, action, cache) {
       if (pair && taught(ctx.state, 'frankenstein') && taught(ctx.state, 'bride')) return action.path?.length ? settings.advance + action.path.length : -1;
       return settings.advance + (action.moves?.length ?? 0) + (action.path?.length ?? 0);
     }
-    case 'pickup': return action.items?.length ? worthOf(ctx, settings, action.items) : settings.pickupPerItem;
+    case 'pickup': return action.items?.length ? worthOf(ctx, settings, action.items, ctx.me && focusOf(ctx, ctx.me)) : settings.pickupPerItem;
     case 'guide': return villagerGain(ctx, settings, action.villager, action.to);
     case 'move': return moveTo(action.to) + (action.with ?? []).reduce((total, villager) => total + villagerGain(ctx, settings, villager, action.to), 0);
     case 'share': {
@@ -401,7 +416,7 @@ function scoreAction(ctx, settings, action, cache) {
       return useful(taker) && !giverNeeds ? settings.shareUseful : -1;
     }
     case 'special':
-      if (action.special === 'pickup-adjacent') return action.items?.length ? worthOf(ctx, settings, action.items) : settings.pickupPerItem;
+      if (action.special === 'pickup-adjacent') return action.items?.length ? worthOf(ctx, settings, action.items, ctx.me && focusOf(ctx, ctx.me)) : settings.pickupPerItem;
       if (action.special === 'nudge') return action.villager ? villagerGain(ctx, settings, action.villager, action.to) : -1;
       return action.to ? moveTo(action.to) : -1;
     case 'perk': return scorePerk(ctx, settings, action, cache, moveTo);

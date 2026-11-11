@@ -168,3 +168,11 @@ test('labels and the status line name each seat, its controller and its Hero', (
   assert.match(asked.prompt, /Blue \(Buddy, the Scientist\) wants to take your red 4\. It needs your yes\./);
   assert.deepEqual(asked.letters, ['A', 'B']);
 });
+
+test('it guides a Villager in the next space home when it stands in their home', () => {
+  // The Explorer is at the Camp; Maria, whose home is the Camp, waits at the West Bridge next door.
+  engine.newGame({ seed: 5, seats: [{ colour: 'Green' }, { colour: 'Blue' }], monsters: ['dracula'], startItems: 0, at: { heroes: ['Camp', 'Institute'], villagers: { Maria: 'West Bridge' } } });
+  const view = validateHorrifiedSeatView(engine.view('Green'), 'Green');
+  const chosen = view.legalActions.find(action => action.id === chooseHorrifiedRules(view));
+  assert.deepEqual([chosen.type, chosen.villager, chosen.to], ['guide', 'Maria', 'Camp']);
+});

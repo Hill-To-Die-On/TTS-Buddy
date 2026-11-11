@@ -244,3 +244,16 @@ test('--seats is read as colour=role pairs, with a Buddy seat able to name its p
   assert.throws(() => parseSeats('Red=robot'), /"Red=robot" is not a seat\. Write each as Colour=person, Colour=buddy or Colour=empty, for example Red=person,Blue=buddy\./);
   assert.throws(() => parseSeats('Plaid=person', ['Red']), /Plaid is not a seat colour\. The colours are Red\./);
 });
+
+test("Buddy's own pause stops every seat even when the table itself is still running", async () => {
+  const fake = sharing({ Blue: 'buddy', Yellow: 'buddy' });
+  const { session, sent } = setup(fake);
+  session.pause();
+  for (let i = 0; i < 3; i++) await session.tick();
+  assert.equal(fake.public().status, 'running');
+  assert.equal(fake.acts.length, 0);
+  assert.ok(!sent.some(request => request.op === 'view'));
+  session.resume();
+  await session.tick();
+  assert.equal(fake.acts.length, 1);
+});
