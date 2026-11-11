@@ -29,6 +29,12 @@ All as the contract says, with these details:
   - `consent` or `decision`: when set, these are the only entry;
   - `learn`: the first person seat is asked an Item's number.
 - `monsters`: the chosen Monsters.
+- `map`: what anyone can see on the board and mats, so a player can plan from the view:
+  - `spaces`: each space's kind (`place`, `street`, `bridge` or `water`);
+  - `paths` (lit) and `waterPaths` (the Creature only), each a pair of spaces; `bridges`;
+  - `homes`: each Villager's safe place;
+  - `heroes`: each Hero's actions, start and special;
+  - `tasks`, for the Monsters in this game only: start, where to advance, what to spend, the targets (coffins, boat path, cure spots, evidence places, humanity targets) and what defeats them.
 - `state`:
   - `terror` and `terrorMax` (7, the skull), and `frenzy`;
   - `monsters`: `{space, defeated}` for each Monster;
@@ -59,12 +65,14 @@ The order of the decks and of the bag never appears in any view.
 | `defeat` | `monster`, `items` |
 | `special` | `to`, or `from` (Archaeologist), or `villager`/`hero` with `to` (Professor) |
 | `end` | (ends the Hero Phase; the Monster Phase follows) |
-| `perk` | `card`, `perk`, `text`; one action per way of playing it |
+| `perk` | `card`, `perk`, and where it sends whom: `to` (a space), `path`, `hero`, `monster`, `place` (putting a Monster), `heroes` (gather), `fromHero`/`toHero` (delivery) and `items`; one action per way of playing it. The Perk's text is in the Hero's Perk list, not on each action. |
 | `pass` | (no Perk for now) |
 | `consent` | `answer`: `yes` or `no` |
 | `answer` | `option` |
 
-An action that moves or takes from another seat's Hero carries `needsConsentFrom: <colour>`.
+An action that moves or takes from another seat's Hero carries `needsConsentFrom: <colour>`. Only `share` carries Hero numbers in `from` and `to`; elsewhere `to` is always a space. Wherever an action carries Hero numbers it also carries their seats: `heroSeat`, `fromSeat`, `toSeat` and `heroSeats`. Moves and Frankenstein or Bride lessons with a path carry `to` as well.
+
+A seat view stays under 48 KB. A Hero holding many Perks can have hundreds of ways to play them; past 46 KB the agent offers fewer Perk choices, first those needing another player's yes, then the last choices of whichever Perk has the most. `trimmed` says how many were left out (0 normally).
 
 ## Consent
 
