@@ -22,7 +22,7 @@ Defaults: 3 GB of graphics memory kept free per game (Signal Run and Flamme Roug
 
 ## Desktop Assistants (Planned)
 
-2026-11-11 · The User's ruling: Buddy should be able to use a desktop assistant on the player's own subscription, such as Claude or ChatGPT, when a local model isn't appropriate, isn't available or the PC isn't powerful enough. It may also be the only workable player for much more complex games. The design is in [desktop assistants](../../docs/desktop-assistants.md). The assistant answers the same lettered question a local model gets, either through local tools (preferred) or by clicking a button on a plain page with desktop control. It never controls Tabletop Simulator itself, because the first desktop-control test (M0) couldn't drag pieces. Each game will say how strong a player it needs. Nothing is built yet.
+2026-11-11 · The User's ruling: Buddy should be able to use a desktop assistant on the player's own subscription, such as Claude or ChatGPT, when a local model isn't appropriate, isn't available or the PC isn't powerful enough. It may also be the only workable player for much more complex games. The design is in [desktop assistants](../../docs/desktop-assistants.md). The assistant answers the same lettered question a local model gets, either through local tools (preferred) or by clicking a button on a plain page with desktop control. It never controls Tabletop Simulator itself, because the first desktop-control test (M0) couldn't drag pieces. Each game will say how strong a player it needs. Nothing is built yet. On the development PC, Claude and Codex are both set up with desktop control (The User, 2026-11-11), so they are the first assistants to try.
 
 ## Tutorial Mode
 

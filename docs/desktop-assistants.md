@@ -53,7 +53,7 @@ If an assistant stops answering mid-game, Buddy pauses and says so. The player c
 
 ## To find out in a spike
 
-- Which desktop apps can use a local tool server today, and how each is set up. Claude's desktop app and Claude Code are the first to try, then ChatGPT's desktop app.
+- Which desktop apps can use a local tool server today, and how each is set up. Claude and Codex are the first to try: on the development PC both are already set up with desktop control, so the button page can be tried with either as soon as it exists.
 - Whether an assistant will keep the tool loop going for a whole race without the player having to nudge it, and how long the "wait for Buddy's next decision" tool should block.
 - How long a decision takes, and whether usage limits get in the way over a full race.
 - For the desktop-control route: whether each assistant reads the page and clicks the right button reliably, and how long that takes.
