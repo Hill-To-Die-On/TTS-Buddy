@@ -1,0 +1,131 @@
+# Imperial Assault tactics
+
+The tactical rules for Imperial Assault: movement, line of sight, counting spaces, attacks, conditions, activations and rounds, placing, deploying and reinforcing, and the list of legal choices. Pure Lua with no Tabletop Simulator calls, Lua 5.2 compatible, like the Flamme Rouge and Horrified rules. The rules decide what is legal and what happens; a player (Buddy or a person) only chooses from `IATactics.legal(state)`.
+
+**Trust: drafted.** Written from memory of the Rules Reference Guide, in our own words, against the rules coverage list (`../rules-coverage.md`). The dice faces come from the mod's own dice table. Nothing else has been checked against the cards or the books yet: the guide is not cached on this PC. Every unit stat is marked to confirm.
+
+Missions are not here. When to deploy, objectives, briefings and win conditions belong to the mission script, which calls `deploy`, `reinforce` and `place`, hooks the end of each round, and reads what happened from `state.log`.
+
+## Files
+
+Load in this order (also in `files.json`): the map loader `../maps/map.lua`, then `dice.lua`, `units.lua`, `map.lua`, `sight.lua`, `rules.lua`. They add to one global table, `IATactics`.
+
+| File | What it holds |
+|---|---|
+| `dice.lua` | The six dice as data (the mod's faces), rolling from a supplied random function, adding up a roll |
+| `units.lua` | Deployment cards and heroes as data |
+| `map.lua` | The adapter from Buddy's map format, edges and doors, legal steps, movement, the rule switches |
+| `sight.lua` | Line of sight, adjacency, counting spaces |
+| `rules.lua` | The state, activations, attacks, conditions, damage, rounds, placing, deploying, reinforcing, legal choices, the state check |
+
+Tests, all Lua suites run with Fengari:
+
+| Suite | Marker | Covers |
+|---|---|---|
+| `test/ia-tactics.lua` | `Imperial Assault tactics tests passed` | the map adapter, movement, units, activations, rounds, interacting, legal choices |
+| `test/ia-tactics-sight.lua` | `Imperial Assault line of sight tests passed` | line of sight and counting, single lines and whole figures |
+| `test/ia-tactics-attack.lua` | `Imperial Assault attack tests passed` | dice, attacks, surges, conditions, damage, wounding |
+| `test/ia-tactics-coverage.lua` | `Imperial Assault rules coverage tests passed` | one test for each rule id in `../rules-coverage.md`, on its own position, mostly on the training yard |
+| `test/ia-tactics-skirmish.lua` | `10 seeded Imperial Assault skirmishes passed` | ten seeded skirmishes to the end with random legal choices (about 25 seconds) |
+
+## The grid format
+
+Maps are written in **Buddy's map format, `../maps/FORMAT.md`**, and read through its loader `IAMap`. `IATactics.buildMap` is a thin adapter: it takes a definition as given to `IAMap.define` (only `rows` is required) and builds the rules' own map. `IATactics.new{map=IAMap.maps['training-yard'], ...}` works as it is.
+
+Two additions the format does not have yet, written in its own notation, **proposed for FORMAT.md**:
+- `impassable = {'9,6 S', '10,6 S'}`: impassable edges, such as a railing or a ledge. They stop movement but not sight.
+- A door's `at` may be a list, `{'5,2 S', '6,2 S'}`, for a door wider than one square.
+
+How the rules read a map:
+- Squares are `(x, y)` from `(1, 1)` at the north-west. Corners are `(x, y)` from `(0, 0)`; square `(x, y)` spans corners `(x-1, y-1)` to `(x, y)`. Sight lines run between corners.
+- A wall, a closed door or the map edge stops movement, adjacency, counting and sight. An impassable edge stops movement only.
+- Terminals, crates, mission tokens and objectives can be interacted with from their own square or next to it. A point with `blocks=true` makes its square one no figure may enter, though sight passes over it (UNSURE). Entrances and deployment points are kept for deploying.
+- Figures stand on an anchor square (their north-west square) with a footprint `w` by `h`. Position keys are `'x,y'` for small figures and `'x,y:wxh'` otherwise.
+
+## Using it
+
+```lua
+local s = IATactics.new{map=IAMap.maps['training-yard'], mode='campaign', threat=0, threatLevel=3, groups={
+  {id='fenn', side='rebel', unit='fenn', figures={{id='fenn', at={1,4}}}},
+}}
+IATactics.deploy(s, {id='troopers', unit='stormtrooper', point='green', ready=true})
+local choices = IATactics.legal(s)                         -- each has a type, its parameters and a key
+IATactics.act(s, choices[1], {random=myRandom, endOfRound=missionEndOfRound})
+assert(IATactics.check(s) == nil)                          -- nil means the state is legal
+```
+
+Choice types: `activate`, `move`, `spend`, `strain`, `attack`, `interact`, `rest`, `recover`, `special`, `surges`, `ordered`, `end` (described at the top of `rules.lua`). Also: `reach`, `sight`, `distance`, `adjacent`, `targets`, `place`, `deploy`, `reinforce`, `heroesDown`, `addGroup`, `point`, `copy`, `lastSide`. `random(n)` returns 1 to n. `endOfRound(s, round)` runs during the status phase, after cards are readied and before threat rises. `s.allow` lists what Imperial figures may interact with in a campaign.
+
+## Rules covered by passing tests
+
+Every rule id in `../rules-coverage.md` has a test in `test/ia-tactics-coverage.lua`, except R6 (no extra-attack ability is built yet), A9 (rerolls), A11 (attribute tests) and S1 to S4 (the mission layer). Beyond the list, the other suites cover:
+- **Movement**: hostile figures costing 1 more to enter and never charging for being next to them; walls, closed doors, impassable edges; Mobile and Massive; large figures sliding, turning, blocked by narrow gaps and figures.
+- **Line of sight**: walls crossed, grazed at their end, or run along; lines starting or ending on a wall; lines along edges and through corners of figures; round the inside corner of an L-shaped room; diagonal neighbours across a wall end; large targets partly in view; the quick wall test checked against the general one in 9,280 cases.
+- **Attacks**: every affordable set of surge abilities, costs over 1, pierce from the weapon and from surges, blast on every other adjacent figure, conditions only with damage, focus gained from a surge, heroes recovering strain with a surge.
+- **Legal choices**: every offered choice accepted and leaving a legal state, keys all different, illegal choices refused without changing anything; ten seeded skirmishes on two maps, random and aggressive, light and heavy, checked after every choice, with a seed replaying exactly.
+
+## UNSURE: our readings, to confirm
+
+Where the coverage list marks a rule "check", or says nothing, this is what the rules do now.
+
+1. **Hostile figures and movement.** The original brief asked for extra cost for squares *next to* hostile figures. Imperial Assault (and the list, M8) charges 1 more to *enter* a hostile figure's square; a figure may pass through, and no figure ends on another. Being next to one costs nothing.
+2. **Diagonals (M6).** Refused when any wall touches the shared corner, even one that only ends there; and, by default, refused past a square the step could not enter (blocking, impassable, no square). `IATactics.RULES.diagonalPastTerrain = true` switches to the other reading, where only walls stop a diagonal. Figures never stop a diagonal step.
+3. **Impassable terrain (M5, L5)** stops movement, not sight. Counting spaces passes over it (G1 leaves this open).
+4. **Counting spaces (G1)** goes as a figure would move: round walls, closed doors and blocking terrain, and not diagonally past them; through figures and other terrain.
+5. **Sight lines touching figures (L4).** A line along the edge of a figure's or blocking square, or through its corner, is clear, even between two such squares, so three figures in a column do not block sight past them. This follows the rule literally; the consequence is surprising and worth checking first.
+6. **Sight lines touching walls** are blocked anywhere between their ends, including grazing the end of a wall. A line may start or end on a wall; it is judged as leaving or entering the figure's square from just inside the corner.
+7. **The two target corners (L1)** must share an edge of one target square.
+8. **Symmetry (L7) does not hold.** Corner to two corners is not reciprocal: on the yard, 4 of 91 sampled pairs see one way only (5,3 and 12,4; 5,3 and 3,6; 5,7 and 8,3; 7,6 and 9,8). From 7,6 the attacker's south-west corner lies west of the wall end at corner (7,6) and both lines pass under the wall; from 9,8 every pair of 7,6's corners includes that wall end. If the game means sight to be symmetric, the reading of L1 or of touching walls must change.
+9. **Adjacent figures always have sight** of each other unless a wall separates them (L6).
+10. **Reach (G3)** needs sight as well as 2 spaces.
+11. **Stunned (C3)** stops attacks and movement points; other actions are allowed.
+12. **Bleeding (C4)** strikes after each action, except the action that discards it.
+13. **Weakened (C5)** is 1 fewer surge attacking and 1 fewer block defending. The least certain condition.
+14. **Hidden (C2)** takes 2 off the accuracy of attacks against it, which does nothing to melee; a hidden attacker gains 1 surge and is then revealed.
+15. **What needs damage (A8):** stun, bleed, weaken and blast need at least 1 damage dealt; focus and recovering strain need only a hit.
+16. **Blast (A10)** hits every other figure next to the target, friend or foe, the attacker included.
+17. **Heroes recovering strain** with 1 surge is always open to heroes, once an attack.
+18. **Repeating actions (R5):** any action twice except attack, so rest and special actions too.
+19. **Wounded heroes (H2, H3)** keep their conditions and their strain (up to the wounded endurance), and keep two actions. A withdrawn hero leaves the map.
+20. **Two-hero campaigns**: a group may have two activations a round; sides alternate between them. Whether each of two heroes really activates twice is to confirm.
+21. **Large figures (M12, L8)**, simplified: they slide a square at a time keeping their shape, each square making a legal step, paying the extra costs once if any square entered is difficult or holds a hostile figure; a 2 by 1 base can turn a quarter about one of its squares for 1 point. Sight from and to any of their squares.
+22. **Massive** is treated like Mobile for movement: no extra costs, may pass through figures and blocking terrain, may not stop there. Pushing is not modelled.
+23. **Interacting (I2 to I4)**: Rebel figures with anything; crates by heroes; Imperial figures in a campaign only with what the mission allows (`s.allow`), and in a skirmish with anything (that half UNSURE). Crates are taken (removed); terminals and tokens are reported to the mission.
+24. **Terminals that block** (`blocks=true`): no figure may enter, sight passes over.
+25. **Deploying (D1, D2, D5)**: figures go on the free squares nearest the point, counted as spaces are, ties north then west. A group deployed in the activation phase waits for the next round; one deployed in the end-of-round effects is ready for it.
+26. **The Imperial Officer's order** is our reading of the card: another friendly figure within 2 spaces moves at once with movement points equal to its speed.
+
+Not covered yet: pushing, Cleave, rerolls (so Squad Training), extra attacks (R6), attribute tests (A11), hero abilities, class and command cards, hazardous terrain, and every card ability marked `implemented=false` in `units.lua`.
+
+## The dice: memory against the mod
+
+The faces in `dice.lua` are the mod's, in its order. Our first draft from memory, as sets of faces, compared:
+
+| Die | Agreed | Memory had | The mod has |
+|---|---|---|---|
+| Red | all six | | |
+| Black | all six | | |
+| Blue | 3 accuracy 1 damage 1 surge; 3 accuracy 2 damage; 5 accuracy 1 damage | 4 accuracy 1 damage; 2 accuracy 1 damage 1 surge; 2 accuracy 2 damage | 4 accuracy 2 damage; 2 accuracy 1 surge (no damage); 2 accuracy 1 damage |
+| Green | five faces | 3 accuracy 1 damage 1 surge | 1 accuracy 1 surge (no damage) |
+| Yellow | 1 surge; 1 accuracy 2 damage; 2 accuracy 1 damage | 1 damage 1 surge; 1 accuracy 1 surge; 1 accuracy 1 damage | 1 accuracy 1 damage 1 surge; 2 accuracy 1 surge; 1 accuracy 1 damage 2 surges |
+| White | blank, block, evade, block and evade, dodge | a second evade | a second block and evade |
+
+## Unit stats to confirm
+
+All from memory, every one to confirm against the card.
+
+| Unit | Group | Cost | Health | Speed | Defence | Attack | Surges | Abilities |
+|---|---|---|---|---|---|---|---|---|
+| Stormtrooper | 3 | 6 (2) | 3 | 4 | black | ranged blue, green | +1 damage; +2 accuracy | Squad Training (not built) |
+| Elite Stormtrooper | 3 | 9 (3) | 5 | 4 | black | ranged blue, green | +2 damage; +2 accuracy | Squad Training (not built) |
+| Imperial Officer | 1 | 2 (2) | 3 | 4 | white | ranged blue, yellow | +1 damage; +2 accuracy | Order (built) |
+| Probe Droid | 1 | 3 (3) | 5 | 4 | black | ranged green, yellow | +1 damage; +2 accuracy | Self-Destruct (not built) |
+| Royal Guard | 2 | 8 (4) | 5 | 4 | black | melee red, yellow | +1 damage; bleed | Guardian (not built) |
+| E-Web Engineer | 1 | 5 (5) | 5 | 3 | black | ranged blue, red, yellow | pierce 2; +1 damage | none listed |
+| Nexu (2 by 1) | 1 | 6 (6) | 6 | 6 | white | melee red, yellow | bleed; +1 damage | none listed |
+| AT-ST (2 by 2, Massive) | 1 | 14 (14) | 15 | 4 | black | ranged red, red, green | blast 2; +2 damage | Massive (built) |
+| Fenn Signis | hero | | 12, endurance 4 | 4 | black | ranged blue, green | +1 damage; +2 accuracy | none listed |
+| Gaarkhan | hero | | 13, endurance 4 | 4 | black | melee red, yellow | +1 damage; stun | none listed |
+| Diala Passil | hero | | 10, endurance 5 | 4 | white | melee green, yellow, Reach | +1 damage; stun | none listed |
+
+Costs are the deployment cost with the reinforcement cost in brackets. The wounded side is drafted as 1 less endurance and speed 3 for each hero.

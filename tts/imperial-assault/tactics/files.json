@@ -1,0 +1,8 @@
+[
+  "tts/imperial-assault/maps/map.lua",
+  "tts/imperial-assault/tactics/dice.lua",
+  "tts/imperial-assault/tactics/units.lua",
+  "tts/imperial-assault/tactics/map.lua",
+  "tts/imperial-assault/tactics/sight.lua",
+  "tts/imperial-assault/tactics/rules.lua"
+]
