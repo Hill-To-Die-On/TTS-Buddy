@@ -48,6 +48,32 @@ The orchestrating session reviews the result before anything is trusted.
 
 **E. Teach.** Lessons and a guided first game from Buddy's own rule sheet, tried by someone who doesn't know the game. The User has never played it, so that's a real test.
 
+## Progress
+
+**Stage A, survey: done on 11 November 2026.** The full findings are in [the survey notes](notes/horrified-survey.md).
+- **Survey:** Universal Monsters was already unpacked, and the game hadn't been started. A survey-only agent attached without touching any of the mod's 135 globals. The whole table fitted in one survey page: 103 objects, 22 KB, 0.4 seconds.
+- **The mod still worked:** its three dice rolled normally with Buddy attached.
+- **Table put back:** afterwards it matched the starting snapshot exactly, and nothing was saved.
+- **The mod's own scripts:**
+  - Unpacking a set turns every seated player into a spectator.
+  - "Start Game" shuffles, draws the 12 items and deals a Perk card only to seated players, so a Buddy seat would get none.
+  - A piece dropped in the teleporter zone goes to its fixed place.
+- **Public and hidden:** almost everything is public, because Perks and items stay face up and players are told to discuss their Perks. Only the order of the decks and what's left in the item bag are hidden. That makes it a gentle first multi-player game for hidden information.
+
+**Stage B, first part: drafted.**
+- `tts/workshop/survey.lua` is a game-independent survey. It pages any table into compact JSON and leaves out hidden things (deck and bag contents, face-down cards, hand zones) unless asked.
+- `tts/horrified/profile.lua` is the drafted table profile. Every mapping records how it was worked out and how sure it is. Seats, heroes, villagers, decks, markers and most monster pieces are high confidence. Some mats and tokens are medium, and a few tokens are unidentified.
+- `tts/horrified/rule-sheet.md` is Buddy's own-words rule sheet, about two pages, marked drafted.
+- `tts/horrified/rules-coverage.md` lists 40 rules the rules logic must cover, each with a test position.
+- **Not mapped yet:** the 30 Monster cards and 20 Perk cards (unnamed in the mod), most item strengths, and which board spaces connect. These need the card, token and board images.
+
+**What multi-player play will need from the protocol.**
+- Seats as a list of colours, each with its fixed hero.
+- The current seat and its phase in the view, and a `seat` field on every action.
+- Decisions the current player makes, addressed to their seat.
+- A yes from the owning seat before Buddy moves another player's hero or items.
+- Perk cards playable outside a player's own turn.
+
 ## Done means
 
 - A game of Universal Monsters played to its end with at least one person and two Buddies, with no manual repair.

@@ -112,7 +112,7 @@ The launcher tests need `NoDefaultCurrentDirectoryInExePath` unset in shells tha
 
 Checked on 10 November 2026 on the development PC, with TTS 14.2.2 and the Workshop game Flamme Rouge [ENG] [RUS] freshly loaded in Singleplayer. The design is in the [build plan](workshop-attach.md).
 
-**Automated.** On the merged branch, `npm test` passed 215 Node tests and every Lua suite. The 8 benchmark harness tests are skipped there and pass when run on their own. They cover:
+**Automated.** On the merged branch, `npm test` passed 215 Node tests (8 benchmark tests are skipped there) and every Lua suite. The 8 benchmark harness tests are skipped there and pass when run on their own. They cover:
 - the execute-and-return transport against a mock TTS endpoint, including an error message, a late reply, a wrong call ID and a timeout;
 - table recognition, checked against the real Signal Run script;
 - the Flamme Rouge view validator, both Buddies and the session loop, with a whole simulated race driven to the finish;
@@ -168,6 +168,8 @@ One bug showed up: typing `stop` straight after the finish lost the last round a
 - The on-screen buttons worked when clicked: the race was started and the riders confirmed from them.
 - Buddy wasn't running when the race was started. The table accepted start and ready anyway, because Buddy's helper was still loaded from an earlier check, and then nothing placed Buddy's riders. Starting Buddy afterwards made it join the race in progress and carry on correctly. The table shouldn't offer its buttons when Buddy isn't connected.
 - The developer's report: neck and neck until the end, then they shot ahead. The history shows why. Buddy's Rouleur led for most of the race and took an exhaustion card in 11 of 14 rounds, so it ran out of good cards. Buddy's Sprinteur played a 2 in each of the last five rounds, holding its 9s for a final stretch it never reached.
+
+**Signal Run on-screen text.** On 11 November the em dashes were taken out of Signal Run's table text ("Signal Run: start a new match", "Human N, Buddy N | Deck ...", "LAST / none"), with tests that no table text contains one. The rebuilt save's SHA-256 is `bc62cf10c60854c77534a6c40d6764e07a2afda891a12f42433e89cf43356717`. It differs from the live-tested saves above only in that text.
 
 **Not checked by a person yet.**
 - How the riders sit in the turns, by eye. The numbers match.

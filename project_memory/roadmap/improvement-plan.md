@@ -68,7 +68,7 @@ The private 0.1.0 ZIP contains the exact runtime and save that finished a script
 - [ ] Game memory · Keep a folder per game with its rules, table profile, lessons, learnings and tested players, and load it at start-up. #post-mvp <!-- rm:game-memory -->
 - [ ] Game memory · Tune Flamme Rouge's strategy settings against the rules engine, keeping only changes that win more, and load them next time. #post-mvp <!-- rm:game-memory-learnings -->
 - [ ] Game memory · Learn an unknown game: survey, own-words rule sheet, drafted rules logic with tests, guided first game, trust levels. #post-mvp <!-- rm:game-memory-learn-new-game -->
-- [ ] Horrified · Survey the Workshop box with Universal Monsters unpacked and attach Buddy alongside the mod's scripts. #post-mvp <!-- rm:horrified-survey -->
+- [x] Horrified · Survey the Workshop box with Universal Monsters unpacked and attach Buddy alongside the mod's scripts. #post-mvp <!-- rm:horrified-survey -->
 - [ ] Horrified · Learn the rules from the table and rulebook into drafted game memory: profile, own-words rule sheet, rules logic with tests. #post-mvp <!-- rm:horrified-learn -->
 - [ ] Seats · Protocol version 2 with any mix of people, Buddies and empty seats, each Buddy seeing only its own seat. #post-mvp <!-- rm:multi-seat -->
 - [ ] Horrified · Play a cooperative game to the end with at least one person and two Buddies, then teach it with lessons and a guided first game. #post-mvp <!-- rm:horrified-play-teach -->
