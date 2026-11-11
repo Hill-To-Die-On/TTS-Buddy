@@ -58,12 +58,37 @@ export const builtInPacks = {
   },
 };
 
+// Learned packs: games Buddy learned with its tools and a person's checking (docs/horrified.md). Their parts are in
+// the repository too, but start at drafted and only move up as they are tested and played.
+export const learnedPacks = {
+  horrified: {
+    game: 'horrified',
+    title: 'Horrified',
+    workshopId: '3455832020',
+    get fingerprint() { return readProfile('tts/horrified/profile.lua'); },
+    parts: [
+      { id: 'profile', kind: 'profile', title: 'Table profile', source: 'learned', trust: 'drafted', paths: ['tts/horrified/profile.lua'],
+        createdAt: '2026-11-11', basis: 'Drafted from a survey of the unpacked Universal Monsters table; not yet checked in a played game.' },
+      { id: 'data', kind: 'data', title: 'Cards and board', source: 'learned', trust: 'drafted', paths: ['tts/horrified/data.lua'],
+        createdAt: '2026-11-11', basis: "Monster and Perk cards, the board and the mats, read from the mod's cached images. 29 of 39 Item kinds are still unknown." },
+      { id: 'rules', kind: 'rules', title: 'Rules', source: 'learned', trust: 'drafted', paths: ['tts/horrified/rule-sheet.md', 'tts/horrified/rules.lua'],
+        createdAt: '2026-11-11', basis: "A rule sheet in Buddy's own words, and rules logic for 1 to 5 Heroes written test-first from it." },
+      { id: 'rules-tests', kind: 'rules-tests', title: 'Rules tests', source: 'learned', trust: 'drafted',
+        paths: ['tts/horrified/rules-coverage.md', 'test/horrified-rules.lua', 'test/horrified.lua'],
+        createdAt: '2026-11-11', basis: 'The 40 rules on the coverage list and 20 seeded whole games, run by npm test.' },
+    ],
+  },
+};
+
+export const knownPacks = { ...builtInPacks, ...learnedPacks };
+
 export function builtInPack(game) {
   const pack = builtInPacks[game];
   return pack ? { ...pack, fingerprint: pack.fingerprint } : null;
 }
 
-// A game Buddy keeps memory for without a built-in pack: only what it learned.
+// A game's pack, built in or learned, or for a game with neither, an empty one holding only what Buddy learns.
 export function packFor(game, title = game) {
-  return builtInPack(game) ?? { game, title, workshopId: null, fingerprint: null, parts: [] };
+  const pack = knownPacks[game];
+  return pack ? { ...pack, fingerprint: pack.fingerprint } : { game, title, workshopId: null, fingerprint: null, parts: [] };
 }

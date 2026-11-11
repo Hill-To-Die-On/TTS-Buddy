@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { GameMemory } from '../src/game-memory.js';
-import { builtInPack, builtInPacks, profileFingerprint } from '../src/game-packs.js';
+import { GameMemory, describeMemory } from '../src/game-memory.js';
+import { builtInPack, builtInPacks, knownPacks, learnedPacks, packFor, profileFingerprint } from '../src/game-packs.js';
 
 // Signal Run and Flamme Rouge as built-in packs (docs/game-memory.md, first step 2): their existing files,
 // described where they already are, each part reviewed.
@@ -49,4 +49,32 @@ test('opening a built-in game puts every part in its index as built in and revie
     ['Rules tests', 'built-in', 'reviewed'], ['Lessons', 'built-in', 'reviewed'],
   ]);
   assert.equal(memory.index.workshopId, '1203556563');
+});
+
+// Horrified is a learned pack: Buddy drafted its parts with its tools, so each is learned and drafted, kept in the
+// repository with the code, and never deleted by a reset.
+test('Horrified is a learned pack whose parts are drafted and point at files that exist', t => {
+  const pack = learnedPacks.horrified;
+  assert.equal(pack.title, 'Horrified');
+  assert.equal(pack.workshopId, '3455832020');
+  assert.deepEqual(pack.parts.map(part => [part.id, part.source, part.trust]), [
+    ['profile', 'learned', 'drafted'], ['data', 'learned', 'drafted'], ['rules', 'learned', 'drafted'], ['rules-tests', 'learned', 'drafted'],
+  ]);
+  for (const part of pack.parts) for (const path of part.paths) assert.ok(existsSync(join(root, path)), path);
+  assert.equal(packFor('horrified').title, 'Horrified');
+  assert.equal(builtInPack('horrified'), null, 'it is not a built-in pack');
+  assert.ok(packFor('horrified').fingerprint.guids > 10);
+  assert.deepEqual(Object.keys(knownPacks), ['signal-run', 'flamme-rouge', 'horrified']);
+
+  const home = mkdtempSync(join(tmpdir(), 'tts-buddy-packs-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const memory = GameMemory.open({ home, pack: packFor('horrified') });
+  assert.deepEqual(memory.parts.map(part => [part.title, part.source, part.trust]), [
+    ['Table profile', 'learned', 'drafted'], ['Cards and board', 'learned', 'drafted'], ['Rules', 'learned', 'drafted'], ['Rules tests', 'learned', 'drafted'],
+  ]);
+  assert.deepEqual(memory.learnedParts(), [], 'the pack parts are not things a reset removes');
+  memory.appendHistory({ game: 'horrified', type: 'finish' });
+  assert.deepEqual(memory.reset(), []);
+  assert.equal(GameMemory.open({ home, pack: packFor('horrified') }).parts.length, 5);
+  assert.match(describeMemory(memory)[1], /^Table profile: learned, in the game pack, drafted\. /);
 });

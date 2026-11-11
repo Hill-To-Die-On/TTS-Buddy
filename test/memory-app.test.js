@@ -278,11 +278,86 @@ test('--forget-game asks for a typed yes, then deletes the game folder and nothi
   assert.deepEqual((await manage(t, home, ['--forget-game', 'flamme-rouge'])).lines, ['Buddy has no memory of Flamme Rouge on this PC, so there is nothing to forget.']);
   const unknown = await manage(t, home, ['--forget-game', 'chess']);
   assert.equal(unknown.code, 1);
-  assert.deepEqual(unknown.lines, ["Buddy has no memory of a game called chess. Games it knows: signal-run, flamme-rouge."]);
+  assert.deepEqual(unknown.lines, ["Buddy has no memory of a game called chess. Games it knows: signal-run, flamme-rouge, horrified."]);
   const missing = await manage(t, home, ['--forget-game']);
   assert.equal(missing.code, 1);
-  assert.deepEqual(missing.lines, ['Say which game, for example --forget-game flamme-rouge. Games Buddy knows: signal-run, flamme-rouge.']);
+  assert.deepEqual(missing.lines, ['Say which game, for example --forget-game flamme-rouge. Games Buddy knows: signal-run, flamme-rouge, horrified.']);
   const traversal = await manage(t, home, ['--forget-game', '..']);
   assert.equal(traversal.code, 1);
   assert.ok(existsSync(home));
+});
+
+// Horrified through the launcher (docs/multi-seat.md), against the real table agent on the Lua session's fake
+// table: recognised after the Flamme Rouge agent says no, seats set with --seats, the Monsters with --monsters,
+// three Buddy seats and a person, its own memory folder and history, and an Item number kept in memory.
+test('start-buddy --seats plays Horrified on version 2 with three Buddies and a person, to the end', async t => {
+  const { RealHorrified } = await import('./real-horrified.mjs');
+  const { validateHorrifiedSeatView, chooseHorrifiedRules } = await import('../src/horrified.js');
+  const home = tempDir(t);
+  const real = await RealHorrified.create();
+  const fromNode = [];
+  const agent = { handle: request => { fromNode.push(request); return real.handle(request); } };
+  const { stdin, lines, run } = await launch(t, agent, {
+    home, argv: ['--local', '--baseline', '--seats', 'Red=person,Blue=buddy,Yellow=buddy,Orange=buddy', '--monsters', 'dracula,creature'],
+  });
+  await until(() => lines.some(line => /^Seats: /.test(line)), 'the seats');
+  stdin.write('start\n');
+  await until(() => lines.includes('The table accepted start.'), 'the start');
+  const unknown = real.public().state.unknownItems[0];
+  stdin.write(`learn ${unknown.name} 4\n`);
+  let moves = 0;
+  let doneAt = -1;
+  const person = setInterval(() => {
+    const pub = real.public();
+    if (pub.phase !== 'playing' || pub.busy) return;
+    const asked = pub.waitingFor.find(wait => wait.seat === 'Red' && (wait.kind === 'decision' || wait.kind === 'consent'));
+    if (asked) return real.click('Red', asked.kind === 'decision' ? 'Red|opt:1' : 'Red|yes');
+    if (pub.turn?.seat !== 'Red' || pub.revision === doneAt) return;
+    if (moves < 2) {
+      moves++;
+      const view = validateHorrifiedSeatView(real.view('Red'), 'Red');
+      const plain = view.legalActions.filter(action => !action.needsConsentFrom && !['perk', 'end', 'pass'].includes(action.type));
+      const id = plain.length ? chooseHorrifiedRules({ ...view, legalActions: plain }) : null;
+      const n = view.legalActions.findIndex(action => action.id === id) + 1;
+      if (n > 0) real.click('Red', `Red|a:${n}`);
+    } else {
+      moves = 0;
+      doneAt = pub.revision;
+      stdin.write('done\n');
+    }
+  }, 5);
+  t.after(() => clearInterval(person));
+  await until(() => lines.some(line => /^Horrified is over: /.test(line)), 'the end of the game', 240_000);
+  clearInterval(person);
+  stdin.write('memory\n');
+  await until(() => lines.some(line => /^What Buddy knows about Horrified/.test(line)), 'the memory lines');
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+
+  assert.ok(lines.includes('Seats: Red person (the Mayor), Yellow Buddy (the Archaeologist), Green empty, Blue Buddy (the Scientist), Purple empty, Pink empty, Orange Buddy (the Inspector).'), lines.filter(l => /^Seats/.test(l)).join('\n'));
+  assert.match(lines.find(line => /^Buddy joined Horrified/.test(line)), /^Buddy joined Horrified \(deterministic, table agent horrified-agent\/1\)\. Commands: start, seats, /);
+  assert.ok(lines.includes('Blue (Buddy, the Scientist) will use the rules-based player.'));
+  assert.ok(lines.includes('Table profile: learned, in the game pack, drafted. Drafted from a survey of the unpacked Universal Monsters table; not yet checked in a played game.'));
+  assert.ok(lines.some(line => new RegExp(`^Item numbers: learned on this PC on .+, tested\\. The numbers on 1 Item token, as people at the table read them: ${unknown.name} ${unknown.colour} 4\\.$`).test(line)), lines.filter(l => /^Item numbers/.test(l)).join('\n'));
+  assert.deepEqual(real.public().monsters, ['dracula', 'creature']);
+  const folder = join(home, 'games', 'horrified');
+  const records = readFileSync(join(folder, 'history.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  assert.ok(records.some(record => record.type === 'act' && record.seat === 'Orange'));
+  assert.equal(records.at(-1).type, 'finish');
+  assert.ok(!fromNode.some(request => request.op === 'view' && request.seat === 'Red'), "Node never asked for the person's view");
+  assert.ok(fromNode.filter(request => request.op !== 'hello').every(request => request.protocol === 2), 'every request after hello is version 2');
+  assert.equal(JSON.parse(readFileSync(join(folder, 'index.json'), 'utf8')).workshopId, '3455832020');
+});
+
+test('--seats or --monsters with a mistake is refused before anything starts', async () => {
+  for (const [argv, line] of [
+    [['--baseline', '--seats', 'Red=robot'], '"Red=robot" is not a seat. Write each as Colour=person, Colour=buddy or Colour=empty, for example Red=person,Blue=buddy.'],
+    [['--baseline', '--monsters', 'dracula,bigfoot'], 'bigfoot is not a Monster Buddy knows. The Monsters are dracula, mummy, frankenstein, creature, wolfman, invisibleman.'],
+  ]) {
+    const lines = [];
+    const bridge = { start: async () => assert.fail('nothing starts') };
+    const code = await runBuddy({ argv, env: {}, bridge, log: entry => lines.push(entry), error: entry => lines.push(entry) });
+    assert.equal(code, 1);
+    assert.deepEqual(lines, [line]);
+  }
 });

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { AgentClient, executeTransport, loadAgentSource } from './agent.js';
+import { AgentClient, executeTransport, flammeRougeManifest, horrifiedManifest, loadAgentSource } from './agent.js';
 import { luaString } from './lua.js';
 import { validateSnapshot } from './player.js';
 
@@ -34,6 +34,14 @@ function probeKind(value, nonce) {
 
 const plain = (value, max) => String(value).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
+// The Workshop games Buddy has a table agent for, tried in this order on a table that isn't Signal Run. A game whose
+// hello lists protocol version 2 (docs/multi-seat.md) is played with the several-seat loop.
+export const workshopAgents = [
+  { game: 'flamme-rouge', manifest: flammeRougeManifest },
+  { game: 'horrified', manifest: horrifiedManifest, protocol: 2 },
+];
+const games = new Set(workshopAgents.map(entry => entry.game));
+
 export function validateHello(reply) {
   const table = reply?.table;
   let problems = table?.problems ?? [];
@@ -42,9 +50,13 @@ export function validateHello(reply) {
       !table || typeof table.matched !== 'boolean' || !Array.isArray(problems) || problems.some(item => typeof item !== 'string')) {
     throw Error('Invalid hello reply');
   }
+  let protocols = reply.protocols ?? [1];
+  if (!Array.isArray(protocols) || protocols.length > 10 || !protocols.every(n => Number.isInteger(n) && n >= 1 && n <= 99)) throw Error('Invalid hello reply');
+  protocols = [...new Set(protocols)];
   return {
     agent: plain(reply.agent, 100),
-    game: reply.game === 'flamme-rouge' ? 'flamme-rouge' : 'unknown',
+    game: games.has(reply.game) ? reply.game : 'unknown',
+    protocols,
     table: { matched: table.matched, problems: problems.slice(0, 10).map(item => plain(item, 200)).filter(Boolean) },
   };
 }
@@ -59,14 +71,18 @@ export function pingTable(bridge, game) {
 
 export class Recogniser {
   constructor({
-    bridge, client = new AgentClient(executeTransport(bridge)), loadSource = () => loadAgentSource(), errorGraceMs = 500,
+    bridge, client = new AgentClient(executeTransport(bridge)), loadSource = manifest => loadAgentSource({ manifest }), errorGraceMs = 500,
+    agents = workshopAgents,
   }) {
     this.bridge = bridge;
     this.client = client;
     this.loadSource = loadSource;
     this.errorGraceMs = errorGraceMs;
-    // The agent is sent once per attach: on the first check, and again only if the table lost it.
-    this.installed = false;
+    this.agents = agents;
+    // Each agent is sent once per table: on the first check, and again only if the table lost it. The one in
+    // place is asked first on later checks; the others are only tried again on a new table.
+    this.installed = null;
+    this.tried = new Set();
   }
 
   // If the agent fails to load, TTS sends the Lua error text in a separate message just after the
@@ -106,13 +122,23 @@ export class Recogniser {
       if (await this.signalRunAnswers()) return { game: 'signal-run' };
       return { game: 'unknown', reason: 'unreachable', detail: failure?.message ?? 'no answer' };
     }
-    if (kind === 'other') this.installed = false;
-    if (!this.installed) {
+    if (kind === 'other') {
+      this.installed = null;
+      this.tried = new Set();
+    }
+    if (this.installed) {
+      const result = await this.ask(this.installed);
+      if (result.game !== 'unknown' || result.reason !== 'unsupported') return result;
+    }
+    let missing = null;
+    for (const agent of this.agents) {
+      if (this.tried.has(agent.game)) continue;
       let source;
       try {
-        source = await this.loadSource();
+        source = await this.loadSource(agent.manifest);
       } catch (error) {
-        return { game: 'unknown', reason: 'agent-missing', detail: error.message };
+        missing ??= error.message;
+        continue;
       }
       const started = Date.now();
       try {
@@ -120,28 +146,48 @@ export class Recogniser {
       } catch (error) {
         return { game: 'unknown', reason: 'agent-failed', detail: await this.installFailure(error, started) };
       }
-      this.installed = true;
+      this.tried.add(agent.game);
+      this.installed = agent;
+      const result = await this.ask(agent);
+      if (result.game !== 'unknown' || result.reason !== 'unsupported') return result;
     }
+    if (missing && !this.tried.size) return { game: 'unknown', reason: 'agent-missing', detail: missing };
+    return { game: 'unknown', reason: 'unsupported' };
+  }
+
+  // hello is asked at protocol version 1, and again at version 2 if the agent only answers that.
+  async hello() {
+    let reply = await this.client.call({ op: 'hello' }, { protocol: 1 });
+    if (reply?.ok === false) reply = await this.client.call({ op: 'hello' }, { protocol: 2 });
+    return validateHello(reply);
+  }
+
+  async ask(agent) {
     let hello;
     try {
-      hello = validateHello(await this.client.call({ op: 'hello' }));
+      hello = await this.hello();
     } catch (error) {
       return { game: 'unknown', reason: 'agent-failed', detail: error.message };
     }
-    if (hello.game === 'flamme-rouge' && hello.table.matched) return { game: 'flamme-rouge', hello };
-    if (hello.game === 'flamme-rouge') return { game: 'unknown', reason: 'mismatch', problems: hello.table.problems };
-    return { game: 'unknown', reason: 'unsupported' };
+    if (hello.game !== agent.game) return { game: 'unknown', reason: 'unsupported' };
+    if (!hello.table.matched) return { game: 'unknown', reason: 'mismatch', problems: hello.table.problems, title: titles[agent.game] };
+    if (agent.protocol === 2 && !hello.protocols.includes(2)) {
+      return { game: 'unknown', reason: 'agent-failed', detail: `its ${titles[agent.game]} helper does not speak protocol version 2` };
+    }
+    return { game: agent.game, hello, protocol: agent.protocol === 2 ? 2 : 1 };
   }
 }
 
-const tables = 'Signal Run or the Workshop game Flamme Rouge [ENG] [RUS]';
+const titles = { 'flamme-rouge': 'Flamme Rouge', horrified: 'Horrified' };
+
+const tables = 'Signal Run, or the Workshop game Flamme Rouge [ENG] [RUS] or Horrified - All Versions + Krampus Expansion - HD';
 
 export function recognitionMessage(result) {
   switch (result.reason) {
     case 'unreachable':
       return `Waiting for Tabletop Simulator. Start it and load ${tables}, and Buddy will join.`;
     case 'mismatch':
-      return "This looks like Flamme Rouge, but the table isn't set up the way Buddy expects" +
+      return `This looks like ${result.title ?? 'Flamme Rouge'}, but the table isn't set up the way Buddy expects` +
         (result.problems?.length ? ': ' + result.problems.join('; ') : '') +
         '. Reload the Workshop game and Buddy will check again. Buddy takes no actions until then.';
     case 'agent-missing':

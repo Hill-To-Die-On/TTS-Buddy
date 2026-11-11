@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  agreeHorrifiedRules, chooseHorrifiedModel, chooseHorrifiedRules, consentQuestion, defaultHorrifiedSettings, describeHorrifiedAction,
+  describeHorrifiedPublic, horrifiedQuestion, scoreHorrifiedActions, seatLabel, validateHorrifiedPublic, validateHorrifiedSeatView,
+} from '../src/horrified.js';
+import { HorrifiedEngine } from './bench/horrified-engine.mjs';
+
+// Horrified on protocol version 2 (docs/multi-seat.md and docs/notes/horrified-agent.md): the whitelisted views, the
+// rules-based cooperative Buddy and the lettered question. Positions come from the real rules logic and the table
+// agent's real legal actions, through the bench engine, in the agent's view shape.
+const engine = new HorrifiedEngine();
+const seats = [{ colour: 'Red' }, { colour: 'Blue' }, { colour: 'Yellow' }];
+function game(position = {}) {
+  engine.newGame({ seed: 5, seats, monsters: ['dracula', 'wolfman'], startItems: 0, ...position });
+  return engine;
+}
+const seatView = colour => validateHorrifiedSeatView(engine.view(colour), colour);
+const item = (colour, strength, place = 'Barn') => ({ name: `${colour} ${strength}`, colour, strength, place });
+const pick = view => view.legalActions.find(action => action.id === chooseHorrifiedRules(view));
+
+test('the public and seat views keep only the whitelisted fields, in the shape Buddy reasons about', () => {
+  game({ heroItems: [[item('red', 4)], [], []] });
+  const raw = engine.view('Red');
+  raw.secret = 'dropped';
+  raw.you = { hand: [1, 2] };
+  raw.legalActions[0].hidden = 'dropped';
+  raw.state.bagOrder = [3, 4];
+  const view = validateHorrifiedSeatView(raw, 'Red');
+  assert.equal(view.seat, 'Red');
+  assert.deepEqual(view.you, {});
+  assert.doesNotMatch(JSON.stringify(view), /dropped|bagOrder|"hand"/);
+  assert.deepEqual(view.seats.map(seat => [seat.colour, seat.controller, seat.hero]), [['Red', 'buddy', 'mayor'], ['Blue', 'buddy', 'scientist'], ['Yellow', 'buddy', 'archaeologist']]);
+  assert.deepEqual(view.turn, { seat: 'Red', step: 'hero', actionsLeft: 5 });
+  assert.equal(view.phase, 'playing');
+  assert.ok(view.legalActions.some(action => action.type === 'end' && action.label === 'End my Hero Phase'));
+  // Items are kept once, by ID; Heroes and Monsters are lists; homes and the board come from the game pack.
+  const red = view.state.heroes[0];
+  assert.equal(view.state.items[String(red.items[0])].colour, 'red');
+  assert.ok(view.state.monsters.some(monster => monster.name === 'dracula' && monster.space === 'Crypt'));
+  assert.equal(validateHorrifiedPublic(engine.public()).state.map.paths.length, 23);
+});
+
+test("another Hero's number in an action becomes their seat's colour", () => {
+  game({ at: { heroes: ['Barn', 'Barn', 'Docks'] }, heroItems: [[item('red', 4)], [item('blue', 2)], []] });
+  const view = seatView('Red');
+  const give = view.legalActions.find(action => action.type === 'share' && action.from === 'Red');
+  const take = view.legalActions.find(action => action.type === 'share' && action.from === 'Blue');
+  assert.deepEqual([give.to, take.to, take.needsConsentFrom], ['Blue', 'Red', 'Blue']);
+  assert.equal(describeHorrifiedAction(view, take), 'takes a blue 2 from Blue');
+});
+
+test('a malformed view, or the view of another seat, is refused', () => {
+  game();
+  const good = () => engine.view('Red');
+  const broken = [
+    view => { view.protocol = 1; }, view => { view.game = 'flamme-rouge'; }, view => { view.revision = -1; }, view => { view.phase = 'setup'; },
+    view => { view.seats[0].colour = 'Plaid'; }, view => { view.seats[0].controller = 'robot'; },
+    view => { view.legalActions[0].type = 'cheat'; }, view => { view.legalActions[1].id = view.legalActions[0].id; },
+    view => { view.state.items = { Barn: [{ id: 1, colour: 'green', place: 'Barn', strength: 2 }] }; }, view => { view.state.terror = 'high'; },
+    view => { view.legalActions = Array.from({ length: 2001 }, (_, i) => ({ id: 'x' + i, type: 'end' })); },
+    view => { view.legalActions[0] = { id: 'x', type: 'share', from: 9, to: 1, items: [] }; },
+    view => { view.waitingFor = [{ seat: 'Red', kind: 'nap' }]; },
+  ];
+  for (const breakIt of broken) {
+    const view = good();
+    breakIt(view);
+    assert.throws(() => validateHorrifiedSeatView(view, 'Red'), /Invalid table view/, breakIt.toString());
+  }
+  assert.throws(() => validateHorrifiedSeatView(engine.view('Blue'), 'Red'), /Invalid table view/, "Blue's view is not Red's");
+});
+
+test("the rules-based Buddy's numbers are named settings", () => {
+  assert.ok(Object.isFrozen(defaultHorrifiedSettings));
+  for (const name of ['defeat', 'advance', 'villagerHome', 'villagerStep', 'pickupPerItem', 'shareUseful', 'distanceDecay', 'dangerPenalty', 'endTurn', 'perkCost', 'dawnFromTerror', 'blockFromTerror', 'focusBonus']) {
+    assert.equal(typeof defaultHorrifiedSettings[name], 'number', name);
+  }
+  assert.equal(agreeHorrifiedRules(), true, 'a teammate says yes by default');
+  assert.equal(agreeHorrifiedRules({ ...defaultHorrifiedSettings, agree: false }), false);
+});
+
+test('it brings a Villager home when it can', () => {
+  // The Mayor at the West Bridge with Maria, whose home is the Camp next door.
+  game({ at: { heroes: ['West Bridge', 'Institute', 'Docks'], villagers: { Maria: 'West Bridge' } } });
+  const chosen = pick(seatView('Red'));
+  assert.ok((chosen.type === 'guide' && chosen.villager === 'Maria' && chosen.to === 'Camp') || (chosen.type === 'move' && chosen.to === 'Camp' && chosen.with?.includes('Maria')), JSON.stringify(chosen));
+});
+
+test('it guides a Villager in the next space home when it stands in their home', () => {
+  // The Explorer is at the Camp; Maria, whose home is the Camp, waits at the West Bridge next door.
+  engine.newGame({ seed: 5, seats: [{ colour: 'Green' }, { colour: 'Blue' }], monsters: ['dracula'], startItems: 0, at: { heroes: ['Camp', 'Institute'], villagers: { Maria: 'West Bridge' } } });
+  const chosen = pick(validateHorrifiedSeatView(engine.view('Green'), 'Green'));
+  assert.deepEqual([chosen.type, chosen.villager, chosen.to], ['guide', 'Maria', 'Camp']);
+});
+
+test('it walks a Villager nearer home, picks up Items, and works on a task it can do', () => {
+  game({ at: { heroes: ['Theatre', 'Institute', 'Docks'], villagers: { Maria: 'Theatre' } } });
+  assert.equal(pick(seatView('Red')).to, 'North Junction', 'one step nearer the Camp');
+
+  game({ at: { heroes: ['Barn', 'Institute', 'Docks'] }, boardItems: { Barn: [item('red', 3), item('blue', 1)] } });
+  assert.equal(pick(seatView('Red')).type, 'pickup');
+
+  // Red 4 and red 3 in hand at a coffin: smash it.
+  game({ at: { heroes: ['Cave', 'Institute', 'Docks'] }, heroItems: [[item('red', 4), item('red', 3)], [], []] });
+  const chosen = pick(seatView('Red'));
+  assert.deepEqual([chosen.type, chosen.monster], ['advance', 'dracula']);
+});
+
+test('defeating a Monster comes first, and with nothing worth doing it ends the turn', () => {
+  game({ at: { heroes: ['Barn', 'Institute', 'Docks'] } });
+  const view = seatView('Red');
+  const withDefeat = { ...view, legalActions: [...view.legalActions, { id: 'x:defeat', type: 'defeat', monster: 'dracula', items: [], label: 'Defeat Dracula' }] };
+  assert.equal(chooseHorrifiedRules(withDefeat), 'x:defeat');
+
+  // Nobody to escort, nothing on the board, nothing in hand: ending the turn beats wandering.
+  game({ at: { heroes: ['Barn', 'Institute', 'Docks'], villagers: {} }, monsters: ['dracula'] });
+  assert.equal(pick(seatView('Red')).type, 'end');
+});
+
+test('it keeps away from a Monster unless it has business there', () => {
+  game({ at: { heroes: ['Theatre', 'Institute', 'Docks'], villagers: { Fritz: 'Theatre' }, monsters: { dracula: 'Tower' } }, monsters: ['dracula'] });
+  const scores = scoreHorrifiedActions(seatView('Red'));
+  const tower = scores.find(entry => entry.action.type === 'move' && entry.action.to === 'Tower' && !entry.action.with?.length);
+  const barn = scores.find(entry => entry.action.type === 'move' && entry.action.to === 'Barn' && !entry.action.with?.length);
+  assert.ok(tower.score < barn.score, `${tower.score} < ${barn.score}`);
+});
+
+test('another settings value changes the choice', () => {
+  game({ at: { heroes: ['Barn', 'Institute', 'Docks'], villagers: {} }, monsters: ['dracula'] });
+  const eager = { ...defaultHorrifiedSettings, endTurn: -100 };
+  assert.notEqual(seatView('Red').legalActions.find(action => action.id === chooseHorrifiedRules(seatView('Red'), eager)).type, 'end');
+});
+
+test('outside its turn it passes on its Perk unless playing one is clearly good', () => {
+  game({ perkDeck: [10900, 10901, 10903, 10908] });
+  const view = seatView('Blue');
+  assert.equal(view.turn.seat, 'Red');
+  assert.ok(view.legalActions.some(action => action.type === 'pass'));
+  const id = chooseHorrifiedRules(view, defaultHorrifiedSettings, { optional: true });
+  assert.equal(view.legalActions.find(action => action.id === id).type, 'pass', 'low Terror: no Break of Dawn yet');
+});
+
+test('it answers the table: yes to a teammate, and the two Monster Phase questions sensibly', () => {
+  game({ heroItems: [[item('red', 1), item('red', 2)], [], []] });
+  const base = seatView('Red');
+  const ask = (kind, prompt, labels) => ({ ...base, decision: { kind, prompt, options: labels.map((label, i) => ({ id: `d:${i + 1}`, type: kind === 'consent' ? 'consent' : 'answer', ...(kind === 'consent' ? { answer: i ? 'no' : 'yes' } : { option: i + 1 }), label })) } });
+  assert.equal(chooseHorrifiedRules(ask('consent', 'Red, Blue asks: Take the Torch from the Mayor. Do you agree?', ['Yes', 'No'])), 'd:1');
+  const hit = ask('decision', 'The Mayor is hit 1 time. Discard Items to stay on the board?', ['Discard 1 of my weakest Items', 'Be defeated and keep my Items']);
+  assert.equal(chooseHorrifiedRules(hit), 'd:1', 'blocking keeps the Terror down');
+  assert.equal(chooseHorrifiedRules(hit, { ...defaultHorrifiedSettings, blockFromTerror: 5 }), 'd:2');
+  const whom = ask('decision', 'Who does Dracula attack?', ['The Scientist', 'The Mayor']);
+  assert.equal(chooseHorrifiedRules(whom), 'd:2', 'the Mayor holds Items to block with');
+});
+
+test('it only ever returns an offered action, over whole games of three Buddies', () => {
+  for (const seed of [1, 2, 3]) {
+    engine.newGame({ seed, seats, monsters: ['dracula', 'mummy', 'creature'] });
+    for (let step = 0; step < 600 && engine.public().phase !== 'finished'; step++) {
+      const seat = engine.public().waitingFor[0].seat;
+      const view = seatView(seat);
+      const id = chooseHorrifiedRules(view);
+      assert.ok([...view.legalActions, ...(view.decision?.options ?? [])].some(action => action.id === id));
+      assert.match(engine.act(seat, id), /^(applied|waiting)$/);
+    }
+    assert.equal(engine.public().phase, 'finished', `seed ${seed} finished`);
+  }
+});
+
+test("the model question offers the best few options in the table's own words and maps the letter back", async () => {
+  game({ at: { heroes: ['Theatre', 'Institute', 'Docks'], villagers: { Maria: 'Theatre' } }, boardItems: { Theatre: [item('yellow', 2)] } });
+  const view = seatView('Red');
+  const question = horrifiedQuestion(view);
+  assert.equal(question.name, 'horrified_turn');
+  assert.ok(question.letters.length >= 2 && question.letters.length <= 9);
+  assert.match(question.prompt, /^You are Buddy, playing the Mayor at the Red seat in Horrified, a cooperative game\./);
+  assert.match(question.prompt, /Maria at the Theatre \(home: the Camp\)/);
+  assert.match(question.prompt, /\nA: /);
+  assert.ok(question.prompt.includes('End my Hero Phase'), 'ending the turn is always an option');
+  assert.doesNotMatch(question.prompt, /—/);
+  assert.equal(await chooseHorrifiedModel(view, async () => 'A'), question.actions[0]);
+  await assert.rejects(chooseHorrifiedModel(view, async () => 'Z'), /Invalid model response/);
+  game({ perkDeck: [10900, 10901, 10903, 10908] });
+  const blue = seatView('Blue');
+  const optional = horrifiedQuestion(blue, defaultHorrifiedSettings, { optional: true });
+  assert.equal(blue.legalActions.find(action => action.id === optional.actions.at(-1)).type, 'pass', 'outside its turn a seat may keep its Perk');
+  assert.match(optional.prompt, /keep my Perk for now/);
+});
+
+test('labels and the status line name each seat, its controller and its Hero', () => {
+  engine.newGame({ seed: 5, seats: [{ colour: 'Red', controller: 'person' }, { colour: 'Blue' }], monsters: ['dracula', 'wolfman'] });
+  const view = validateHorrifiedPublic(engine.public());
+  assert.equal(seatLabel(view, 'Blue'), 'Blue (Buddy, the Scientist)');
+  assert.equal(seatLabel(view, 'Red'), 'Red (a person, the Mayor)');
+  assert.equal(describeHorrifiedPublic(view), "Round 1. Terror 0 of 7. Monsters left: Dracula and the Wolf Man. It's Red (a person, the Mayor)'s turn, with 5 actions left.");
+  const asked = consentQuestion({ ...view, seat: 'Blue' }, { text: 'Blue, Red (a person, the Mayor) asks: Take the Torch from the Scientist. Do you agree?' });
+  assert.match(asked.prompt, /The table asks: Blue, Red \(a person, the Mayor\) asks: Take the Torch from the Scientist\. Do you agree\?/);
+  assert.deepEqual(asked.letters, ['A', 'B']);
+});

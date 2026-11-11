@@ -101,3 +101,30 @@ test('running the same benchmark again replaces its earlier result instead of co
   assert.throws(() => saveBenchmarkResult(memory, run({ races: 0, wins: 0 })), /result/);
   assert.throws(() => saveBenchmarkResult(memory, run({ model: '' })), /result/);
 });
+
+// Item numbers the Horrified table can't read for itself (docs/notes/horrified-agent.md, Item numbers).
+test('Item numbers the table was told are kept as a learned part, tested once a person gave them', async t => {
+  const { packFor } = await import('../src/game-packs.js');
+  const { saveLearnedItems, rememberedItems } = await import('../src/learnings.js');
+  const home = (await import('node:fs')).mkdtempSync(join(tmpdir(), 'tts-buddy-items-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const memory = GameMemory.open({ home, pack: packFor('horrified'), now: () => new Date('2026-11-11T10:00:00.000Z') });
+  assert.deepEqual(rememberedItems(memory), {});
+  saveLearnedItems(memory, { 'Bear Trap': { strength: 4, colour: 'red', how: 'typed in the Buddy window by the person at the computer' } });
+  let part = memory.part('items');
+  assert.deepEqual([part.source, part.trust, part.title], ['learned', 'tested', 'Item numbers']);
+  assert.equal(part.basis, 'The numbers on 1 Item token, as people at the table read them: Bear Trap red 4.');
+  // A number from anywhere else (a guess from the token's picture, say) stays drafted until a person confirms it.
+  saveLearnedItems(memory, { Charm: { strength: 3, colour: 'yellow', how: 'read from the picture by a desktop assistant' } });
+  part = memory.part('items');
+  assert.equal(part.trust, 'drafted', 'one number nobody has checked makes the whole part drafted');
+  assert.deepEqual(rememberedItems(GameMemory.open({ home, pack: packFor('horrified') })), {
+    'Bear Trap': { strength: 4, colour: 'red', how: 'typed in the Buddy window by the person at the computer' },
+    Charm: { strength: 3, colour: 'yellow', how: 'read from the picture by a desktop assistant' },
+  });
+  // A table told a remembered number again says so; that doesn't make it less sure.
+  saveLearnedItems(memory, { Charm: { strength: 3, colour: 'yellow', how: 'told by Red at the table' } });
+  assert.equal(memory.part('items').trust, 'tested');
+  saveLearnedItems(memory, { 'Bear Trap': { strength: 4, colour: 'red', how: 'remembered from an earlier game (told by Red at the table)' } });
+  assert.equal(rememberedItems(memory)['Bear Trap'].how, 'typed in the Buddy window by the person at the computer', 'the first, firmer source is kept');
+});

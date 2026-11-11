@@ -9,9 +9,13 @@ import { Bridge } from './bridge.js';
 import { chooseFlammeRougeModel, chooseRulesBased, defaultFlammeRougeSettings, flammeRougeResources } from './flamme-rouge.js';
 import { FlammeRougeSession, flammeRougeCommands } from './fr-session.js';
 import { GameMemory, countOldHistory, describeMemory, gameFolder, isGameId, memoryHome as memoryHomePath, oldHistoryName } from './game-memory.js';
-import { builtInPacks, packFor } from './game-packs.js';
+import { knownPacks, packFor } from './game-packs.js';
+import {
+  agreeHorrifiedRules, chooseHorrifiedModel, chooseHorrifiedRules, consentQuestion, defaultHorrifiedSettings, horrifiedAdapter, horrifiedResources,
+} from './horrified.js';
+import { MultiSeatSession, multiSeatCommands, parseMonsters, parseSeats } from './multi-seat.js';
 import { historyRecord } from './history.js';
-import { flammeRougeSettingsFrom, testedModels } from './learnings.js';
+import { flammeRougeSettingsFrom, rememberedItems, saveLearnedItems, testedModels } from './learnings.js';
 import { checkPinnedModel, defaultModel, pinnedRelease, selectLocalPlayer } from './local-models.js';
 import { chooseBaseline, chooseOllama, pickOllama, preloadOllama, publicDescription, signalRunSampleTurns } from './player.js';
 import { Strain, defaultResources, measureHardware, startTableWatch } from './resources.js';
@@ -37,8 +41,11 @@ import { explainOllama } from './tutor.js';
 const defaultGames = {
   'signal-run': { resources: signalRunResources, player: 'any', sampleTurns: signalRunSampleTurns },
   'flamme-rouge': { resources: flammeRougeResources, player: 'any' },
+  horrified: { resources: horrifiedResources, player: 'any' },
 };
-const gameNames = { 'signal-run': 'Signal Run', 'flamme-rouge': 'Flamme Rouge' };
+const gameNames = { 'signal-run': 'Signal Run', 'flamme-rouge': 'Flamme Rouge', horrified: 'Horrified' };
+const seatColours = ['Yellow', 'Blue', 'Orange', 'Pink', 'Green', 'Red', 'Purple', 'Teal', 'White', 'Brown', 'Grey', 'Black'];
+const horrifiedMonsters = ['dracula', 'mummy', 'frankenstein', 'creature', 'wolfman', 'invisibleman'];
 
 const rulesPlayer = () => ({ label: 'deterministic', kind: 'rules', choose: async snapshot => chooseBaseline(snapshot) });
 
@@ -65,6 +72,20 @@ export async function runBuddy({
   const baseUrl = customUrl || 'http://127.0.0.1:11434';
   if (!baseline && !local && !model && !assistant) {
     error('Set TTS_BUDDY_MODEL to an installed local Ollama model, or start with --baseline.');
+    return 1;
+  }
+  // --seats Red=person,Blue=buddy,... for a game with several seats (docs/multi-seat.md). A Buddy seat may name its
+  // player, as Blue=buddy:rules; otherwise every Buddy seat uses the player chosen in the usual order.
+  let seats = { assign: {}, players: {} };
+  // --monsters dracula,creature: which Monsters, and so how hard, sent with the table's start (docs/multi-seat.md).
+  let monsters;
+  try {
+    const seatsAt = argv.indexOf('--seats');
+    if (seatsAt >= 0) seats = parseSeats(argv[seatsAt + 1], seatColours);
+    const monstersAt = argv.indexOf('--monsters');
+    if (monstersAt >= 0) monsters = parseMonsters(argv[monstersAt + 1], horrifiedMonsters);
+  } catch (problem) {
+    error(problem.message);
     return 1;
   }
 
@@ -193,6 +214,14 @@ export async function runBuddy({
       if (table.game === 'signal-run') {
         await runSignalRun({ ...context, player, strain: watch() });
         break;
+      }
+      // Each request carries the protocol version the recognised game uses.
+      recogniser.client.protocol = table.protocol ?? 1;
+      if (table.protocol === 2) {
+        const session = await runHorrified({ ...context, player, client: recogniser.client, hello: table.hello, strain: watch(), seats, monsters, memory });
+        if (!session.lost) break;
+        log('Buddy lost touch with its helper on the table and will look at the table again.');
+        continue;
       }
       previous = await runFlammeRouge({
         ...context, player, client: recogniser.client, hello: table.hello, previous, strain: watch(), settings: flammeRougeSettings,
@@ -444,22 +473,74 @@ async function runFlammeRouge({
   return session;
 }
 
+// Horrified on protocol version 2: one loop for every Buddy seat (src/multi-seat.js). Every Buddy seat gets its own
+// player of the kind chosen in the usual order, unless --seats names one for it (only rules can be named apart for
+// now). With a desktop assistant, typing baseline moves every seat to the rules-based player.
+async function runHorrified({
+  client, hello, player, strain, seats, monsters, memory, log, appendHistory, setLine, stop, sleep, pollMs, switchToRules, showMemory,
+}) {
+  const settings = defaultHorrifiedSettings;
+  let everyoneRules = player.kind === 'rules' || !player.pick;
+  const rules = () => ({
+    label: 'the rules-based player',
+    choose: async (view, options) => chooseHorrifiedRules(view, settings, options),
+    agree: async () => agreeHorrifiedRules(settings),
+  });
+  const chosen = () => ({
+    label: player.kind === 'assistant' ? 'the desktop assistant' : player.label,
+    choose: (view, options) => chooseHorrifiedModel(view, player.pick, settings, options),
+    agree: async (view, request) => {
+      const question = consentQuestion(view, request);
+      return question.answers[question.letters.indexOf(await player.pick(question))] === true;
+    },
+  });
+  const playerFor = colour => everyoneRules || seats.players[colour] === 'rules' ? rules() : chosen();
+  // Item numbers the table was told are kept in Horrified's memory, and told to the table again in the next game.
+  const onLearned = learned => {
+    if (!memory) return;
+    try {
+      saveLearnedItems(memory, learned);
+    } catch {
+      log('Buddy could not keep the Item numbers in its memory this time.');
+    }
+  };
+  const session = new MultiSeatSession(client, horrifiedAdapter, {
+    playerFor, log, record: appendHistory, strain, assign: seats.assign, options: monsters ? { monsters } : {},
+    remembered: rememberedItems(memory), onLearned,
+  });
+  setLine(line => {
+    const text = line.trim();
+    if (/^(stop|quit)$/i.test(text)) stop();
+    if (/^memory$/i.test(text)) showMemory('horrified');
+    else if (/^baseline$/i.test(text) && player.kind === 'assistant' && !everyoneRules) {
+      everyoneRules = true;
+      session.players.clear();
+      session.introduced.clear();
+      switchToRules();
+      log('Every Buddy seat will use the rules-based player for the rest of this game.');
+    } else session.command(text);
+  });
+  log(`Buddy joined Horrified (${player.label}, table agent ${hello.agent}). Commands: ${multiSeatCommands.join(', ')}.`);
+  await session.run({ pollMs, sleep });
+  return session;
+}
+
 // --reset-learnings <game> and --forget-game <game> (docs/game-memory.md, what the player controls). Each says
 // exactly what it will remove and waits for a typed yes; anything else, or no answer, changes nothing. Built-in
 // packs live in the repository and are never touched.
 async function manageMemory({ action, game, home, oldHistoryFile, stdin, log, error }) {
-  const known = Object.keys(builtInPacks).join(', ');
+  const known = Object.keys(knownPacks).join(', ');
   const flag = action === 'reset' ? '--reset-learnings' : '--forget-game';
   if (game === undefined || game.startsWith('--')) {
     error(`Say which game, for example ${flag} flamme-rouge. Games Buddy knows: ${known}.`);
     return 1;
   }
   const exists = isGameId(game) && existsSync(gameFolder(home, game));
-  if (!exists && !builtInPacks[game]) {
+  if (!exists && !knownPacks[game]) {
     error(`Buddy has no memory of a game called ${plainName(game)}. Games it knows: ${known}.`);
     return 1;
   }
-  const title = builtInPacks[game]?.title ?? game;
+  const title = knownPacks[game]?.title ?? game;
   if (!exists) {
     log(`Buddy has no memory of ${title} on this PC, so there is nothing to ${action}.`);
     return 0;

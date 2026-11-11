@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { AgentClient } from '../src/agent.js';
 import { probeScript, Recogniser, recognitionMessage, waitForSupportedTable } from '../src/attach.js';
 import { fakeBridge, helloAgent } from './fake-table.js';
 
@@ -64,12 +65,14 @@ test('a Flamme Rouge table gets the agent once, then hello', async () => {
   assert.equal(bridge.log[2].request.op, 'hello');
 });
 
-test('an agent left by an earlier Buddy run is replaced once, then kept on later checks', async () => {
+test('on a table no agent knows, each agent is tried once, and the last stays for later checks', async () => {
   const bridge = fakeBridge({ table: 'agent', agent: helloAgent({ ...matched, game: 'unknown', table: { matched: false, problems: [] } }) });
   const checks = recogniser(bridge);
   assert.equal((await checks.recognise()).reason, 'unsupported');
   assert.equal((await checks.recognise()).reason, 'unsupported');
-  assert.equal(bridge.installs, 1);
+  assert.equal(bridge.installs, 2);
+  assert.equal((await checks.recognise()).reason, "unsupported");
+  assert.equal(bridge.installs, 2, "no reinstall while the table stays the same");
 });
 
 test('an unknown table and a mismatched Flamme Rouge table are reported, with no actions', async () => {
@@ -146,4 +149,51 @@ test('an agent that fails to load is reported with the Lua error text', async ()
   const result = await new Recogniser({ bridge, loadSource: async () => 'broken', errorGraceMs: 5 }).recognise();
   assert.equal(result.reason, 'agent-failed');
   assert.match(recognitionMessage(result), /could not start its helper.*unexpected symbol near end/);
+});
+
+// Horrified (docs/multi-seat.md): its own agent, tried after Flamme Rouge's, played on protocol version 2.
+test('a Horrified table gets its own agent after the Flamme Rouge one says no, and is played on version 2', async () => {
+  const sources = [];
+  const bridge = fakeBridge({ agent: { handle: request => request.op === 'hello'
+    ? (sources.at(-1) === 'HR' ? { ok: true, protocol: request.protocol, agent: 'hr-agent 1', game: 'horrified', protocols: [1, 2], table: { matched: true, problems: {} } }
+      : { ok: true, protocol: 1, agent: 'fr-agent 1', game: 'unknown', table: { matched: false, problems: [] } })
+    : { ok: false, error: 'unexpected' } } });
+  const result = await recogniser(bridge, async manifest => {
+    sources.push(manifest === 'tts/horrified/agent-files.json' ? 'HR' : 'FR');
+    return sources.at(-1);
+  }).recognise();
+  assert.deepEqual(sources, ['FR', 'HR'], 'Flamme Rouge first, then Horrified');
+  assert.equal(result.game, 'horrified');
+  assert.equal(result.protocol, 2);
+  assert.deepEqual(result.hello.protocols, [1, 2]);
+});
+
+test("a Horrified helper that can't speak version 2, or isn't there yet, is reported without breaking Flamme Rouge", async () => {
+  const old = fakeBridge({ agent: helloAgent({ agent: 'hr 0', game: 'horrified', protocols: [1], table: { matched: true, problems: [] } }) });
+  const result = await recogniser(old).recognise();
+  assert.equal(result.reason, 'agent-failed');
+  assert.match(recognitionMessage(result), /its Horrified helper does not speak protocol version 2/);
+
+  const fr = fakeBridge({ agent: helloAgent(matched) });
+  const flamme = await recogniser(fr, async manifest => {
+    if (manifest === 'tts/horrified/agent-files.json') throw Error('missing');
+    return 'FR';
+  }).recognise();
+  assert.equal(flamme.game, 'flamme-rouge');
+  assert.equal(flamme.protocol, 1);
+
+  const mismatched = fakeBridge({ agent: helloAgent({ agent: 'hr 1', game: 'horrified', protocols: [2], table: { matched: false, problems: ['No hero figures found'] } }) });
+  const mismatch = await recogniser(mismatched).recognise();
+  assert.equal(mismatch.reason, 'mismatch');
+  assert.match(recognitionMessage(mismatch), /^This looks like Horrified, but the table isn't set up the way Buddy expects: No hero figures found\./);
+});
+
+test('every request carries the protocol version its game uses', async () => {
+  const sent = [];
+  const client = new AgentClient({ exchange: async (callId, json) => { sent.push(JSON.parse(json)); return JSON.stringify({ ok: true, callId }); } });
+  await client.call({ op: 'view' });
+  client.protocol = 2;
+  await client.call({ op: 'public' });
+  await client.call({ op: 'hello' }, { protocol: 1 });
+  assert.deepEqual(sent.map(request => [request.op, request.protocol]), [['view', 1], ['public', 2], ['hello', 1]]);
 });

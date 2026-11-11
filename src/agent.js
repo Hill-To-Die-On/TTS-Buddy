@@ -11,6 +11,7 @@ import { asciiJson, luaString } from './lua.js';
 
 export const repositoryRoot = fileURLToPath(new URL('..', import.meta.url));
 export const flammeRougeManifest = 'tts/flamme-rouge/agent-files.json';
+export const horrifiedManifest = 'tts/horrified/agent-files.json';
 
 function replyCallId(value) {
   if (typeof value !== 'string') return undefined;
@@ -54,17 +55,21 @@ export function executeTransport(bridge) {
 }
 
 export class AgentClient {
-  constructor(transport) {
+  // protocol is the version every request carries unless a call says otherwise: 1 (docs/workshop-attach.md), or 2
+  // for a game with several seats (docs/multi-seat.md).
+  constructor(transport, { protocol = 1 } = {}) {
     this.transport = transport;
+    this.protocol = protocol;
   }
 
   install(source, options) {
     return this.transport.install(source, options);
   }
 
-  async call(request, options) {
+  async call(request, options = {}) {
     const callId = randomUUID();
-    const responseJson = await this.transport.exchange(callId, asciiJson({ ...request, protocol: 1, callId }), options);
+    const { protocol = this.protocol, ...rest } = options;
+    const responseJson = await this.transport.exchange(callId, asciiJson({ ...request, protocol, callId }), rest);
     let response;
     try {
       response = JSON.parse(responseJson);
