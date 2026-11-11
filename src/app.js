@@ -2,24 +2,36 @@ import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { createInterface as createPrompt } from 'node:readline/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { Recogniser, waitForSupportedTable } from './attach.js';
+import { Recogniser, pingTable, waitForSupportedTable } from './attach.js';
 import { Bridge } from './bridge.js';
-import { chooseFlammeRougeModel, chooseRulesBased } from './flamme-rouge.js';
+import { chooseFlammeRougeModel, chooseRulesBased, flammeRougeResources } from './flamme-rouge.js';
 import { FlammeRougeSession, flammeRougeCommands } from './fr-session.js';
 import { historyRecord } from './history.js';
-import { defaultModel, selectLocalPlayer } from './local-models.js';
-import { chooseBaseline, chooseOllama, pickOllama, preloadOllama, publicDescription } from './player.js';
-import { Session } from './session.js';
+import { checkPinnedModel, defaultModel, selectLocalPlayer } from './local-models.js';
+import { chooseBaseline, chooseOllama, pickOllama, preloadOllama, publicDescription, signalRunSampleTurns } from './player.js';
+import { Strain, defaultResources, measureHardware, startTableWatch } from './resources.js';
+import { Session, signalRunResources } from './session.js';
 import { startLoadingBar } from './startup-progress.js';
 import { explainOllama } from './tutor.js';
 
 // The launcher: recognise the loaded table first, then start a player, then run that game's loop.
 // A Flamme Rouge session that loses its table agent (for example, another table was loaded) goes
 // back to recognising the table. Signal Run runs as it always has, until the player types stop.
+//
+// Before a local model starts, Buddy measures what the PC can spare and keeps the game's reserve free
+// (docs/resource-awareness.md). The rules-based Buddy needs no graphics memory, so --baseline measures nothing.
+// While playing, both loops pause once if the table answers slowly or graphics memory runs low.
+// Each game adapter brings its resources block and, optionally, its own start-up sample turns. Flamme Rouge has
+// none yet, so its start-up check is the Signal Run turn, as before.
+const games = {
+  'signal-run': { resources: signalRunResources, sampleTurns: signalRunSampleTurns },
+  'flamme-rouge': { resources: flammeRougeResources },
+};
 export async function runBuddy({
   argv = process.argv.slice(2), env = process.env, stdin = process.stdin, stdout = process.stdout,
   log = console.log, error = console.error, bridge = new Bridge(), loadSource, sleep = delay,
   pollMs = 1000, recheckMs = 3000, historyFile = 'tts-buddy-history.jsonl', selectPlayer = selectLocalPlayer,
+  measure = () => measureHardware(), strain: strainOptions = {},
 } = {}) {
   const baseline = argv.includes('--baseline');
   const local = argv.includes('--local');
@@ -62,7 +74,13 @@ export async function runBuddy({
   const recogniser = new Recogniser({ bridge, ...(loadSource && { loadSource }) });
   const context = { bridge, log, error, appendHistory, setLine, isStopped, stop, sleep, pollMs };
   let player;
+  let hardware = null;
   let previous;
+  // The back-off watcher for each session. The graphics memory check only runs for a model on this PC.
+  const watch = () => new Strain({
+    ...strainOptions,
+    ...(player.usesGraphics && hardware?.graphics && { readGraphics: async () => (await measure())?.graphics ?? null }),
+  });
   try {
     listen();
     while (!stopped) {
@@ -76,15 +94,22 @@ export async function runBuddy({
         // Model start-up may ask a question on the console, so Buddy stops reading commands meanwhile.
         setLine(() => {});
         input.close();
-        player = await preparePlayer({ baseline, local, model, baseUrl, env, stdin, stdout, log, error, selectPlayer });
+        const game = games[table.game] ?? { resources: defaultResources };
+        const reading = () => measure().catch(() => ({ graphics: null, problem: 'nvidia-smi gave no reading' }));
+        if (!baseline) hardware = await reading();
+        player = await preparePlayer({
+          baseline, local, model, baseUrl, env, stdin, stdout, log, error, selectPlayer, hardware, ...game, measure: reading,
+          // The table is attached by now, so the start-up check can time its answers while a model thinks.
+          watchTable: () => startTableWatch({ ping: pingTable(bridge, table.game), ...strainOptions }),
+        });
         if (!player) return 1;
         listen();
       }
       if (table.game === 'signal-run') {
-        await runSignalRun({ ...context, player });
+        await runSignalRun({ ...context, player, strain: watch() });
         break;
       }
-      previous = await runFlammeRouge({ ...context, player, client: recogniser.client, hello: table.hello, previous });
+      previous = await runFlammeRouge({ ...context, player, client: recogniser.client, hello: table.hello, previous, strain: watch() });
       if (!previous.lost) break;
       log('Buddy lost touch with its helper on the table and will look at the table again.');
     }
@@ -95,7 +120,18 @@ export async function runBuddy({
   }
 }
 
-async function preparePlayer({ baseline, local, model, baseUrl, env, stdin, stdout, log, error, selectPlayer }) {
+// A model on another machine (TTS_BUDDY_OLLAMA_URL) uses none of this PC's graphics memory.
+function onThisPc(url) {
+  try {
+    return ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+async function preparePlayer({
+  baseline, local, model, baseUrl, env, stdin, stdout, log, error, selectPlayer, hardware, resources, sampleTurns, measure, watchTable,
+}) {
   if (baseline) return { label: 'deterministic', choose: async snapshot => chooseBaseline(snapshot) };
   if (model) {
     // The baseline has no model, so in tutorial mode the table just shows the lesson text.
@@ -104,7 +140,12 @@ async function preparePlayer({ baseline, local, model, baseUrl, env, stdin, stdo
       choose: snapshot => chooseOllama(snapshot, { model, baseUrl }),
       explain: step => explainOllama(step, { model, baseUrl }),
       pick: question => pickOllama(question, { model, baseUrl }),
+      usesGraphics: onThisPc(baseUrl),
     };
+    // An explicit choice still wins, after the same findings and a clear warning if it doesn't fit.
+    if (player.usesGraphics) {
+      await checkPinnedModel({ model, baseUrl, hardware, resources, report: log, lmStudioKey: env.TTS_BUDDY_LM_STUDIO_API_KEY });
+    }
     if (local) {
       log('Loading ' + model + ' in Ollama. This can take up to two minutes.');
       const stopProgress = startLoadingBar(stdout);
@@ -125,6 +166,11 @@ async function preparePlayer({ baseline, local, model, baseUrl, env, stdin, stdo
     progress: () => startLoadingBar(stdout),
     lmStudioKey: env.TTS_BUDDY_LM_STUDIO_API_KEY,
     unslothKey: env.TTS_BUDDY_UNSLOTH_API_KEY,
+    hardware,
+    resources,
+    measure,
+    watchTable,
+    ...(sampleTurns && { sampleTurns }),
     confirmDownload: stdin.isTTY && stdout.isTTY ? async ({ model, size }) => {
       const prompt = createPrompt({ input: stdin, output: stdout });
       try {
@@ -135,17 +181,21 @@ async function preparePlayer({ baseline, local, model, baseUrl, env, stdin, stdo
       }
     } : undefined,
   });
+  if (selected?.refused) {
+    error('Buddy did not start a local model, so that the game keeps running smoothly.');
+    return null;
+  }
   if (!selected) {
     error('Buddy could not start a local model.');
     error('Start Ollama or the LM Studio local server. For Unsloth Studio, enable its local API and load a text model.');
     error('See START HERE.txt or docs/quick-start.md for server and API key setup. For deterministic play, run start-buddy.cmd --baseline.');
     return null;
   }
-  return { label: selected.label, choose: selected.choose, explain: selected.explain, pick: selected.pick };
+  return { label: selected.label, choose: selected.choose, explain: selected.explain, pick: selected.pick, usesGraphics: true };
 }
 
 // Signal Run, exactly as before Workshop tables were added.
-async function runSignalRun({ bridge, player, log, appendHistory, setLine, isStopped, stop, sleep, pollMs }) {
+async function runSignalRun({ bridge, player, strain, log, appendHistory, setLine, isStopped, stop, sleep, pollMs }) {
   let lastRevision = '';
   const session = new Session(bridge, player.choose, snapshot => {
     const revisionKey = `${snapshot.matchId}:${snapshot.revision}`;
@@ -163,7 +213,7 @@ async function runSignalRun({ bridge, player, log, appendHistory, setLine, isSto
     log(`Score Human ${snapshot.scores.human} — Buddy ${snapshot.scores.buddy}; ${status}`);
     const action = publicDescription(snapshot);
     if (action) log(action);
-  }, { explain: player.explain });
+  }, { explain: player.explain, strain });
 
   setLine(line => {
     switch (line.trim().toLowerCase()) {
@@ -190,7 +240,7 @@ async function runSignalRun({ bridge, player, log, appendHistory, setLine, isSto
     if (session.mode === 'running') {
       await session.turn();
       if (session.mode === 'paused') {
-        log('Buddy paused after an uncertain response. Check the table, then type resume.');
+        log(session.reason ?? 'Buddy paused after an uncertain response. Check the table, then type resume.');
       }
     }
     await sleep(pollMs);
@@ -200,11 +250,11 @@ async function runSignalRun({ bridge, player, log, appendHistory, setLine, isSto
 // Flamme Rouge on its Workshop table. With a model, Buddy picks its cards through the selected
 // provider; with --baseline (or no model), the rules-based Buddy plays. Returns the session, which
 // says whether it ended because the table agent was lost.
-async function runFlammeRouge({ client, hello, player, previous, log, appendHistory, setLine, stop, sleep, pollMs }) {
+async function runFlammeRouge({ client, hello, player, previous, strain, log, appendHistory, setLine, stop, sleep, pollMs }) {
   const choose = player.pick
     ? view => chooseFlammeRougeModel(view, player.pick)
     : async view => chooseRulesBased(view);
-  const session = new FlammeRougeSession(client, choose, { log, record: appendHistory });
+  const session = new FlammeRougeSession(client, choose, { log, record: appendHistory, strain });
   setLine(line => {
     if (/^(stop|quit)$/i.test(line.trim())) stop();
     session.command(line);

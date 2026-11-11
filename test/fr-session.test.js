@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chooseRulesBased } from '../src/flamme-rouge.js';
 import { FlammeRougeSession } from '../src/fr-session.js';
+import { GB, Strain } from '../src/resources.js';
 
 const rider = (id, pos) => ({ id, team: id.split('-')[0], kind: id.split('-')[1], pos, lane: 1 });
 const view = (overrides = {}) => ({
@@ -296,4 +297,94 @@ test('a table that needs the player says so clearly, once each time it happens',
     'Type start to begin.',
     'Buddy needs you at the table: Type start to begin.',
   ]);
+});
+
+// Backing off while playing (docs/resource-awareness.md, decision 6): Buddy pauses once, says why and waits for resume.
+test('two slow table calls in a row pause Buddy once, and resume carries on', async () => {
+  const clock = { now: 0, cost: 4000 };
+  const slow = result => { clock.now += clock.cost; return result; };
+  const client = scriptedClient({ view: () => slow(view()), act: request => slow(applied(request)), control: applied });
+  const strain = new Strain({ now: () => clock.now });
+  const { buddy, lines } = session(client, async current => chooseRulesBased(current), { strain });
+  await buddy.tick();
+  assert.equal(buddy.mode, 'paused');
+  assert.equal(acts(client).length, 0, 'no move goes to a table that is struggling');
+  await buddy.tick();
+  await buddy.tick();
+  assert.deepEqual(lines.filter(line => /took more than 3 seconds/.test(line)), [
+    'Buddy paused because the table took more than 3 seconds to answer twice in a row, which suggests the game is struggling. Type resume when it runs smoothly again.',
+  ]);
+  clock.cost = 100;
+  buddy.command('resume');
+  await buddy.tick();
+  assert.equal(buddy.mode, 'running');
+  assert.equal(acts(client).length, 1);
+});
+
+test('low graphics memory pauses Buddy once before it asks the model, and resume carries on', async () => {
+  let free = 0.3 * GB;
+  let asked = 0;
+  const strain = new Strain({ readGraphics: async () => ({ totalBytes: 24 * GB, freeBytes: free }) });
+  const client = scriptedClient({ view: () => view(), act: applied, control: applied });
+  const { buddy, lines } = session(client, async current => { asked++; return chooseRulesBased(current); }, { strain });
+  await buddy.tick();
+  await buddy.tick();
+  assert.equal(asked, 0, 'the model is not asked while the card is short of memory');
+  assert.equal(acts(client).length, 0);
+  assert.deepEqual(lines.filter(line => /graphics card/.test(line)), [
+    "Buddy paused because the graphics card has less than 1 GB free, and the game can freeze when it runs out. Close programs or unload models you don't need, then type resume.",
+  ]);
+  free = 6 * GB;
+  buddy.command('resume');
+  await buddy.tick();
+  assert.equal(asked, 1);
+  assert.equal(acts(client).length, 1);
+});
+
+// Decision 9: graphics memory is read every few seconds while Buddy plays, not only when it is about to choose.
+test('Buddy reads graphics memory every few seconds while it plays, not only on its own turn', async () => {
+  let free = 8 * GB;
+  let now = 0;
+  let reads = 0;
+  const strain = new Strain({ now: () => now, readGraphics: async () => { reads++; return { totalBytes: 24 * GB, freeBytes: free }; } });
+  const client = scriptedClient({ view: () => view({ legalActions: [], waitingFor: 'human-cards' }), control: applied });
+  const { buddy, lines } = session(client, async () => assert.fail('it is not Buddy\'s turn'), { strain });
+  await buddy.tick();
+  now = 1000;
+  await buddy.tick();
+  assert.equal(reads, 1, 'one reading every few seconds, not one per tick');
+  now = 6000;
+  free = 0.3 * GB;
+  await buddy.tick();
+  await buddy.tick();
+  assert.equal(reads, 2);
+  assert.equal(buddy.mode, 'paused');
+  assert.equal(lines.filter(line => /graphics card has less than 1 GB free/.test(line)).length, 1);
+});
+
+// Seen in the live race: typing stop right after the finish lost the last round and the finish from the history.
+test('typing stop right after the finish still records the last round and the finish', async () => {
+  const lastRound = { round: 13, moves: [{ rider: 'human-R', card: 5, from: 40, to: 45 }], exhausted: [] };
+  let current = view({ legalActions: [] });
+  const client = scriptedClient({ view: () => current });
+  const { buddy, records } = session(client);
+  const outcome = await buddy.run({
+    pollMs: 0,
+    sleep: async () => {
+      current = view({ legalActions: [], lastRound, phase: 'finished', winner: 'human', finishOrder: ['human-R', 'buddy-R'] });
+      buddy.command('stop');
+    },
+  });
+  assert.equal(outcome, 'stopped');
+  assert.deepEqual(records.map(entry => entry.type), ['round', 'finish']);
+  assert.equal(records[1].winner, 'human');
+});
+
+test('stop with nothing new to record takes one last look and writes nothing twice', async () => {
+  const lastRound = { round: 2, moves: [{ rider: 'buddy-R', card: 5, from: 5, to: 10 }], exhausted: [] };
+  const client = scriptedClient({ view: () => view({ legalActions: [], lastRound }) });
+  const { buddy, records } = session(client);
+  await buddy.run({ pollMs: 0, sleep: async () => buddy.command('stop') });
+  assert.deepEqual(records.map(entry => entry.type), ['round']);
+  assert.equal(client.calls.filter(request => request.op === 'view').length, 2);
 });

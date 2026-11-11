@@ -233,6 +233,7 @@ export function tableHandler(agent, { drop = () => false } = {}) {
       await tts.send({ messageID: 2, message: 'TTS Buddy agent loaded' });
       return tts.reply(message, install[1]);
     }
+    if (/^-- TTS Buddy ping\n/.test(script)) return tts.reply(message, 'tts-buddy-ping');
     if (!request) return tts.fail(message, 'unexpected script');
     if (!state.loaded) return tts.reply(message, missingAgentReply(script));
     const response = agent.handle(request);

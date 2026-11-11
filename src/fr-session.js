@@ -26,9 +26,12 @@ const reasonText = reply => {
 // went stale while it was thinking, and never sends a different action blind. After a lost or unclear
 // reply it re-sends the same request ID, which the protocol makes safe, until the table answers. If
 // it still can't get an answer it pauses, and on resume asks about that same move before anything else.
+//
+// strain (optional) watches the game itself (docs/resource-awareness.md, decision 6): two slow table calls in a
+// row, or low graphics memory before a move is chosen, pause Buddy once with the reason until the player resumes.
 export class FlammeRougeSession {
   constructor(client, choose, {
-    log = () => {}, record = () => {}, maxResends = 3, maxRejections = 3, maxPollFailures = 5,
+    log = () => {}, record = () => {}, maxResends = 3, maxRejections = 3, maxPollFailures = 5, strain,
   } = {}) {
     this.client = client;
     this.choose = choose;
@@ -37,6 +40,7 @@ export class FlammeRougeSession {
     this.maxResends = maxResends;
     this.maxRejections = maxRejections;
     this.maxPollFailures = maxPollFailures;
+    this.strain = strain;
     this.mode = 'running';
     this.generation = 0;
     this.stopped = false;
@@ -63,6 +67,25 @@ export class FlammeRougeSession {
     this.generation++;
     this.rejections = 0;
     if (this.pendingAct) this.pendingAct.attempts = 0;
+    this.strain?.reset();
+  }
+
+  // Pauses once for a reason from the strain watcher, and says why.
+  backOff(reason) {
+    if (!reason || this.mode !== 'running') return;
+    this.pause();
+    this.log(reason);
+  }
+
+  // Every table call is timed, so a struggling game pauses Buddy before it sends a move.
+  async call(request) {
+    if (!this.strain) return this.client.call(request);
+    const started = this.strain.now();
+    try {
+      return await this.client.call(request);
+    } finally {
+      this.backOff(this.strain.call(this.strain.now() - started));
+    }
   }
 
   // After the table is recognised again, a pause and an unconfirmed move carry over, so re-attaching
@@ -109,6 +132,8 @@ export class FlammeRougeSession {
   }
 
   async tick() {
+    // Graphics memory is read every few seconds while Buddy plays (decision 9), not only before a move.
+    if (this.mode === 'running') this.backOff(await this.strain?.memory());
     await this.flushControls();
     if (this.pendingAct && this.mode === 'running') {
       await this.sendAct();
@@ -117,6 +142,12 @@ export class FlammeRougeSession {
     const view = await this.poll();
     if (!view || this.pendingAct || !this.canAct(view)) return;
 
+    // Never ask for a move while the graphics card is nearly out of memory.
+    const low = await this.strain?.memory();
+    if (low) {
+      this.backOff(low);
+      return;
+    }
     const generation = this.generation;
     let actionId;
     try {
@@ -145,7 +176,7 @@ export class FlammeRougeSession {
 
   async exchange(request) {
     try {
-      return await this.client.call(request);
+      return await this.call(request);
     } catch (error) {
       if (agentMissing(error)) this.lost = true;
       return null;
@@ -200,7 +231,7 @@ export class FlammeRougeSession {
   async poll() {
     let raw;
     try {
-      raw = await this.client.call({ op: 'view' });
+      raw = await this.call({ op: 'view' });
     } catch (error) {
       this.pollFailures++;
       if (agentMissing(error)) this.lost = true;
@@ -263,6 +294,9 @@ export class FlammeRougeSession {
       if (this.stopped || this.lost) break;
       await sleep(pollMs);
     }
+    // A stop can come right after the finish, before Buddy's next look at the table. One last look lets the
+    // last round and the finish still reach the history.
+    if (this.stopped && !this.lost) await this.poll();
     return this.lost ? 'lost' : 'stopped';
   }
 }
