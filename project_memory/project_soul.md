@@ -25,6 +25,7 @@ Let a player sit down with an AI that joins their Tabletop Simulator game as an 
 - The Git repository uses `main` as its default branch and also has a `dev` branch.
 - The proposed MVP scope and milestone gates live in the canonical roadmap.
 - 2026-11-10: Buddy should eventually join any Workshop game rather than only tables built for it. Flamme Rouge is built against its existing Workshop table, not an original one.
+- 2026-11-11: Buddy keeps a memory per game (rules, table profile, lessons, learnings) so each load starts from what it knew before. Rules it generates for itself are trusted only as far as they have been tested and played.
 
 ## Maintained Pages
 

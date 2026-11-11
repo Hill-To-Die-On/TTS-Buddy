@@ -20,6 +20,10 @@ Defaults: 3 GB of graphics memory kept free per game (Signal Run and Flamme Roug
 
 2026-11-11 · The User's ruling: there is no fixed size limit on local models. A model over 6 GB is fine when the PC has the capacity, so Buddy must read the hardware and decide each time, at start-up and while it plays. The fixed 6 GB rule stays only as the fallback when graphics memory can't be measured. Whether a model plays a given game well enough is a separate question, to be answered per game with sample turns and an offline benchmark.
 
+## Game Memory (Planned)
+
+2026-11-11 · The User's direction: Buddy keeps a rules and learnings cache for each game it plays, so that once it can learn a new game by itself (and generate its own rules logic), the next load starts with those rules and everything learned from earlier games. The design is in [game memory](../../docs/game-memory.md). Each game's memory holds its identity, table profile, rules (an own-words rule sheet plus rules logic and tests), lessons, learnings and tested players, with provenance for every part. Built-in packs live in the repository; learned memory lives on the player's PC in `%LOCALAPPDATA%\TTS Buddy\games\<game>\` and never goes into Git. Generated rules carry a trust level (drafted, tested, played, reviewed), and Buddy asks the player to confirm moves while its rules are only drafted. A learning is only kept if it makes Buddy win more against the rules engine. Nothing private to the player's seat is stored. Nothing is built yet; Flamme Rouge's hand-written profile, rules, lessons and benchmark are the first example of the shape.
+
 ## How Well Buddy Plays Flamme Rouge
 
 Measured on 2026-11-11 with the offline benchmark in `test/bench/` (whole simulated races against the rules-based Buddy, each seed raced twice with the sides swapped). Results and how to repeat them are in the [benchmark](../../docs/model-benchmark.md).

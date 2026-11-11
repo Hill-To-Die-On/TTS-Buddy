@@ -65,6 +65,9 @@ The private 0.1.0 ZIP contains the exact runtime and save that finished a script
 - [x] Models · Benchmark models against the rules-based Buddy in Flamme Rouge. #post-mvp <!-- rm:model-benchmark -->
 - [ ] Models · Make the rules-based Buddy beat "always the biggest card" in Flamme Rouge, and give the model a preview of each option. #post-mvp <!-- rm:flamme-rouge-stronger-player -->
 - [ ] Workshop tables · Show on the table when Buddy isn't connected, and don't offer the race buttons until it is. #post-mvp <!-- rm:workshop-buddy-connected -->
+- [ ] Game memory · Keep a folder per game with its rules, table profile, lessons, learnings and tested players, and load it at start-up. #post-mvp <!-- rm:game-memory -->
+- [ ] Game memory · Tune Flamme Rouge's strategy settings against the rules engine, keeping only changes that win more, and load them next time. #post-mvp <!-- rm:game-memory-learnings -->
+- [ ] Game memory · Learn an unknown game: survey, own-words rule sheet, drafted rules logic with tests, guided first game, trust levels. #post-mvp <!-- rm:game-memory-learn-new-game -->
 - [ ] Models · Let thinking models answer, then benchmark larger models. #post-mvp <!-- rm:thinking-models -->
 - [ ] Models · Give each game its own start-up sample turns and a list of models that pass its benchmark. #post-mvp <!-- rm:per-game-sample-turns -->
 - [x] Assistants · Let a desktop assistant on the player's subscription (Claude, ChatGPT) play as Buddy through local tools, with the same restricted question a local model gets. #post-mvp <!-- rm:assistant-brain-tools -->
