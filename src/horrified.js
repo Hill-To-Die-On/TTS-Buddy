@@ -142,7 +142,7 @@ function validateAction(action, state) {
   copy('hero', value => heroSeat(state, value));
   copy('villager', asName);
   copy('with', value => names(value, 12));
-  copy('items', value => itemList(value, 12, state.items));
+  copy('items', value => itemList(value, 60, state.items)); // a Delivery hands over every Item a Hero holds
   copy('cure', value => value === true);
   copy('monster', asKey);
   copy('path', value => names(value, 10));
@@ -214,15 +214,18 @@ export const defaultHorrifiedSettings = Object.freeze({
   advance: 60, // a step on a Monster's task
   villagerHome: 40, // bringing a Villager home
   villagerStep: 10, // each space a Villager comes nearer home
-  pickupPerItem: 8, // each Item picked up
+  pickupPerItem: 24, // each Item picked up (tuned from 8 in the benchmark; Items both fund tasks and block hits)
   shareUseful: 15, // handing an Item to a Hero who can use it on a task when the giver can't
   distanceDecay: 0.7, // how much a goal is worth per space away (0 to 1)
-  dangerPenalty: 12, // ending up in a Monster's space without a task there
+  dangerPenalty: 4, // a Monster's reach, halving each space away (tuned from 12 in the benchmark)
   endTurn: 0.05, // ending the turn: anything worth more is done first, so spare actions walk towards a goal
   perkCost: 10, // what playing a Perk card costs (it's gone once played)
   dawnFromTerror: 4, // play Break of Dawn from this Terror level
   blockFromTerror: 0, // spend Items to block hits from this Terror level (a defeated Hero adds Terror too)
   focusBonus: 1.5, // how much more a Hero's own Monster's task counts than another's
+  reserveItems: 2, // Items a Hero wants in hand to block hits with
+  reserveBonus: 6, // what each Item picked up is worth until the Hero holds reserveItems
+  bareExposure: 2, // how much more a Monster's reach counts for a Hero with no Items to block with
   agree: true, // say yes when another Hero asks to take an Item or move this Hero
 });
 
@@ -362,7 +365,18 @@ function danger(ctx, space, settings, cache) {
     const d = ctx.dist(monster.space)[space];
     if (d !== undefined && d <= 3) total += settings.dangerPenalty * 0.5 ** d;
   }
-  return total;
+  // A Hero with no Items can't block a single hit, and is defeated (Terror up one) by it.
+  return total * exposure(ctx, settings);
+}
+function exposure(ctx, settings) {
+  const held = ctx.me?.items.length ?? settings.reserveItems;
+  if (held >= settings.reserveItems) return 1;
+  return 1 + (settings.bareExposure - 1) * (settings.reserveItems - held) / settings.reserveItems;
+}
+// Picking up is worth more while the Hero has fewer Items than it wants in hand for blocking.
+function reserveWorth(ctx, settings, count) {
+  const gap = Math.max(0, settings.reserveItems - (ctx.me?.items.length ?? settings.reserveItems));
+  return settings.reserveBonus * Math.min(gap, count);
 }
 
 // What an Item is worth: most for a colour this Hero's own Monster needs, less for one another task needs.
@@ -412,7 +426,8 @@ function scoreAction(ctx, settings, action, cache) {
       if (pair && taught(ctx.state, 'frankenstein') && taught(ctx.state, 'bride')) return action.path?.length ? settings.advance + action.path.length : -1;
       return settings.advance + (action.moves?.length ?? 0) + (action.path?.length ?? 0);
     }
-    case 'pickup': return action.items?.length ? worthOf(ctx, settings, action.items, ctx.me && focusOf(ctx, ctx.me)) : settings.pickupPerItem;
+    case 'pickup': return (action.items?.length ? worthOf(ctx, settings, action.items, ctx.me && focusOf(ctx, ctx.me)) : settings.pickupPerItem) +
+      reserveWorth(ctx, settings, action.items?.length || 1);
     case 'guide': return villagerGain(ctx, settings, action.villager, action.to);
     case 'move': return moveTo(action.to) + (action.with ?? []).reduce((total, villager) => total + villagerGain(ctx, settings, villager, action.to), 0);
     case 'share': {
@@ -452,10 +467,16 @@ function scorePerk(ctx, settings, action, cache, moveTo) {
     case 'taxi':
     case 'rush':
     case 'hurry': {
-      // The agent says where in the label: "Taxi the Mayor to the Barn", "Hurry: the Mayor goes to the Inn".
-      const where = /(?:to|goes to) the ([A-Z][A-Za-z .'&-]*)$/.exec(action.label ?? '');
-      const mine = ctx.me && (action.label ?? '').includes(`the ${heroNames[ctx.me.hero] ?? '?'}`);
-      return myTurn && mine && where && kindOf(ctx.state)[where[1]] ? moveTo(where[1]) * 2 - settings.perkCost : -1;
+      // Where the Perk takes the Hero is in its fields (to, or the end of path); older agents only said it in the
+      // label, "Taxi the Mayor to the Barn".
+      let to = action.to ?? action.path?.at(-1);
+      let mine = action.hero ? action.hero === ctx.me?.seat : action.perk === 'hurry';
+      if (!to) {
+        const where = /(?:to|goes to) the ([A-Z][A-Za-z .'&-]*)$/.exec(action.label ?? '');
+        to = where?.[1];
+        mine = Boolean(ctx.me && (action.label ?? '').includes(`the ${heroNames[ctx.me.hero] ?? '?'}`));
+      }
+      return myTurn && mine && to && kindOf(ctx.state)[to] ? moveTo(to) * 2 - settings.perkCost : -1;
     }
     case 'repel':
       return ctx.monsters.some(monster => ctx.state.villagers.some(villager => villager.space === monster.space)) ? settings.villagerHome - settings.perkCost : -1;

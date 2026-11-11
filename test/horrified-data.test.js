@@ -34,3 +34,15 @@ test("Horrified's board, homes and mats come from its data", () => {
   assert.equal(board.heroes.mayor.actions, 5);
   assert.equal(horrifiedBoard(), board, 'read once');
 });
+
+test("the benchmark's rulebook bag is the mod's 60 tokens, with the rulebook's ten strengths and plausible others", async () => {
+  const { rulebookBag, strengthsOf } = await import('./bench/horrified-bags.mjs');
+  const bag = rulebookBag();
+  assert.equal(bag.length, 60);
+  for (const colour of ['red', 'blue', 'yellow']) assert.equal(bag.filter(item => item.colour === colour).length, 20, colour);
+  assert.deepEqual(bag.filter(item => item.name === 'Torch').map(item => [item.strength, item.place]), [[5, 'Barn'], [5, 'Barn']]);
+  assert.deepEqual(bag.filter(item => item.name === 'Kite').map(item => item.strength), [1, 1]);
+  assert.ok(bag.every(item => item.strength >= 1 && item.strength <= 6));
+  assert.equal(Object.values(strengthsOf(bag)).reduce((a, b) => a + b, 0), 60);
+  assert.equal(bag.filter(item => item.place === 'Camp').length, 6, 'the Camp, where the boat is moved, has six');
+});

@@ -34,8 +34,22 @@ local function announce(text)
   B.announcements[#B.announcements+1] = {seq=B.seq, text=text}
   while #B.announcements>10 do table.remove(B.announcements, 1) end
 end
+-- What happened, for the benchmark's record: a count of each kind of event, the strengths of the Items drawn, and
+-- hits taken and blocked.
 local function tally()
-  for _,entry in ipairs(B.s.lastLog or {}) do B.stats[entry.kind] = (B.stats[entry.kind] or 0)+1 end
+  for _,entry in ipairs(B.s.lastLog or {}) do
+    B.stats[entry.kind] = (B.stats[entry.kind] or 0)+1
+    if entry.kind=='item' then
+      local n = B.s.items[entry.item].strength
+      local key = n and tostring(n) or 'unknown'
+      B.drawn[key] = (B.drawn[key] or 0)+1
+    elseif entry.kind=='attack' then
+      B.stats.hits = (B.stats.hits or 0)+(entry.hits or 0)
+      B.stats.powers = (B.stats.powers or 0)+(entry.powers or 0)
+    elseif entry.kind=='blocked' then
+      B.stats.hitsBlocked = (B.stats.hitsBlocked or 0)+(entry.hits or 0)
+    end
+  end
   B.s.lastLog = {}
 end
 
@@ -54,7 +68,7 @@ function B.new(configJson)
   for i,seat in ipairs(c.seats) do B.order[i] = seat.colour; B.controllers[seat.colour] = seat.controller or 'buddy' end
   B.started = c.started ~= false
   B.status, B.revision, B.round, B.seq = 'running', 1, 1, 0
-  B.announcements, B.passes, B.pending, B.stats = {}, {}, nil, {}
+  B.announcements, B.passes, B.pending, B.stats, B.drawn, B.phases = {}, {}, nil, {}, {}, {}
   B.matchId = 'horrified-bench-'..math.floor(c.seed or 0)
   B.cache = {}
   tally()
@@ -170,11 +184,27 @@ local function monsterChoice(kind, options, detail)
   if kind=='block' then return (B.s.terror>=(B.c.blockFromTerror or 0)) and 'block' or 'yield' end
   return options[1]
 end
+local function copyLog(log)
+  local out = J.array({})
+  for i,e in ipairs(log or {}) do
+    local c = {}
+    for k,v in pairs(e) do
+      if type(v)=='table' then
+        if v.hero then c[k] = 'hero '..v.hero elseif v.villager then c[k] = v.villager else local l = J.array({}) for j,x in ipairs(v) do l[j] = x end c[k] = l end
+      else c[k] = v end
+    end
+    out[i] = c
+  end
+  return out
+end
 local function runMonsterPhase()
   local s = B.s
   tally()
+  local before = {terror=s.terror, frenzy=s.frenzy, round=B.round, turn=B.order[s.turn], cards=#s.monsterDeck}
   local ok, why = H.monsterPhase(s, {choose=monsterChoice})
   if not ok then error(why) end
+  B.phases[#B.phases+1] = {round=before.round, turn=before.turn, terrorBefore=before.terror, terrorAfter=s.terror,
+    frenzyBefore=before.frenzy or J.null, frenzyAfter=s.frenzy or J.null, cardsBefore=before.cards, cardsAfter=#s.monsterDeck, log=copyLog(s.lastLog)}
   tally()
   B.round = B.round+1
   if s.phase=='won' then announce('The Heroes won.') elseif s.phase=='lost' then announce('The Monsters won.') end
@@ -256,10 +286,189 @@ end
 -- Something changed on the table without a move (for the stale-decision test).
 function B.touch() bump(); return 'applied' end
 
+-- How far each Monster's task got.
+local function progress()
+  local s = B.s
+  local out = {}
+  for name,m in pairs(s.monsters) do
+    local p = {defeated=m.defeated==true}
+    if name=='dracula' then p.smashed = s.smashed
+    elseif name=='mummy' then
+      local placed = 0
+      for k=1,6 do local sc = s.tablet[tostring(k)]; if sc and sc.n==k and sc.up then placed = placed+1 end end
+      p.scarabsInPlace = placed
+    elseif name=='frankenstein' or name=='bride' then p.humanity = (s.humanity or {})[name] or 0; p.target = D.monsters[name].target
+    elseif name=='creature' then p.boat = s.boat; p.lair = #D.boatPath
+    elseif name=='wolfman' then
+      local filled = 0 for _,id in pairs(s.cureSpots) do if id then filled = filled+1 end end
+      p.cureSpotsFilled = filled
+      local cured = false for _,h in ipairs(s.heroes) do if h.cure then cured = true end end
+      p.cure = cured
+    elseif name=='invisibleman' then local n = 0 for _ in pairs(s.evidence) do n = n+1 end p.evidence = n end
+    out[name] = p
+  end
+  return out
+end
+
 function B.state()
   local s = B.s
   tally()
   local alive = 0
   for name in pairs(s.monsters) do if not s.monsters[name].defeated then alive = alive+1 end end
-  return J.encode({phase=s.phase, reason=s.reason or J.null, terror=s.terror, turns=B.round, monstersLeft=alive, cardsLeft=#s.monsterDeck, events=B.stats})
+  local villagersOut = 0 for _ in pairs(s.villagers) do villagersOut = villagersOut+1 end
+  return J.encode({phase=s.phase, reason=s.reason or J.null, terror=s.terror, turns=B.round, monstersLeft=alive, cardsLeft=#s.monsterDeck,
+    events=B.stats, drawn=B.drawn, progress=progress(), villagersOut=villagersOut})
+end
+
+-- Every Monster Phase so far, for checking against the rule sheet.
+function B.trace() return J.encode(J.array(B.phases)) end
+
+-- A look-ahead player, for comparison with the Node heuristic (benchmark only). It tries each of the current Hero's
+-- legal actions on a copy of the rules state and scores the result, and for the best few also the best action
+-- after it. The score counts what wins the game (Monsters defeated, task progress, Villagers home) against what
+-- loses it (Terror), and how exposed each Hero and Villager is to the Monsters when the turn ends: a Hero with no
+-- Items to block with is the most at risk. Perks are passed; another player's request is agreed to.
+local function copyState(s)
+  local function deep(v) if type(v)~='table' then return v end local out = {} for k,x in pairs(v) do out[k] = deep(x) end return out end
+  local c = {}
+  for k,v in pairs(s) do c[k] = (k=='board' or k=='cards') and v or deep(v) end
+  return c
+end
+local function colourSum(s, ids, colour)
+  local n = 0
+  for _,id in ipairs(ids) do local it = s.items[id]; if it.colour==colour then n = n+(it.strength or 0) end end
+  return n
+end
+local function has(s, ids, colour) for _,id in ipairs(ids) do if s.items[id].colour==colour then return true end end return false end
+
+-- The places where a Hero holding these Items could do something useful now.
+local function goalsOf(s, hero)
+  local out = {}
+  local function add(space, value) if space then out[#out+1] = {space=space, value=value} end end
+  local items = hero.items
+  local function live(name) return s.monsters[name] and not s.monsters[name].defeated end
+  if live('dracula') then
+    if next(s.coffins)~=nil and colourSum(s, items, 'red')>=6 then for place in pairs(s.coffins) do add(place, 40) end end
+    if next(s.coffins)==nil and colourSum(s, items, 'yellow')>=6 then add(s.monsters.dracula.space, 80) end
+  end
+  if live('mummy') then
+    local placed = 0 for k=1,6 do local sc = s.tablet[tostring(k)]; if sc and sc.n==k and sc.up then placed = placed+1 end end
+    if placed<6 and has(s, items, 'yellow') then add('Museum', 30) end
+    if placed==6 and colourSum(s, items, 'red')>=9 then add(s.monsters.mummy.space, 80) end
+  end
+  for _,pair in ipairs({{'frankenstein','yellow'}, {'bride','blue'}}) do
+    if live(pair[1]) and has(s, items, pair[2]) then add(s.monsters[pair[1]].space, 30) end
+  end
+  if live('creature') then
+    local lair = #HorrifiedData.boatPath
+    if s.boat<lair and #items>0 then add('Camp', 30) end
+    if s.boat>=lair and has(s, items, 'red') and has(s, items, 'blue') and has(s, items, 'yellow') then add(s.monsters.creature.space, 80) end
+  end
+  if live('wolfman') then
+    local open = {} for j,id in pairs(s.cureSpots) do if not id then open[HorrifiedData.cureSpots[j]] = true end end
+    for _,id in ipairs(items) do local it = s.items[id]; if it.colour=='blue' and it.strength and open[it.strength] then add('Laboratory', 30); break end end
+    if hero.cure and colourSum(s, items, 'red')>=6 then add(s.monsters.wolfman.space, 80) end
+  end
+  if live('invisibleman') then
+    local missing = {} for _,place in ipairs(HorrifiedData.evidence) do if not s.evidence[place] then missing[place] = true end end
+    local any = next(missing)~=nil
+    for _,id in ipairs(items) do if missing[s.items[id].place] then add('Precinct', 30); break end end
+    if not any and colourSum(s, items, 'red')>=9 then add(s.monsters.invisibleman.space, 80) end
+  end
+  for space,l in pairs(s.at) do if #l>0 then add(space, 4*#l) end end
+  return out
+end
+
+function B.value(s, w)
+  if s.phase=='won' then return 1e7 end
+  if s.phase=='lost' then return -1e7 end
+  local D = HorrifiedData
+  local v = -w.terror*s.terror
+  for name,m in pairs(s.monsters) do if m.defeated then v = v+w.defeat end end
+  v = v+w.coffin*(s.smashed or 0)
+  if s.monsters.mummy and not s.monsters.mummy.defeated then
+    local placed = 0 for k=1,6 do local sc = s.tablet[tostring(k)]; if sc and sc.n==k and sc.up then placed = placed+1 end end
+    v = v+w.scarab*placed
+  end
+  for _,who in ipairs({'frankenstein','bride'}) do
+    if s.monsters[who] and not s.monsters[who].defeated then v = v+w.humanity*math.min((s.humanity or {})[who] or 0, D.monsters[who].target)/D.monsters[who].target end
+  end
+  if s.monsters.creature and not s.monsters.creature.defeated then v = v+w.boat*(s.boat-1)/(#D.boatPath-1) end
+  if s.monsters.wolfman and not s.monsters.wolfman.defeated then
+    for _,id in pairs(s.cureSpots) do if id then v = v+w.cureSpot end end
+    for _,h in ipairs(s.heroes) do if h.cure then v = v+w.cureSpot*2 end end
+  end
+  if s.monsters.invisibleman and not s.monsters.invisibleman.defeated then for _ in pairs(s.evidence) do v = v+w.evidence end end
+  -- Where the Monsters can reach: their distances to every space (the Creature by water too).
+  local reach = {}
+  for name,m in pairs(s.monsters) do if not m.defeated and m.space then reach[#reach+1] = H.distances(s, m.space, name=='creature') end end
+  local function threat(space)
+    local t = 0
+    for _,dist in ipairs(reach) do local d = dist[space]; if d and d<=3 then t = t+1/(1+d) end end
+    return t
+  end
+  for _,h in ipairs(s.heroes) do
+    if not h.space then v = v-w.heroDown else
+      local n = #h.items
+      v = v+w.item*math.min(n, 6)
+      local exposed = (n==0 and w.bare) or (n==1 and w.thin) or w.covered
+      v = v-threat(h.space)*exposed
+      local best = 0
+      local dist = H.distances(s, h.space, false)
+      for _,g in ipairs(goalsOf(s, h)) do local d = dist[g.space]; if d then best = math.max(best, g.value*(w.decay^d)) end end
+      v = v+best
+    end
+  end
+  for name,space in pairs(s.villagers) do
+    local d = H.distances(s, space, false)[D.villagers[name]] or 6
+    v = v-w.villagerAway*d-threat(space)*w.villagerAtRisk
+    -- A Hero standing with or next to a Villager can walk them home.
+    for _,h in ipairs(s.heroes) do if h.space then local dh = H.distances(s, h.space, false)[space]; if dh and dh<=1 then v = v+w.escort end end end
+  end
+  v = v+w.perk*#(s.perkDeck and {} or {})
+  return v
+end
+
+B.lookaheadWeights = {terror=60, defeat=400, coffin=45, scarab=18, humanity=90, boat=140, cureSpot=20, evidence=25, heroDown=40,
+  item=5, bare=60, thin=25, covered=8, decay=0.75, villagerAway=4, villagerAtRisk=30, escort=6, perk=0}
+
+-- The look-ahead player's choice for a seat: an action ID, or pass, or yes to a request.
+function B.lookahead(colour, weightsJson)
+  local w = B.lookaheadWeights
+  if weightsJson then for k,x in pairs(J.decode(weightsJson)) do w[k] = x end end
+  local acts = legalFor(colour)
+  if #acts==0 then return '' end
+  if B.pending and B.pending.seat==colour then return acts[1].id end
+  local i = seatIndex(colour)
+  if i~=B.s.turn then for _,a in ipairs(acts) do if a.type=='pass' then return a.id end end return acts[1].id end
+  local function after(s, action)
+    local c = copyState(s)
+    c.lastLog = {}
+    local ok = HA.apply(c, i, action)
+    if not ok then return nil end
+    return c
+  end
+  local scored = {}
+  for _,a in ipairs(acts) do
+    if a.type~='perk' and a.type~='pass' and not a.consentHero then
+      local c = a.type=='end' and B.s or after(B.s, a)
+      if c then scored[#scored+1] = {a=a, v=B.value(c, w), s=c} end
+    end
+  end
+  table.sort(scored, function(x, y) return x.v>y.v end)
+  -- Two steps for the best few: an action that sets up a better one next is worth that one.
+  for k=1,math.min(5, #scored) do
+    local first = scored[k]
+    if first.a.type~='end' and first.s.phase=='hero' and first.s.actions>0 then
+      for _,b in ipairs(HA.legal(first.s, i, {noPerks=true})) do
+        if b.type~='end' and not b.consentHero then
+          local c = after(first.s, b)
+          if c then local v2 = B.value(c, w); if v2>first.v then first.v2 = math.max(first.v2 or -1e9, v2) end end
+        end
+      end
+      if first.v2 then first.v = math.max(first.v, first.v2-1) end
+    end
+  end
+  table.sort(scored, function(x, y) return x.v>y.v end)
+  return scored[1] and scored[1].a.id or acts[1].id
 end
