@@ -59,7 +59,7 @@ function mulberry32(seed) {
   };
 }
 
-const emptyStats = () => ({ asked: 0, times: [], invalid: 0, timeouts: 0, fallbacks: 0 });
+const emptyStats = () => ({ asked: 0, times: [], invalid: 0, timeouts: 0, fallbacks: 0, choices: 0, biggest: 0 });
 
 export function randomPlayer(seed = 1) {
   const next = mulberry32(seed);
@@ -70,6 +70,15 @@ export function randomPlayer(seed = 1) {
 
 export function rulesPlayer() {
   return { name: 'rules', stats: emptyStats(), async choose(view) { return chooseRulesBased(view); } };
+}
+
+// A reference point, not one of Buddy's players: always the biggest card; placement and draws as the rules-based Buddy.
+export function biggestPlayer() {
+  return { name: 'biggest', stats: emptyStats(), async choose(view) {
+    const commits = view.legalActions.filter(action => action.type === 'commit');
+    if (!commits.length) return chooseRulesBased(view);
+    return commits.reduce((best, action) => action.card > best.card ? action : best).id;
+  } };
 }
 
 const isTimeout = error => error?.name === 'TimeoutError' || error?.name === 'AbortError' || /timed? ?out/i.test(error?.message ?? '');
@@ -87,10 +96,20 @@ export function modelPlayer(pick, { name = 'model' } = {}) {
       stats.times.push(performance.now() - t0);
     }
   };
+  // How often the model played the biggest card on offer, among choices it was actually asked about.
+  const note = (view, id, askedBefore) => {
+    if (stats.asked === askedBefore) return id;
+    const commits = view.legalActions.filter(action => action.type === 'commit');
+    const chosen = commits.find(action => action.id === id);
+    stats.choices++;
+    if (chosen && chosen.card === Math.max(...commits.map(action => action.card))) stats.biggest++;
+    return id;
+  };
   return { name, stats, async choose(view) {
     for (let attempt = 0; attempt < 2; attempt++) {
+      const askedBefore = stats.asked;
       try {
-        return await chooseFlammeRougeModel(view, timedPick);
+        return note(view, await chooseFlammeRougeModel(view, timedPick), askedBefore);
       } catch (error) {
         if (isTimeout(error)) stats.timeouts++;
         else stats.invalid++;
@@ -164,6 +183,7 @@ export function summarise(results, stats = emptyStats()) {
     meanMargin: mean(results.map(r => r.margin)), meanRounds: mean(results.map(r => r.rounds)),
     asked: stats.asked, medianMs: median(stats.times), slowestMs: stats.times.length ? Math.max(...stats.times) : null,
     invalid: stats.invalid, timeouts: stats.timeouts, fallbacks: stats.fallbacks,
+    biggestShare: stats.choices ? stats.biggest / stats.choices : null,
   };
 }
 

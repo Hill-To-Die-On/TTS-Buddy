@@ -4,6 +4,7 @@
 //
 //   node test/bench/fr-bench.mjs --run --subject rules --opponent rules --pairs 100
 //   node test/bench/fr-bench.mjs --run --subject random --opponent rules --pairs 100
+//   node test/bench/fr-bench.mjs --run --subject biggest --opponent rules --pairs 100   (reference: always the biggest card)
 //   node test/bench/fr-bench.mjs --run --subject model --provider ollama --model qwen3:4b-instruct-2507-q4_K_M --pairs 50
 //   node test/bench/fr-bench.mjs --run --subject model --provider lmstudio --model qwen3.5-27b --pairs 50 --max-minutes 30
 //
@@ -49,7 +50,8 @@ async function main(argv) {
   const make = async name => {
     if (name === 'rules') return h.rulesPlayer();
     if (name === 'random') return h.randomPlayer(firstSeed);
-    if (name !== 'model') throw Error('Players are random, rules or model.');
+    if (name === 'biggest') return h.biggestPlayer();
+    if (name !== 'model') throw Error('Players are random, rules, biggest or model.');
     if (!['ollama', 'lmstudio'].includes(provider) || !modelName) throw Error('A model player needs --provider ollama|lmstudio and --model <name>.');
     const tts = await h.checkTabletopSimulator();
     if (tts) throw Error(tts);
@@ -114,6 +116,7 @@ async function main(argv) {
     `${(summary.meanRounds === null ? '-' : summary.meanRounds.toFixed(1)).padStart(11)}  ${ms(summary.medianMs).padStart(9)}  ${ms(summary.slowestMs).padStart(10)}  ` +
     `${String(summary.invalid).padStart(7)}  ${String(summary.timeouts).padStart(8)}  ${String(summary.fallbacks).padStart(9)}`);
   say(`The side that placed first won ${firstSeat} of ${results.length} races. Model questions asked: ${summary.asked}.`);
+  if (summary.biggestShare !== null) say(`The model played the biggest card on offer in ${pct(summary.biggestShare)} of the choices it was asked about.`);
   if (stoppedReason) say('Stopped early: ' + stoppedReason + '.');
   const record = {
     tool: 'test/bench/fr-bench.mjs', argv, subject: subject.name, opponent: opponent.name, provider: provider ?? null, model: modelName ?? null,

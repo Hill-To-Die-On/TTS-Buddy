@@ -94,6 +94,7 @@ test('the model player counts invalid replies and timeouts, retries once, then p
   const good = modelPlayer(async () => 'B');
   assert.equal(await good.choose(view), '3:commit:2');
   assert.equal(good.stats.asked, 1); assert.equal(good.stats.invalid, 0);
+  assert.equal(good.stats.choices, 1); assert.equal(good.stats.biggest, 1, 'B was the biggest card offered');
   const bad = modelPlayer(async () => 'Z');
   assert.equal(await bad.choose(view), '3:commit:1', 'falls back to the first legal action');
   assert.equal(bad.stats.invalid, 2); assert.equal(bad.stats.fallbacks, 1);
@@ -120,4 +121,19 @@ test('a model run refuses to start while Tabletop Simulator is running', { skip 
   const { checkTabletopSimulator } = await load();
   assert.match(await checkTabletopSimulator(async () => 'Tabletop Simulator.exe   10316 Console   1   900,000 K'), /Tabletop Simulator is running/);
   assert.equal(await checkTabletopSimulator(async () => 'INFO: No tasks are running which match the specified criteria.'), null);
+});
+
+test('the biggest-card reference player plays its biggest card and otherwise follows the rules-based Buddy', { skip }, async () => {
+  const { biggestPlayer } = await load();
+  const player = biggestPlayer();
+  const commit = card => ({ id: `3:commit:${card}`, type: 'commit', rider: 'R', slot: card === 9 ? 2 : 1, card });
+  const base = {
+    ok: true, protocol: 1, game: 'flamme-rouge', matchId: 'm', revision: 3, phase: 'energy', status: 'running', busy: false,
+    round: 1, waitingFor: 'buddy', track: { length: 78, startArea: 5, finishLine: 73 },
+    riders: [{ id: 'buddy-R', team: 'buddy', kind: 'R', pos: 4, lane: 1 }],
+  };
+  const cards = validateView({ ...base, you: { hand: { rider: 'R', cards: [3, 9] } }, legalActions: [commit(3), commit(9)] });
+  assert.equal(await player.choose(cards), '3:commit:9', 'the rules-based Buddy would keep the 9 this far out');
+  const draws = validateView({ ...base, legalActions: [{ id: '3:draw:S', type: 'draw', rider: 'S' }, { id: '3:draw:R', type: 'draw', rider: 'R' }] });
+  assert.equal(await player.choose(draws), '3:draw:R');
 });
