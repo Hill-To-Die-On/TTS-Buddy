@@ -60,6 +60,7 @@ The private 0.1.0 ZIP contains the exact runtime and save that finished a script
 - [ ] Tutorial · Give every game adapter its own lessons, starting with Flamme Rouge on its table. #post-mvp <!-- rm:tutorial-every-game -->
 - [x] Workshop tables · Attach Buddy to a loaded Workshop table at runtime, survey its pieces and save a confirmed table profile, starting with Flamme Rouge. #post-mvp <!-- rm:workshop-attach-survey -->
 - [ ] Workshop tables · Survey a table Buddy has no profile for, with the player confirming the mapping. #post-mvp <!-- rm:workshop-survey-unknown-table -->
+- [ ] Resources · Check graphics and system memory before using a local model, keep a reserve for the game and Windows, and pause when the table slows down. #post-mvp <!-- rm:resource-awareness -->
 - [ ] Tutorial · Teach through a guided first round on the live table, starting with Flamme Rouge. #post-mvp <!-- rm:tutorial-guided-round -->
 <!-- atlasmind:roadmap-items:end -->
 
