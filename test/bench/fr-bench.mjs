@@ -88,10 +88,14 @@ async function main(argv) {
   const results = [];
   let stoppedReason = null;
   say(`Flamme Rouge benchmark: ${subject.name} against ${opponent.name}, ${pairs} seeds with the sides swapped (${pairs * 2} races).`);
+  let lastPairMs = 0;
   for (let seed = firstSeed; seed < firstSeed + pairs; seed++) {
-    if (Date.now() > deadline) { stoppedReason = `time cap of ${maxMinutes} minutes reached`; break; }
+    // A pair is never cut in half, so stop before one that would not finish by the cap (judged by the last one).
+    if (Date.now() + lastPairMs > deadline) { stoppedReason = `time cap of ${maxMinutes} minutes reached`; break; }
+    const pairStarted = Date.now();
     try {
       results.push(...await h.playPair({ engine: new h.LuaEngine(), seed, subject, opponent }));
+      lastPairMs = Date.now() - pairStarted;
     } catch (error) {
       stoppedReason = `seed ${seed}: ${error.message}`;
       break;
