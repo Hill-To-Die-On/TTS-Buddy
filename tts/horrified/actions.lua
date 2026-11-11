@@ -206,7 +206,7 @@ local function heroActions(s, i, add)
         add({type='advance', monster=who, items={id}, label='Teach '..A.monsterName(who)..' with the '..itemName(s, id)}, {type='advance', monster=who, item=id})
         for _,dest in ipairs(within(s, here, n, false)) do
           local path = A.route(s, here, dest, false)
-          if path and #path<=n then add({type='advance', monster=who, items={id}, path=path, label='Teach '..A.monsterName(who)..' with the '..itemName(s, id)..' and lead them to '..the(dest)}, {type='advance', monster=who, item=id, path=path}) end
+          if path and #path<=n then add({type='advance', monster=who, items={id}, path=path, to=dest, label='Teach '..A.monsterName(who)..' with the '..itemName(s, id)..' and lead them to '..the(dest)}, {type='advance', monster=who, item=id, path=path}) end
         end
       end
     end
@@ -259,25 +259,31 @@ end
 local function perkActions(s, i, add)
   local hero = s.heroes[i]
   local seen = {}
+  local movedAnyMonster = false -- the six Monster Perks share their "move any Monster 3" choices: offered once
   for index,card in ipairs(hero.perks) do
     local key = H.perkOf(card)
     if key and not seen[key] then
       seen[key] = true
-      local text = data().perks[key].text
-      local function offer(args, label) add({type='perk', card=card, perk=key, label=label, text=text}, {perk=index, args=args}) end
+      -- fields: where the Perk sends someone (to, path) and who (hero, monster, heroes, from), so a player needn't
+      -- read the label. The Perk's text is in the Hero's Perk list, not repeated on each choice.
+      local function offer(args, label, fields)
+        local action = {type='perk', card=card, perk=key, label=label}
+        for k,v in pairs(fields or {}) do action[k] = v end
+        add(action, {perk=index, args=args})
+      end
       if key=='dawn' then offer({}, 'Play the dawn Perk: no Monster Phase next, 2 Items now')
       elseif key=='night' then offer({}, 'Play the Perk for 2 more actions')
       elseif key=='overstock' then offer({}, 'Play the Perk that brings out an Item per player')
       elseif key=='taxi' then
-        for j,h in ipairs(s.heroes) do for _,sp in ipairs(allSpaces(s, false)) do if h.space and sp~=h.space then offer({hero=j, to=sp}, 'Taxi '..A.heroName(s, j)..' to '..the(sp)) end end end
+        for j,h in ipairs(s.heroes) do for _,sp in ipairs(allSpaces(s, false)) do if h.space and sp~=h.space then offer({hero=j, to=sp}, 'Taxi '..A.heroName(s, j)..' to '..the(sp), {hero=j, to=sp}) end end end
       elseif key=='rush' then
-        for j,h in ipairs(s.heroes) do if h.space then for _,dest in ipairs(within(s, h.space, 4, false)) do offer({hero=j, path=A.route(s, h.space, dest, false)}, 'Rush '..A.heroName(s, j)..' to '..the(dest)) end end end
+        for j,h in ipairs(s.heroes) do if h.space then for _,dest in ipairs(within(s, h.space, 4, false)) do local path = A.route(s, h.space, dest, false); offer({hero=j, path=path}, 'Rush '..A.heroName(s, j)..' to '..the(dest), {hero=j, to=dest, path=path}) end end end
       elseif key=='hurry' then
-        if hero.space then for _,dest in ipairs(within(s, hero.space, 2, false)) do offer({paths={[i]=A.route(s, hero.space, dest, false)}}, 'Hurry: '..A.heroName(s, i)..' goes to '..the(dest)) end end
+        if hero.space then for _,dest in ipairs(within(s, hero.space, 2, false)) do local path = A.route(s, hero.space, dest, false); offer({paths={[i]=path}}, 'Hurry: '..A.heroName(s, i)..' goes to '..the(dest), {hero=i, to=dest, path=path}) end end
       elseif key=='delivery' then
         for j=1,#s.heroes do
-          if j~=i and #hero.items>0 then offer({from=i, to=j, items=hero.items}, 'Deliver all my Items to '..A.heroName(s, j)) end
-          if j~=i and #s.heroes[j].items>0 then offer({from=j, to=i, items=s.heroes[j].items}, 'Have '..A.heroName(s, j)..' deliver their Items to me') end
+          if j~=i and #hero.items>0 then offer({from=i, to=j, items=hero.items}, 'Deliver all my Items to '..A.heroName(s, j), {fromHero=i, toHero=j, items=hero.items}) end
+          if j~=i and #s.heroes[j].items>0 then offer({from=j, to=i, items=s.heroes[j].items}, 'Have '..A.heroName(s, j)..' deliver their Items to me', {fromHero=j, toHero=i, items=s.heroes[j].items}) end
         end
       elseif key=='gather' then
         local done = {}
@@ -285,13 +291,13 @@ local function perkActions(s, i, add)
           if h.space and not done[h.space] then
             done[h.space] = true
             local everyone = {} for j,other in ipairs(s.heroes) do if other.space~=h.space then everyone[#everyone+1] = j end end
-            if #everyone>0 then offer({space=h.space, heroes=everyone}, 'Gather every Hero at '..the(h.space)) end
-            if hero.space~=h.space then offer({space=h.space, heroes={i}}, 'Gather: go to '..the(h.space)) end
+            if #everyone>0 then offer({space=h.space, heroes=everyone}, 'Gather every Hero at '..the(h.space), {to=h.space, heroes=everyone}) end
+            if hero.space~=h.space then offer({space=h.space, heroes={i}}, 'Gather: go to '..the(h.space), {to=h.space, heroes={i}}) end
           end
         end
       elseif key=='repel' then
         for name,m in pairs(s.monsters) do
-          if not m.defeated and m.space then for _,dest in ipairs(within(s, m.space, 2, name=='creature')) do offer({paths={[name]=A.route(s, m.space, dest, name=='creature')}}, 'Repel '..A.monsterName(name)..' to '..the(dest)) end end
+          if not m.defeated and m.space then for _,dest in ipairs(within(s, m.space, 2, name=='creature')) do local path = A.route(s, m.space, dest, name=='creature'); offer({paths={[name]=path}}, 'Repel '..A.monsterName(name)..' to '..the(dest), {monster=name, to=dest, path=path}) end end
         end
       else
         local p = data().perks[key]
@@ -299,10 +305,13 @@ local function perkActions(s, i, add)
         if p.alsoBride then who[2] = 'bride' end
         for _,name in ipairs(who) do
           local m = s.monsters[name]
-          if m and not m.defeated then for _,sp in ipairs(allSpaces(s, name=='creature')) do if sp~=m.space then offer({place=sp, who=p.alsoBride and name or nil}, 'Put '..A.monsterName(name)..' at '..the(sp)) end end end
+          if m and not m.defeated then for _,sp in ipairs(allSpaces(s, name=='creature')) do if sp~=m.space then offer({place=sp, who=p.alsoBride and name or nil}, 'Put '..A.monsterName(name)..' at '..the(sp), {monster=name, place=sp, to=sp}) end end end
         end
-        for name,m in pairs(s.monsters) do
-          if not m.defeated and m.space then for _,dest in ipairs(within(s, m.space, 3, name=='creature')) do offer({move=name, path=A.route(s, m.space, dest, name=='creature')}, 'Move '..A.monsterName(name)..' to '..the(dest)) end end
+        if not movedAnyMonster then
+          movedAnyMonster = true
+          for name,m in pairs(s.monsters) do
+            if not m.defeated and m.space then for _,dest in ipairs(within(s, m.space, 3, name=='creature')) do local path = A.route(s, m.space, dest, name=='creature'); offer({move=name, path=path}, 'Move '..A.monsterName(name)..' to '..the(dest), {monster=name, to=dest, path=path}) end end
+          end
         end
       end
     end

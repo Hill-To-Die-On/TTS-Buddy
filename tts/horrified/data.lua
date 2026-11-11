@@ -80,9 +80,10 @@ HorrifiedData = {
   -- trio in random order; the centre starts empty.
   tablet = {
     spots = {'1','2','3','4','5','6','centre'},
-    grooves = {{'1','2'},{'2','3'},{'3','4'},{'4','5'},{'5','6'},{'6','1'},{'5','centre'},{'centre','2'}},
-    how = 'Mummy mat and the rulebook example (the centre scarab slides straight to spot 2)', sure = 'medium',
-    note = 'the ring and the centre-to-2 and centre-to-5 grooves are clear; no diagonal grooves from the centre were seen',
+    grooves = {{'1','2'},{'2','3'},{'3','4'},{'4','5'},{'5','6'},{'6','1'},
+      {'centre','1'},{'centre','2'},{'centre','3'},{'centre','4'},{'centre','5'},{'centre','6'}},
+    how = 'Mummy mat (the channels between each pair of neighbouring spots also open onto the centre) and the rulebook example (the centre scarab slides straight to spot 2)', sure = 'medium',
+    note = 'first read as the centre joined only to spots 2 and 5, which leaves most legal starts unsolvable (checked by test); with the centre joined to every spot each start takes 11 to 15 moves',
   },
 
   -- The Creature's boat path on his mat, from Start to the Lair (the last blue cross). Each Item moves the boat to

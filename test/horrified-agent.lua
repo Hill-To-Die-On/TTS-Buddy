@@ -12,6 +12,7 @@ local function has(text, part, label) assert(type(text)=='string' and string.fin
 
 local W
 local calls = 0
+local biggest = 0 -- the largest response seen, which must stay under 48 KB
 local function fresh(opts)
   W = FakeTTS.horrified(P, D, opts)
   W.install()
@@ -22,7 +23,9 @@ local function call(req)
   calls = calls+1
   req.protocol = req.protocol or 2
   req.callId = req.callId or calls
-  local res = J.decode(TTSBuddy.handle(J.encode(req)))
+  local raw = TTSBuddy.handle(J.encode(req))
+  if #raw>biggest then biggest = #raw end
+  local res = J.decode(raw)
   W.frame()
   return res
 end
@@ -387,6 +390,73 @@ do
 end
 print('Horrified agent remembered-number tests passed')
 
+-- The map in the public view, and explicit destinations on actions ---------------------------------------------------
+do
+  fresh()
+  local seating = call{op='public'}
+  eq(seating.map.spaces.Lagoon, 'water', 'the map is there before the game too')
+  seatsAre({Blue='person', Red='buddy', Green='buddy'})
+  eq(control('start', {seed=3, monsters={'dracula','creature','frankenstein'}}).result, 'applied')
+  pub = call{op='public'}
+  local map = pub.map
+  local n = 0 for _ in pairs(map.spaces) do n = n+1 end
+  eq(n, 26); eq(map.spaces.Lagoon, 'water'); eq(map.spaces['West Bridge'], 'bridge'); eq(map.spaces['North Junction'], 'street'); eq(map.spaces.Barn, 'place')
+  eq(#map.paths, #D.board.paths); eq(#map.waterPaths, #D.board.waterPaths)
+  eq(#map.paths[1], 2, 'a path is a pair of spaces')
+  eq(#map.bridges, 2); assert(map.bridges[1]=='East Bridge' and map.bridges[2]=='West Bridge')
+  eq(map.homes.Renfield, 'Hospital'); eq(map.homes['Wilbur & Chick'], 'Dungeon')
+  eq(#map.tasks.dracula.coffins, 4); eq(map.tasks.dracula.start, 'Crypt')
+  eq(map.tasks.creature.advance, 'Camp'); eq(#map.tasks.creature.boatPath, 20)
+  eq(map.tasks.frankenstein.target, 11); eq(map.tasks.bride.target, 8); eq(map.tasks.frankenstein.advance, 'his space')
+  eq(map.tasks.mummy, nil, 'only the Monsters in this game')
+  eq(map.heroes.mayor.start, 'Theatre'); eq(map.heroes.mayor.actions, 5)
+  assert(#J.encode(pub)<48000, 'the public view stays under 48 KB ('..#J.encode(pub)..')')
+  -- Red holds one of every kind of Perk that moves something; Green and Blue stand with the Mayor.
+  local s = st().rules
+  s.heroes[1].perks = {10903, 10904, 10905, 10907, 10909, 10910, 10911, 10918, 10917, 10915, 10916, 10902}
+  s.heroes[2].space = 'Theatre'; s.heroes[3].space = 'Theatre'
+  local id = nil for k,t in ipairs(P.itemTokens) do if t.name=='Torch' then id = k end end
+  table.insert(s.heroes[2].items, id); table.insert(s.heroes[1].items, id+1)
+  st().revision = st().revision+1
+  local raw = TTSBuddy.handle(J.encode({protocol=2, op='view', seat='Red', callId='big'}))
+  assert(#raw<48000, 'Red\'s view with every Perk stays under 48 KB ('..#raw..')')
+  red = J.decode(raw)
+  assert(red.trimmed>0, 'so many Perks need trimming')
+  assert(find(red.legalActions, function(a) return a.type=='end' end), 'trimming never touches the turn\'s own actions')
+  assert(find(red.legalActions, function(a) return a.type=='share' end), 'nor the turn\'s sharing')
+  -- One Perk at a time, the fields each kind carries.
+  local function holding(cards) s.heroes[1].perks = cards; st().revision = st().revision+1; return view('Red') end
+  red = holding({10903, 10905, 10910})
+  eq(red.trimmed, 0, 'three Perks fit untrimmed')
+  local taxi = find(red.legalActions, function(a) return a.perk=='taxi' and a.heroSeat=='Green' and a.to=='Barn' end)
+  assert(taxi, 'a taxi for Green to the Barn, with its destination and seat')
+  eq(taxi.label, 'Taxi the Explorer to the Barn'); eq(taxi.hero, 2); eq(taxi.needsConsentFrom, 'Green')
+  local rush = find(red.legalActions, function(a) return a.perk=='rush' and a.heroSeat=='Red' end)
+  assert(rush and type(rush.to)=='string' and #rush.path>=1 and rush.path[#rush.path]==rush.to, 'rush has to and path')
+  local hurry = find(red.legalActions, function(a) return a.perk=='hurry' end)
+  assert(hurry and hurry.heroSeat=='Red' and hurry.to==hurry.path[#hurry.path], 'hurry has to and path')
+  red = holding({10904, 10907, 10918}); eq(red.trimmed, 0)
+  local place = find(red.legalActions, function(a) return a.perk=='place-dracula' and a.place=='Barn' end)
+  assert(place and place.monster=='dracula' and place.to=='Barn', 'putting Dracula names him and the place')
+  local push = find(red.legalActions, function(a) return a.perk=='place-dracula' and a.place==nil and a.monster=='creature' end)
+  assert(push and push.to==push.path[#push.path], 'moving any Monster names it, the route and the end')
+  local bride = find(red.legalActions, function(a) return a.perk=='place-frankenstein' and a.monster=='bride' end)
+  assert(bride and bride.place and bride.to==bride.place, 'Frankenstein\'s card can put the Bride')
+  local repel = find(red.legalActions, function(a) return a.perk=='repel' end)
+  assert(repel and repel.monster and repel.to==repel.path[#repel.path], 'repel names the Monster and where it goes')
+  s.heroes[3].space = 'Inn' -- someone elsewhere to gather
+  red = holding({10911, 10909}); eq(red.trimmed, 0)
+  local gather = find(red.legalActions, function(a) return a.perk=='gather' and #a.heroSeats>1 end)
+  assert(gather and gather.to and gather.heroSeats[1], 'gather names the space and the seats moved')
+  local deliver = find(red.legalActions, function(a) return a.perk=='delivery' and a.fromSeat=='Red' end)
+  assert(deliver and deliver.toSeat and #deliver.items>=1, 'delivery names both seats and the Items')
+  local take = find(red.legalActions, function(a) return a.type=='share' and a.fromSeat=='Green' end)
+  assert(take and take.toSeat=='Red' and take.needsConsentFrom=='Green', 'sharing names both seats')
+  local walk = find(red.legalActions, function(a) return a.type=='move' end)
+  assert(walk and walk.to and walk.label=='Move to the '..walk.to, 'moves keep their labels and destinations')
+end
+print('Horrified agent map and destination tests passed')
+
 -- A whole game through the agent: Red and Green are Buddies, Blue a person ------------------------------------------
 do
   local games = {won=0, lost=0}
@@ -436,6 +506,7 @@ do
     pub = call{op='public'}
     assert(pub.result=='won' or pub.result=='lost'); assert(pub.winner=='heroes' or pub.winner=='monsters')
   end
-  print('Horrified whole games: '..games.won..' won, '..games.lost..' lost')
+  print('Horrified whole games: '..games.won..' won, '..games.lost..' lost; largest response '..biggest..' bytes')
+  assert(biggest<48000, 'every response stays under 48 KB')
 end
 print('Horrified agent tests passed')

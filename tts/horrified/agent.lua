@@ -30,6 +30,7 @@ local function copyState(s)
   return out
 end
 local function bump(st) st.revision = st.revision+1 end
+local function list(t) local out = J.array({}) for k,v in ipairs(t) do out[k] = v end return out end
 local function esc(text) return (string.gsub(tostring(text or ''), '[&<>"]', {['&']='&amp;', ['<']='&lt;', ['>']='&gt;', ['"']='&quot;'})) end
 local function capital(text) return (string.gsub(text, '^%l', string.upper)) end
 local function names(list)
@@ -186,11 +187,18 @@ function A.waitingFor(st)
   return out
 end
 
+-- Every action gets its id, the seat whose yes it needs, and seat colours beside any Hero numbers it carries.
 local function decorate(st, list)
   local rev = tostring(st.revision)
   for n,a in ipairs(list) do
     a.id = rev..':'..n
     if a.consentHero then a.needsConsentFrom = st.order[a.consentHero] end
+    if type(a.hero)=='number' then a.heroSeat = st.order[a.hero] end
+    if type(a.from)=='number' then a.fromSeat = st.order[a.from] end
+    if type(a.to)=='number' then a.toSeat = st.order[a.to] end
+    if type(a.fromHero)=='number' then a.fromSeat = st.order[a.fromHero] end
+    if type(a.toHero)=='number' then a.toSeat = st.order[a.toHero] end
+    if type(a.heroes)=='table' then local seats = J.array({}) for k,h in ipairs(a.heroes) do seats[k] = st.order[h] end a.heroSeats = seats end
   end
   return list
 end
@@ -222,6 +230,7 @@ function A.legalActions(st, colour)
     local view = {}
     for k,v in pairs(a) do if k~='rules' and k~='consentHero' then view[k] = v end end
     if a.items then local l = J.array({}) for k,id in ipairs(a.items) do l[k] = itemView(st.rules, id) end view.items = l end
+    for _,key in ipairs({'path', 'with', 'heroes'}) do if type(a[key])=='table' then view[key] = list(a[key]) end end
     out[n] = view
   end
   return out
@@ -239,6 +248,35 @@ local function note(st)
   return heroLabel(st, cur)..' is taking its Hero Phase.'
 end
 
+-- What every player can see on the board and the mats, so a player can plan from the view: each space and whether
+-- it is water, the lit and water paths, the bridges, every Villager's home, each Hero's actions and start, and each
+-- Monster's task places and targets (only the Monsters in this game).
+local function sortedKeys(t) local out = {} for k in pairs(t) do out[#out+1] = k end table.sort(out) return out end
+local function mapView(st)
+  local D = data()
+  local spaces = {}
+  for name,sp in pairs(D.board.spaces) do spaces[name] = sp.kind end
+  local function pairList(paths) local out = J.array({}) for k,p in ipairs(paths) do out[k] = J.array({p[1], p[2]}) end return out end
+  local bridges = J.array({})
+  for _,name in ipairs(sortedKeys(spaces)) do if spaces[name]=='bridge' then bridges[#bridges+1] = name end end
+  local homes = {} for name,safe in pairs(D.villagers) do homes[name] = safe end
+  local heroes = {}
+  for id,h in pairs(D.heroes) do if type(h)=='table' and h.actions then heroes[id] = {actions=h.actions, start=h.start, special=h.special or h.passive or J.null} end end
+  local chosen = {}
+  for _,m in ipairs(st.monsters or A.PRESETS[st.preset]) do chosen[m] = true end
+  if chosen.frankenstein then chosen.bride = true end
+  local M = D.monsters
+  local tasks = {}
+  if chosen.dracula then tasks.dracula = {start=M.dracula.start, advance='a coffin', coffins=list(M.dracula.coffins), smash='red 6', defeat='yellow 6 in his space, all coffins smashed'} end
+  if chosen.mummy then tasks.mummy = {start=M.mummy.start, advance='Museum', spend='one yellow, its strength in scarab moves', defeat='red 9 in his space, every scarab up and home'} end
+  if chosen.frankenstein then tasks.frankenstein = {start=M.frankenstein.start, advance='his space', spend='one yellow', target=M.frankenstein.target, rage='meeting the Bride before both targets: Terror up, back to the Graveyard and the Dungeon'} end
+  if chosen.bride then tasks.bride = {start=M.bride.start, advance='her space', spend='one blue', target=M.bride.target} end
+  if chosen.creature then tasks.creature = {start=M.creature.start, advance='Camp', spend='one Item, to the next cross of its colour', boatPath=list(D.boatPath), defeat='one red, one blue and one yellow in his space, boat on the Lair'} end
+  if chosen.wolfman then tasks.wolfman = {start=M.wolfman.start, advance='Laboratory', spend='one blue on the spot of its strength', cureSpots=list(D.cureSpots), defeat='the Cure and red 6 in his space'} end
+  if chosen.invisibleman then tasks.invisibleman = {start=M.invisibleman.start, advance='Precinct', spend='one Item from a place with an empty spot', evidence=list(D.evidence), defeat='red 9 in his space, all five spots filled'} end
+  return {spaces=spaces, paths=pairList(D.board.paths), waterPaths=pairList(D.board.waterPaths), bridges=bridges, homes=homes, heroes=heroes, tasks=tasks}
+end
+
 function A.public(st, T, P)
   local s = st.rules
   local announcements = J.array({})
@@ -248,8 +286,39 @@ function A.public(st, T, P)
   local chosen = J.array({}) for k,m in ipairs(st.monsters or A.PRESETS[st.preset]) do chosen[k] = m end
   return {game='horrified', set='universal', matchId=st.matchId, revision=st.revision, phase=st.phase, status=st.status,
     busy=#st.queue>0, round=st.round, note=note(st), seats=seatList(st), turn=turn, waitingFor=A.waitingFor(st),
-    monsters=chosen, state=stateView(st, T, P), announcements=announcements,
+    monsters=chosen, map=mapView(st), state=stateView(st, T, P), announcements=announcements,
     winner=st.winner or J.null, result=st.result or J.null}
+end
+
+-- A seat view stays under the 48 KB a response may take. A Hero holding many Perks can have hundreds of ways to
+-- play them; past the limit the agent offers fewer Perk choices: first those needing another player's yes, then
+-- the last choices of whichever Perk has the most, until the view fits. trimmed says how many were left out (their
+-- ids stay valid if a player already has them).
+A.VIEW_LIMIT = 46000
+local function fit(v)
+  if #v.legalActions<120 then return v end
+  local size = #J.encode(v)
+  if size<=A.VIEW_LIMIT then return v end
+  local actions = v.legalActions
+  local bytes = {}
+  for k,a in ipairs(actions) do bytes[a] = #J.encode(a)+1 end
+  local dropped = 0
+  local function drop(pick)
+    for k=#actions,1,-1 do
+      local a = actions[k]
+      if pick(a) then size = size-bytes[a]; table.remove(actions, k); dropped = dropped+1; return true end
+    end
+    return false
+  end
+  while size>A.VIEW_LIMIT do
+    if not drop(function(a) return a.type=='perk' and a.needsConsentFrom end) then
+      local counts, most = {}, nil
+      for _,a in ipairs(actions) do if a.type=='perk' then counts[a.perk] = (counts[a.perk] or 0)+1; if not most or counts[a.perk]>counts[most] then most = a.perk end end end
+      if not most or not drop(function(a) return a.type=='perk' and a.perk==most end) then break end
+    end
+  end
+  v.trimmed = dropped
+  return v
 end
 
 function A.view(st, T, P, colour)
@@ -257,9 +326,10 @@ function A.view(st, T, P, colour)
   v.seat = colour
   v.you = {}
   v.legalActions = A.legalActions(st, colour)
+  v.trimmed = 0
   v.decision = J.null
   if st.pending and st.pending.seat==colour then v.decision = {kind=st.pending.kind, prompt=st.pending.prompt, options=v.legalActions} end
-  return v
+  return fit(v)
 end
 
 -- The table's own controls --------------------------------------------------------------------------------------------

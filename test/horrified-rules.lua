@@ -450,6 +450,53 @@ do -- Perks
   local before = #s.bag; ok(H.playPerk(s, 1, give(10912), {})); eq(#s.bag, before-2, 'overstock: one Item per player')
 end
 
+-- The Mummy's tablet can be solved from every legal start (scarabs 1-3 on spots 4-6, 4-6 on spots 1-3, centre
+-- empty). A misread groove (the centre joined only to spots 2 and 5) left most starts unsolvable.
+do
+  local spots = HorrifiedData.tablet.spots
+  local adj = {}
+  for _,sp in ipairs(spots) do adj[sp] = {} end
+  for _,g in ipairs(HorrifiedData.tablet.grooves) do table.insert(adj[g[1]], g[2]); table.insert(adj[g[2]], g[1]) end
+  for _,sp in ipairs({'1','2','3','4','5','6'}) do assert(has(adj.centre, sp), 'a groove from the centre to spot '..sp) end
+  local index = {} for k,sp in ipairs(spots) do index[sp] = k end
+  -- Every arrangement reachable from the solved tablet (moves are reversible, so this is what can reach it).
+  local goal = {}
+  for k,sp in ipairs(spots) do goal[k] = sp=='centre' and '-' or sp end
+  local function key(t) return table.concat(t, ',') end
+  local seen, queue = {[key(goal)]=0}, {goal}
+  while #queue>0 do
+    local t = table.remove(queue, 1)
+    local hole for k,v in ipairs(t) do if v=='-' then hole = k end end
+    for _,n in ipairs(adj[spots[hole]]) do
+      local u = {} for k,v in ipairs(t) do u[k] = v end
+      local j = index[n]; u[hole], u[j] = u[j], u[hole]
+      local ku = key(u)
+      if not seen[ku] then seen[ku] = seen[key(t)]+1; queue[#queue+1] = u end
+    end
+  end
+  local function perms(list)
+    if #list<=1 then return {list} end
+    local out = {}
+    for i=1,#list do
+      local rest = {} for j=1,#list do if j~=i then rest[#rest+1] = list[j] end end
+      for _,p in ipairs(perms(rest)) do local q = {list[i]} for _,x in ipairs(p) do q[#q+1] = x end out[#out+1] = q end
+    end
+    return out
+  end
+  local worst = 0
+  for _,high in ipairs(perms({'4','5','6'})) do for _,low in ipairs(perms({'1','2','3'})) do
+    local start = {}
+    for k,sp in ipairs(spots) do
+      local n = tonumber(sp)
+      if not n then start[k] = '-' elseif n<=3 then start[k] = high[n] else start[k] = low[n-3] end
+    end
+    local d = seen[key(start)]
+    assert(d, 'the tablet can be solved from '..key(start))
+    if d>worst then worst = d end
+  end end
+  assert(worst<=20, 'no start needs more than 20 scarab moves (worst '..worst..')')
+end
+
 -- Seeded whole games: Heroes wander and pick things up, the real cards and dice do the rest. Every game must end
 -- (won or lost) with the pieces in sensible places, whatever the number of Heroes.
 do
