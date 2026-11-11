@@ -52,5 +52,5 @@ test('baseline hands a Flamme Rouge game to the rules-based player only when an 
 
   const plain = new FlammeRougeSession(client, rules, { log: line => lines.push(line) });
   plain.command('baseline');
-  assert.match(lines.at(-1), /^Commands: start, ready, reveal, pause, resume, status, stop\.$/);
+  assert.match(lines.at(-1), /^Commands: start, ready, reveal, pause, resume, status, memory, stop\.$/);
 });

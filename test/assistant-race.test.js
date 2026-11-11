@@ -31,14 +31,14 @@ async function race(t, assistant) {
   const dir = mkdtempSync(join(tmpdir(), 'tts-buddy-assistant-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const brainFile = join(dir, 'brain.json');
-  const historyFile = join(dir, 'history.jsonl');
+  const historyFile = join(dir, 'games', 'flamme-rouge', 'history.jsonl');
   const stdin = new PassThrough();
   t.after(() => stdin.write('stop\n'));
   const lines = [];
   const run = runBuddy({
     argv: ['--local', '--assistant'], env: {}, stdin, stdout: new Writable({ write: (_chunk, _encoding, done) => done() }),
     log: line => lines.push(String(line)), error: line => lines.push(String(line)), bridge,
-    loadSource: async () => 'TTSBuddy = TTSBuddy or {}', pollMs: 5, recheckMs: 5, historyFile,
+    loadSource: async () => 'TTSBuddy = TTSBuddy or {}', pollMs: 5, recheckMs: 5, memoryHome: dir, oldHistoryFile: join(dir, 'tts-buddy-history.jsonl'),
     selectPlayer: async () => assert.fail('the assistant was asked for'), measure: async () => assert.fail('nothing to measure'),
     brainPort: 0, brainFile, assistantTimeoutMs: 10_000,
   });

@@ -11,10 +11,14 @@ export class FakeFlammeRouge {
     track = { length: 48, startArea: 5, finishLine: 43 },
     humanSquares = { R: 4, S: 3 },
     humanCards = { R: [4, 5, 3, 6], S: [5, 2, 9, 4] },
+    // For privacy tests: the human's hand, deck order and face-down cards, which a careless agent might send.
+    // Two races with different hidden states and the same public play are a pair: nothing Buddy stores may differ.
+    humanHidden = null,
   } = {}) {
     this.track = track;
     this.humanSquares = humanSquares;
     this.humanCards = humanCards;
+    this.humanHidden = humanHidden;
     this.matchId = '';
     this.revision = 0;
     this.phase = 'setup';
@@ -105,7 +109,9 @@ export class FakeFlammeRouge {
         ...(this.hand && { hand: { rider: this.hand.rider, cards: [...this.hand.cards] } }),
         committed: { ...this.committed },
         decks: Object.fromEntries(kinds.map(kind => [kind, { draw: 12, recycled: this.recycled[kind].length ? [...this.recycled[kind]] : {} }])),
+        ...(this.humanHidden && { humanHand: [...this.humanHidden.hand], humanDecks: { ...this.humanHidden.deckOrder } }),
       },
+      ...(this.humanHidden && { human: { hand: [...this.humanHidden.hand], deckOrder: { ...this.humanHidden.deckOrder }, faceDown: { ...this.humanHidden.faceDown } } }),
       legalActions: this.legalActions(),
       ...(this.lastRound && { lastRound: this.lastRound }),
       announcements: this.announcements.length ? this.announcements : {},

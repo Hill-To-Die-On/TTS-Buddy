@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  chooseFlammeRougeModel, chooseRulesBased, describeView, flammeRougeQuestion, validateView,
+  checkFlammeRougeSettings, chooseFlammeRougeModel, chooseRulesBased, defaultFlammeRougeSettings, describeFlammeRougeSettings,
+  describeView, flammeRougeQuestion, validateView,
 } from '../src/flamme-rouge.js';
 import { pickOllama } from '../src/player.js';
 
@@ -211,4 +212,46 @@ test('the status line describes the public race in plain words', () => {
   assert.match(text, /your Sprinteur 14/);
   assert.doesNotMatch(text, /\u2014/);
   assert.doesNotMatch(text, /\b[3567], [3567]\b/, 'Buddy keeps its hand to itself');
+});
+
+// Tuned settings (docs/game-memory.md, first step 4): every fixed number in the rules-based Buddy is a named setting.
+test("the rules-based Buddy's fixed numbers are named settings, with today's values as the defaults", () => {
+  assert.deepEqual(defaultFlammeRougeSettings, { runIn: { R: 14, S: 18 }, holdFrom: { R: 7, S: 7 }, placeFirst: 'R', drawFirst: 'R' });
+  assert.ok(Object.isFrozen(defaultFlammeRougeSettings) && Object.isFrozen(defaultFlammeRougeSettings.runIn) && Object.isFrozen(defaultFlammeRougeSettings.holdFrom));
+  const view = validateView(hand([3, 5, 6, 7]));
+  assert.equal(chooseRulesBased(view, defaultFlammeRougeSettings), chooseRulesBased(view));
+});
+
+test('other settings change what the rules-based Buddy plays, places and draws', async () => {
+  const with_ = over => ({ ...defaultFlammeRougeSettings, ...over });
+  const far = validateView(hand([3, 5, 6, 7]));
+  assert.equal(chooseRulesBased(far, with_({ runIn: { R: 61, S: 18 } })), '17:commit:4', 'a run-in of 61 squares starts now');
+  assert.equal(chooseRulesBased(far, with_({ runIn: { R: 60, S: 18 } })), '17:commit:3');
+  assert.equal(chooseRulesBased(far, with_({ holdFrom: { R: 8, S: 7 } })), '17:commit:4', 'holds nothing back');
+  assert.equal(chooseRulesBased(far, with_({ holdFrom: { R: 6, S: 7 } })), '17:commit:2', 'holds back 6s too');
+  assert.equal(chooseRulesBased(validateView(hand([2, 4, 9, 5], 'S')), with_({ holdFrom: { R: 7, S: 10 } })), '17:commit:3');
+  assert.equal(chooseRulesBased(placeView([1, 2, 3, 4, 5]), with_({ placeFirst: 'S' })), '4:place:S:5');
+  const draws = validateView(baseView({ you: { committed: {}, decks: {} }, legalActions: [{ id: '9:draw:R', type: 'draw', rider: 'R' }, { id: '9:draw:S', type: 'draw', rider: 'S' }] }));
+  assert.equal(chooseRulesBased(draws, with_({ drawFirst: 'S' })), '9:draw:S');
+  const pick = async () => assert.fail('the model was asked');
+  assert.equal(await chooseFlammeRougeModel(placeView([3, 4]), pick, with_({ placeFirst: 'S' })), '4:place:S:4');
+});
+
+test('settings read from memory are checked, and anything out of range is refused', () => {
+  const tuned = { runIn: { R: 30, S: 40 }, holdFrom: { R: 8, S: 10 }, placeFirst: 'S', drawFirst: 'R' };
+  assert.deepEqual(checkFlammeRougeSettings({ ...tuned, later: 'ignored' }), tuned);
+  assert.ok(Object.isFrozen(checkFlammeRougeSettings(tuned)));
+  const d = defaultFlammeRougeSettings;
+  for (const bad of [null, [], 'x', {}, { ...d, runIn: { R: -1, S: 3 } }, { ...d, runIn: { R: 1.5, S: 3 } }, { ...d, runIn: { R: 201, S: 3 } },
+    { ...d, holdFrom: { R: 0, S: 7 } }, { ...d, holdFrom: { R: 7 } }, { ...d, placeFirst: 'X' }, { ...d, drawFirst: undefined }]) {
+    assert.equal(checkFlammeRougeSettings(bad), null, JSON.stringify(bad));
+  }
+});
+
+test('the settings are described in one plain line', () => {
+  assert.equal(describeFlammeRougeSettings(defaultFlammeRougeSettings),
+    'run-in from 14 squares out for the Rouleur and 18 for the Sprinteur, holding back cards of 7 or more until then, the Rouleur placed and drawn for first');
+  assert.equal(describeFlammeRougeSettings({ runIn: { R: 30, S: 40 }, holdFrom: { R: 8, S: 6 }, placeFirst: 'S', drawFirst: 'R' }),
+    'run-in from 30 squares out for the Rouleur and 40 for the Sprinteur, holding back nothing for the Rouleur and cards of 6 or more for the Sprinteur until then, ' +
+    'the Sprinteur placed first and the Rouleur drawn for first');
 });

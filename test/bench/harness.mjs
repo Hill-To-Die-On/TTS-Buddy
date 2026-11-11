@@ -72,6 +72,11 @@ export function rulesPlayer() {
   return { name: 'rules', stats: emptyStats(), async choose(view) { return chooseRulesBased(view); } };
 }
 
+// The rules-based Buddy with other settings, for the tuner (fr-tune.mjs).
+export function settingsPlayer(settings, name = 'settings') {
+  return { name, stats: emptyStats(), async choose(view) { return chooseRulesBased(view, settings); } };
+}
+
 // A reference point, not one of Buddy's players: always the biggest card; placement and draws as the rules-based Buddy.
 export function biggestPlayer() {
   return { name: 'biggest', stats: emptyStats(), async choose(view) {

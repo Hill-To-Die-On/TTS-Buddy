@@ -19,6 +19,8 @@ const maxBodyBytes = 8192;
 // Where Buddy tells the tool helper its port and token: the user's local app data folder.
 export function brainFilePath({ platform = process.platform, env = process.env } = {}) {
   if (env.TTS_BUDDY_BRAIN_FILE) return env.TTS_BUDDY_BRAIN_FILE;
+  // TTS_BUDDY_HOME moves Buddy's whole folder, game memory included (src/game-memory.js).
+  if (env.TTS_BUDDY_HOME) return (platform === 'win32' ? win32 : posix).join(env.TTS_BUDDY_HOME, 'brain.json');
   if (platform === 'win32') return win32.join(env.LOCALAPPDATA || win32.join(env.USERPROFILE || homedir(), 'AppData', 'Local'), 'TTS Buddy', 'brain.json');
   return posix.join(env.XDG_STATE_HOME || posix.join(env.HOME || homedir(), '.local', 'state'), 'tts-buddy', 'brain.json');
 }

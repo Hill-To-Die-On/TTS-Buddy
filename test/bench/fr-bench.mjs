@@ -9,7 +9,10 @@
 //   node test/bench/fr-bench.mjs --run --subject model --provider lmstudio --model qwen3.5-27b --pairs 50 --max-minutes 30
 //
 // Options: --first-seed N (default 1), --out PATH (raw results as JSON; default in the system temp folder),
-// --lmstudio-key KEY. Each seed is raced twice with the sides swapped and the same shuffles, so --pairs 50 is
+// --lmstudio-key KEY. A model run's result is also kept in Flamme Rouge's memory as a tested player
+// (--memory-home PATH to choose where, --no-memory to skip), and
+//   node test/bench/fr-bench.mjs --run --remember PATH
+// keeps the result of an earlier run from its raw results file. Each seed is raced twice with the sides swapped and the same shuffles, so --pairs 50 is
 // 100 races. The model player is the one Buddy uses at the table (src/flamme-rouge.js with the provider's pick
 // from src/player.js and the same options), asked only for cards. This tool never loads or unloads a model by
 // itself: an Ollama model loads on its first request, and an LM Studio model must already be loaded. A model run
@@ -33,7 +36,29 @@ const freeGraphicsMemory = () => new Promise(resolve => {
     });
 });
 
+// Stores a model run in Flamme Rouge's memory (--memory-home PATH, or Buddy's own memory home) and says what it means.
+async function remember(argv, record) {
+  const { GameMemory, memoryHome } = await import('../../src/game-memory.js');
+  const { builtInPack } = await import('../../src/game-packs.js');
+  const { rememberBenchmark } = await import('./remember.mjs');
+  const lines = [];
+  const memory = GameMemory.open({ home: option(argv, 'memory-home', memoryHome()), pack: builtInPack('flamme-rouge'), report: line => lines.push(line) });
+  if (!memory) return lines.join('\n');
+  try {
+    return [...lines, rememberBenchmark(memory, record), `Saved in ${memory.folder}.`].join('\n');
+  } catch (error) {
+    return [...lines, `Not saved in Buddy's memory: ${error.message}`].join('\n');
+  }
+}
+
 async function main(argv) {
+  // --remember PATH keeps the result of an earlier model run from its raw results file.
+  const saved = option(argv, 'remember');
+  if (saved) {
+    const { readFileSync } = await import('node:fs');
+    process.stdout.write(await remember(argv, JSON.parse(readFileSync(saved, 'utf8'))) + '\n');
+    return 0;
+  }
   const h = await import('./harness.mjs');
   const subjectName = option(argv, 'subject', 'rules');
   const opponentName = option(argv, 'opponent', 'rules');
@@ -130,6 +155,8 @@ async function main(argv) {
   };
   writeFileSync(out, JSON.stringify(record, null, 1));
   say('Raw results: ' + out);
+  // A model's result goes into Flamme Rouge's memory as a tested player, which start-up reads (docs/game-memory.md).
+  if (subjectName === 'model' && !argv.includes('--no-memory')) say(await remember(argv, record));
   return stoppedReason && !/time cap/.test(stoppedReason) ? 1 : 0;
 }
 

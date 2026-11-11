@@ -31,12 +31,13 @@ async function launch(t, onMessage, options = {}) {
   // A failed check still stops Buddy, so a broken test ends instead of running forever.
   t.after(() => stdin.write('stop\n'));
   const lines = [];
-  const historyFile = join(dir, 'history.jsonl');
+  // Each game's memory goes in the test's own folder, never in local app data.
+  const historyFile = join(dir, 'games', 'flamme-rouge', 'history.jsonl');
   const brainFile = join(dir, 'brain.json');
   const run = runBuddy({
     argv: ['--local', '--baseline'], env: {}, stdin, stdout: new Writable({ write: (_chunk, _encoding, done) => done() }),
     log: line => lines.push(String(line)), error: line => lines.push(String(line)), bridge,
-    loadSource: async () => 'TTSBuddy = TTSBuddy or {}', pollMs: 5, recheckMs: 5, historyFile,
+    loadSource: async () => 'TTSBuddy = TTSBuddy or {}', pollMs: 5, recheckMs: 5, memoryHome: dir, oldHistoryFile: join(dir, 'tts-buddy-history.jsonl'),
     selectPlayer: async () => assert.fail('the baseline needs no model'),
     brainPort: 0, brainFile,
     ...options,
@@ -67,7 +68,7 @@ test('start-buddy --baseline races Flamme Rouge to the finish with the rules-bas
   assert.equal(await run, 0);
 
   assert.equal(handler.state.installs, 1);
-  assert.match(lines.join('\n'), /Buddy joined Flamme Rouge \(deterministic, table agent fake-agent 1\)\. Commands: start, ready, reveal, pause, resume, status, stop\./);
+  assert.match(lines.join('\n'), /Buddy joined Flamme Rouge \(deterministic, table agent fake-agent 1\)\. Commands: start, ready, reveal, pause, resume, status, memory, stop\./);
   const records = readFileSync(historyFile, 'utf8').trim().split('\n').map(line => JSON.parse(line));
   assert.ok(records.length >= 2);
   assert.ok(records.every(entry => entry.game === 'flamme-rouge'));
@@ -128,10 +129,10 @@ test('Signal Run still runs its own loop unchanged after recognition', async t =
   }, { measure: async () => { measured++; } });
   await until(() => inspects.length >= 2, 'Signal Run inspections');
   stdin.write('dance\n');
-  await until(() => lines.includes('Commands: pause, resume, stop'), 'the Signal Run help');
+  await until(() => lines.includes('Commands: pause, resume, memory, stop'), 'the Signal Run help');
   stdin.write('stop\n');
   assert.equal(await run, 0);
-  assert.ok(lines.includes('Buddy started (deterministic). Commands: pause, resume, stop. Use the table controls for takeover.'));
+  assert.ok(lines.includes('Buddy started (deterministic). Commands: pause, resume, memory, stop. Use the table controls for takeover.'));
   assert.equal(scripts.length, 1, 'only the probe ran as Lua');
   assert.ok(inspects.every(message => message.type === 'inspect' && message.protocol === 1));
   assert.equal(measured, 0, 'the rules-based Buddy needs no graphics memory, so nothing is measured');

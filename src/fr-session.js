@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { describeView, validateView } from './flamme-rouge.js';
 import { flammeRougeFinish, flammeRougeRound } from './history.js';
 
-export const flammeRougeCommands = ['start', 'ready', 'reveal', 'pause', 'resume', 'status', 'stop'];
+export const flammeRougeCommands = ['start', 'ready', 'reveal', 'pause', 'resume', 'status', 'memory', 'stop'];
 const controlCommands = new Set(['start', 'ready', 'reveal', 'pause', 'resume']);
 const help = 'Commands: ' + flammeRougeCommands.join(', ') + '.';
 
