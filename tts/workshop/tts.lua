@@ -104,5 +104,39 @@ function Workshop.tts()
     return {}
   end
   function T.ui(xml) if UI and UI.setXml then pcall(UI.setXml, xml) end end
+  function T.uiXml()
+    if UI and UI.getXml then local ok, xml = pcall(UI.getXml); if ok and type(xml)=='string' then return xml end end
+    return ''
+  end
+  -- Containers (bags and decks): whether one holds an object, taking it out to a position, putting one in.
+  function T.contents(container)
+    local ok, list = pcall(function() return container.getObjects() end)
+    if ok and type(list)=='table' then return list end
+    return {}
+  end
+  function T.contains(container, guid)
+    for _,entry in ipairs(T.contents(container)) do if entry.guid==guid then return true end end
+    return false
+  end
+  function T.takeFrom(container, guid, pos)
+    local ok, obj = pcall(function() return container.takeObject({guid=guid, position=pos, smooth=false}) end)
+    if ok then return obj end
+  end
+  function T.putInto(container, obj) pcall(function() container.putObject(obj) end) end
+  -- The cards in a deck with their card IDs, top first, from the deck's saved data. Used only by an agent that is
+  -- dealing the cards itself; it never shows the order to anyone.
+  function T.deckCards(deck)
+    local out = {}
+    local data = deck.getData and deck.getData()
+    if data and type(data.ContainedObjects)=='table' then
+      for i,c in ipairs(data.ContainedObjects) do out[i] = {guid=c.GUID, cardId=tonumber(c.CardID)} end
+    end
+    return out
+  end
+  -- A die turned to the face with this name (custom dice name their faces).
+  function T.showFace(die, name)
+    if pcall(function() die.setRotationValue(name) end) then return true end
+    return pcall(function() die.setValue(name) end)
+  end
   return T
 end
