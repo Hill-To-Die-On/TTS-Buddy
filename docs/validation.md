@@ -112,7 +112,7 @@ The launcher tests need `NoDefaultCurrentDirectoryInExePath` unset in shells tha
 
 Checked on 10 November 2026 on the development PC, with TTS 14.2.2 and the Workshop game Flamme Rouge [ENG] [RUS] freshly loaded in Singleplayer. The design is in the [build plan](workshop-attach.md).
 
-**Automated.** On the merged branch, `npm test` passed 132 Node tests and every Lua suite. They cover:
+**Automated.** On the merged branch, `npm test` passed 174 Node tests and every Lua suite. They cover:
 - the execute-and-return transport against a mock TTS endpoint, including an error message, a late reply, a wrong call ID and a timeout;
 - table recognition, checked against the real Signal Run script;
 - the Flamme Rouge view validator, both Buddies and the session loop, with a whole simulated race driven to the finish;
@@ -155,7 +155,9 @@ Nothing was saved either time, and neither race got past the start. These led to
 - The game stayed fast throughout: 351 calls, the slowest taking 569 milliseconds.
 - Afterwards the model was unloaded and the table put back and checked, with the host at White.
 
-One bug showed up: typing `stop` straight after the finish lost the last round and the finish record from the history file, because Buddy only writes them on its next poll. That race's history had 12 of 13 rounds and no finish. It's with the Node side to fix.
+One bug showed up: typing `stop` straight after the finish lost the last round and the finish record from the history file, because Buddy only wrote them on its next poll. That race's history had 12 of 13 rounds and no finish. It's fixed, with a test: on `stop`, Buddy now takes one last look at the table first.
+
+**Resource awareness.** Built after those attempts and covered by automated tests with fakes (see [resource awareness](resource-awareness.md#what-was-built)). Buddy's real measurement was run once on the development PC, with Tabletop Simulator closed and a 27B model loaded: it read the RTX 4090 in about a tenth of a second and reported 24 GB with about 6 GB free. Not yet checked with the game running: the start-up line on a real table, whether 3 GB is the right reserve, and whether the slow-table pause fires when it should and only then.
 
 **Not checked by a person yet.**
 - Clicking the on-screen button. The handler lookup a click uses does work.
