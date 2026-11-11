@@ -1,0 +1,81 @@
+# Imperial Assault map grids: Buddy's format
+
+**Trust: drafted.** Written 11 November 2026. This is Buddy's own way of writing down a mission map as a grid of squares, so the tactics engine (`tts/imperial-assault/tactics/`) can work out movement, line of sight and range exactly. A map file is data only. Nothing in it is copied from the game's books or the mod's images; it describes where the squares, walls and markers are.
+
+## A map file
+
+Each map is a Lua file in `tts/imperial-assault/maps/` that registers one table with `IAMap.define`:
+
+```lua
+IAMap.define{
+  id = 'training-yard',            -- lower case, unique
+  name = 'Training yard',          -- for people
+  mission = nil,                   -- the mission it belongs to, if any
+  trust = 'drafted',               -- drafted, tested, played, reviewed
+  how = 'made up for the tests',   -- how it was worked out
+  sure = 'high',                   -- high, medium or low
+  rows = {                         -- the squares, north row first
+    '##......##',
+    '#........#',
+    '....bb....',
+    '....bb..dd',
+    '..........',
+  },
+  walls = {'3,2 E', '3,3 E'},      -- extra walls on square edges
+  doors = {{id='door-1', at='6,5 S'}},
+  points = {
+    {kind='entrance', at='1,3'},
+    {kind='deployment', id='green', colour='green', at='9,1'},
+    {kind='terminal', id='terminal-red', colour='red', at='7,2'},
+  },
+}
+```
+
+## Squares
+
+- `x` is the column, counted from 1 at the west (left) edge; `y` is the row, counted from 1 at the north (top) edge. North is the top of the map as the mod lays it out.
+- A square is written `'x,y'`, for example `'4,2'`.
+- Every row string has the same length. Each character is one square:
+
+| Character | Meaning | Movement | Line of sight |
+| --- | --- | --- | --- |
+| `.` | Open floor | Costs 1 to enter | Clear |
+| `d` | Difficult terrain | Costs 1 more to enter | Clear |
+| `b` | Blocking terrain | Can't enter | Blocked |
+| `x` | Impassable terrain | Can't enter | Clear |
+| `#` | Not a square (outside the map, or solid) | Can't enter | Blocked |
+
+Anything not listed is an error, so a mistake is caught by the map test rather than played.
+
+## Edges
+
+- **Map edges.** The edge between a square and `#`, or the outside of the grid, is always a wall. You don't write those down.
+- **Walls** (`walls`) are written `'x,y S'`, where the side is `N`, `E`, `S` or `W` of that square. `'3,2 E'` and `'4,2 W'` are the same wall, and listing both is an error. A wall blocks movement and line of sight along that edge.
+- **Doors** (`doors`) sit on an edge in the same way: `{id, at='x,y S', colour}`. A closed door works like a wall. Opening one is game state, kept by the tactics engine, not in the map file.
+
+Whether a figure may move or see diagonally past the corner of a wall is a rule, not map data, so the tactics engine decides it (see `../rules-coverage.md`).
+
+## Points
+
+`points` lists things that sit on squares. Each has a `kind`, an `at` square, and optional `id`, `colour`, `size` and `blocks` fields:
+
+| Kind | Meaning |
+| --- | --- |
+| `entrance` | Where the heroes enter. |
+| `deployment` | A deployment point; `colour` is green, yellow, red or blue, as printed on the map. |
+| `terminal` | A terminal; `colour` names it. |
+| `crate` | A supply crate. |
+| `token` | A mission token; `colour` is neutral, red, blue, green or yellow, and `id` names it in the mission script. |
+| `objective` | Any other marked square a mission script names. |
+
+`blocks=true` means the point's object also blocks movement into its square. Whether terminals do is still to confirm against the rules, so mission scripts set it.
+
+## Where a map comes from
+
+- `how` and `sure` say how the map was worked out and how sure it is, as in every Buddy profile.
+- An optional `tiles` list records which of the mod's map tiles make it up, as `{name, at, rotation}`, for checking against the table.
+- Optional `table` gives where the map sits on the mod's table and how big one square is in world units, as `{x, z, rotation, square}`. That's for placing figures; the tactics engine doesn't need it.
+
+## Checking a map
+
+`IAMap.validate(def)` lists every problem: rows of different lengths, unknown characters, walls or doors that aren't on a real edge or are listed twice, points that are off the map or on a square that can't be entered, and squares that can't be reached. `test/ia-maps.lua` runs it on every map in this folder. A square counts as reachable if a figure can walk to it from the entrance by orthogonal steps, with every door open and ignoring figures. A map that fails isn't loaded.
