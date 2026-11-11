@@ -9,7 +9,7 @@ Tutorial mode lets Buddy teach a new player a game one step at a time, right at 
 - Press **Next** to move on. Buddy can't play while the tutorial is open.
 - If Buddy is running a local model, it adds a line explaining each step in its own words, shown under the lesson text as "Buddy: ...". With `--baseline` there's no model, so you get the lesson text on its own.
 
-Signal Run has eight lessons: the goal, taking a turn, Charge, Boost, Jam, hidden information, running out of cards and a wrap-up. Charge, Boost and Jam are practice steps.
+Horrified has twelve lessons, written from Buddy's own drafted rule sheet, with four practice steps, plus a guided first game (see the [Horrified plan](horrified.md)). Signal Run has eight lessons: the goal, taking a turn, Charge, Boost, Jam, hidden information, running out of cards and a wrap-up. Charge, Boost and Jam are practice steps.
 
 ## How it fits together
 

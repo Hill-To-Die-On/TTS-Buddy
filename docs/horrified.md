@@ -94,6 +94,20 @@ The orchestrating session reviews the result before anything is trusted.
 - **No other rules problem:** 120 Monster Phases were traced against the rule sheet and all matched.
 - **A "look one step ahead" player** played too safely and lost to time. Winning more will need whole-turn plans and teamwork between seats.
 
+**Stage E, teaching: built offline on 11 November 2026.**
+- `tts/horrified/tutorial.lua` has twelve lessons written from Buddy's own rule sheet. Four are practice steps checked by the rules logic: guiding a Villager home, smashing a coffin, moving the boat and blocking a hit. The first lesson says the rules are drafted and the rulebook is the authority.
+- There's a Tutorial button on the seat panel, and Buddy's one-line notes are grounded on the step's own names and numbers.
+- **The guided first game** (`--guided`) pauses before each Hero Phase with a summary of the options, and before each Monster Phase step with what's about to happen. While the rules are drafted, it shows each Buddy's move and waits for a person's OK. A Buddy seat's pause moves on by itself after a reading time; a person's needs Next.
+- Nobody has tried it live yet. The User, who has never played Horrified, is the test.
+
+**Headline benchmark, with Monsters drawn at random.** 200 games a cell, after the fixes above:
+
+| Buddy seats | 2 Monsters | 3 Monsters | 4 Monsters |
+| --- | --- | --- | --- |
+| 1 to 4, all together | 9.9% (8.0 to 12.1%) | 0.4% | 0% |
+
+The suggested first pair, Dracula and the Creature, wins about 44% with 2 or 3 Buddy seats. The Wolf Man and the Mummy are far harder for the current player, and three or four Monsters are almost never beaten. A stronger player needs whole-turn planning and teamwork between seats. The tuned settings are kept in Horrified's game memory.
+
 **What multi-player play will need from the protocol.**
 - Seats as a list of colours, each with its fixed hero.
 - The current seat and its phase in the view, and a `seat` field on every action.

@@ -58,6 +58,20 @@ Buddy keeps what it learns about each game, including its public turn history, i
 
 New to Signal Run? Press **Tutorial** on the table for a step-by-step walkthrough of the rules, with a few practice moves. It pauses any match in progress, and **Leave tutorial** takes you back to it. If Buddy is running a local model, it adds a short explanation of each step. See [tutorial mode](tutorial.md).
 
+
+## Horrified on the Workshop table (early test build)
+
+Buddy can play Horrified with you as a team, on the Workshop game **Horrified - All Versions + Krampus Expansion - HD**, and teach it if you've never played. Only the Universal Monsters set is supported so far. Buddy's rules for it are its own reading of the rulebook, marked drafted, so the rulebook in the mod is the authority if they disagree. None of this has been tried on the live table yet; see [validation](validation.md).
+
+1. Load the game from **Games → Workshop** in Singleplayer, and unpack Universal Monsters (right-click its bag and choose Play Universal).
+2. Run `start-buddy.cmd`, or `start-buddy.cmd --baseline` for the rules-based Buddies. Wait for Buddy to say it has joined Horrified.
+3. Choose the seats on the panel Buddy puts on the table: each colour can be you, a Buddy or empty. Sit at your colour with TTS's normal colour change. You can also start Buddy with, for example, `--seats Red=person,Yellow=buddy,Blue=buddy`.
+4. **To learn first,** press **Tutorial**. Twelve short lessons walk through the game, four of them with practice moves you make on the panel. Press **Leave tutorial** when you're done.
+5. Choose the Monsters (Dracula and the Creature for a first game, or `--monsters dracula,creature`) and press Start. For a **guided first game**, start Buddy with `--guided`. Buddy then explains your options before each turn and what's about to happen before each Monster step, and pauses until you press **Next** (or type `next`). While its rules are drafted, it also shows each Buddy's move and waits for your OK (`ok <colour>` or `no <colour>`).
+6. On your turn, move your Hero and Items with the normal controls, then press **Done**. Every legal action is also a button on your panel. When a Buddy wants to move your Hero or take your Items, you'll get Yes and No buttons.
+
+Buddy window commands here include seats, seat, takeover, release, yes, no, ok, next, done, answer, learn, pause, resume, memory and stop. If the table can't read an Item's number, Buddy asks you; type `learn <item> <number>`, and it remembers it for next time.
+
 ## Checks and troubleshooting
 
 The launcher keeps an interactive window open after a startup error. Read the message before pressing Enter to close it. Check that the entire ZIP is extracted and the server you want is running. If port 39998 is busy, close the other external editor or Buddy instance and restart. If Buddy cannot connect to the table, confirm Signal Run is open in Singleplayer.
