@@ -87,9 +87,9 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
 - **What the games master holds, hidden:** the GM Only bag (under fog of war), the agenda and Imperial class decks, the order of every deck, and Black's hand.
 
 **Stage B so far.**
--  describes the table, drafted and mostly high confidence. Unit speeds, costs and abilities are missing because they're only on the card images.
--  is Buddy's own-words rule sheet.  lists every rule with a test position, each marked sure or to check against the Rules Reference Guide.
--  and  set out the grid format, and  is an original practice map. Aftermath's placement of 17 tiles and 12 markers is mapped; its playable grid isn't yet.
+- `tts/imperial-assault/profile.lua` describes the table, drafted and mostly high confidence. Unit speeds, costs and abilities are missing because they're only on the card images.
+- `tts/imperial-assault/rule-sheet.md` is Buddy's own-words rule sheet. `rules-coverage.md` lists every rule with a test position, each marked sure or to check against the Rules Reference Guide.
+- `maps/FORMAT.md` and `maps/map.lua` set out the grid format, and `maps/training-yard.lua` is an original practice map. Aftermath's placement of 17 tiles and 12 markers is mapped; its playable grid isn't yet.
 - The tactical rules engine is being built separately against the same format.
 
 ## Done means
