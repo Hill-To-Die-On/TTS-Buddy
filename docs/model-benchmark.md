@@ -42,10 +42,10 @@ The slowest small-model choice in each run includes loading the model. Races las
 
 ## What to do about it
 
-1. Make the rules-based Buddy stronger. It should at least beat "always the biggest card", for example by trying each card in the rules engine and looking at where the riders end up.
+1. Make the rules-based Buddy stronger. It should at least beat "always the biggest card". **Done on 11 November 2026** by tuning two of its settings against the rules engine: it now beats "always the biggest card" in 66% of 1,000 races (63 to 69%), and the old rules-based Buddy in 99%. See [game memory](game-memory.md#what-was-built).
 2. Give the model the same look ahead: a short preview beside each lettered option.
 3. Let thinking models answer, by turning thinking off where the provider allows it or by allowing more reply tokens and reading only the final answer.
-4. Measure again, against the stronger rules-based Buddy and against "always the biggest card".
+4. Measure the models again, against the tuned rules-based Buddy and against "always the biggest card".
 5. Give Flamme Rouge its own start-up sample turns, and list the models that pass the benchmark as tested for this game.
 
 ## Repeating it

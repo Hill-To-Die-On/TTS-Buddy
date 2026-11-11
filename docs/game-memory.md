@@ -1,6 +1,6 @@
 # Game memory: rules and learnings kept per game
 
-Written 11 November 2026. This is a design, not yet built. It sets out how Buddy keeps what it knows about each game, so that the next time a game is loaded Buddy starts from everything it worked out before, not from nothing.
+Written 11 November 2026. The first steps are built (see [what was built](#what-was-built)); learning a new game by itself is not. It sets out how Buddy keeps what it knows about each game, so that the next time a game is loaded Buddy starts from everything it worked out before, not from nothing.
 
 ## Why
 
@@ -17,8 +17,8 @@ One folder per game, with the same parts whether a person wrote them or Buddy di
 | Rules | A short rule sheet in Buddy's own words, and the rules logic that applies them | `tts/flamme-rouge/rules.lua` |
 | Rules tests | Positions with known outcomes that the rules logic must pass | `test/flamme-rouge.lua` |
 | Lessons | Tutorial steps for teaching a new player | `tts/flamme-rouge/tutorial.lua` |
-| Learnings | What Buddy has found out by playing (see below) | Not kept yet |
-| Players | Which players have been measured on this game and how they did | The [benchmark](model-benchmark.md), by hand |
+| Learnings | What Buddy has found out by playing (see below) | Tuned strategy settings and the game history |
+| Players | Which players have been measured on this game and how they did | Written by the [benchmark](model-benchmark.md) |
 | Provenance | For every part: who made it, when, from what, and how far it has been checked | Implied by Git history |
 
 ## Two places it lives
@@ -75,6 +75,40 @@ This is the order Buddy would follow for a game it has never seen. None of it is
 3. Move the history into each game's folder.
 4. Tune one measured setting for Flamme Rouge against the rules engine, keep it only if it wins more, and load it at start-up.
 5. Store benchmark results as tested players, and use them at start-up.
+
+## What was built
+
+Built on 11 November 2026 (`src/game-memory.js`, `src/game-packs.js`, `src/learnings.js`).
+
+**Where it lives.** `%LOCALAPPDATA%\TTS Buddy\games\<game>\`, with an `index.json` listing every part, its source, its trust and what it's based on. `TTS_BUDDY_HOME` moves the whole `TTS Buddy` folder, including the desktop assistant's connection file. A damaged index, or one written by a newer Buddy, is moved aside and a new one started; nothing is deleted.
+
+**Built-in packs.** Signal Run and Flamme Rouge are described as built-in packs (profile, rules, rules tests and lessons, all reviewed), pointing at their existing files.
+
+**History.** Each game's history now goes to `history.jsonl` in its folder. The old `tts-buddy-history.jsonl` is left in place and still read, and Buddy mentions it once at start-up.
+
+**Tuned settings.** The rules-based Flamme Rouge player's numbers are now settings: how far out each rider starts its run-in, which cards it holds back until then, and which rider it places and draws for first. `node test/bench/fr-tune.mjs` tries changes in the rules engine, keeping one only if it wins more often and the lower end of its 95% interval is above 50%. A kept result must win again on separate seeds before it is saved. Buddy loads the saved settings at start-up and says in one line which settings it is using and where they came from.
+
+The first real tuning run, on the development PC, moved the Rouleur's run-in from 14 squares out to 30 and the Sprinteur's from 18 to 34. Checked on a third set of 1,000 races:
+
+| Player | Against the old rules-based Buddy | Against "always the biggest card" |
+| --- | --- | --- |
+| Rules-based Buddy, built-in settings | 50% | 16% |
+| Rules-based Buddy, tuned settings | 99% (98 to 99%) | 66% (63 to 69%) |
+
+So the tuned rules-based Buddy now beats the simple strategy that used to beat it. Those settings are saved on the development PC only; another PC starts with the built-in ones until it is tuned.
+
+**Tested players.** A model's benchmark result is saved in the game's memory. A model counts as tested once it has played at least 20 races against the rules-based Buddy, won more than half, and had no more than 2% invalid replies. Start-up tries tested models early.
+
+**Player controls.**
+- `memory` in the Buddy window shows what Buddy knows about the game and how far each part is trusted.
+- `start-buddy.cmd --reset-learnings <game>` removes tuned settings and tested players.
+- `start-buddy.cmd --forget-game <game>` deletes the game's folder, history included.
+
+Both ask you to type yes first and never touch a built-in pack.
+
+**Privacy.** A test plays two whole races that differ only in the player's hidden cards and checks that every stored file comes out the same.
+
+**Still to check live:** that the folder and index are created on a real first start and read back on the next, and that the tuned settings play sensibly on the real table.
 
 ## Done means (for the first steps)
 

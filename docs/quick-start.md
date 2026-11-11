@@ -54,7 +54,7 @@ For a deterministic opponent, run the following from the extracted folder.
 .\start-buddy.cmd --baseline
 ```
 
-Buddy stores public turn history in `tts-buddy-history.jsonl`. Commands in the Buddy window are pause, resume and stop. The table has **Pause**, **Resume**, **Take over** and **Release Buddy** controls. Takeover lets White see and play Buddy's cards. If Buddy pauses after an uncertain result, check the table and type resume. Buddy reads the state again before deciding. After reloading a saved match, use the table's **Resume** button.
+Buddy keeps what it learns about each game, including its public turn history, in `%LOCALAPPDATA%\TTS Buddy\games\<game>\` (set `TTS_BUDDY_HOME` to move it). Commands in the Buddy window are pause, resume, memory and stop; `memory` shows what Buddy knows about the game. To clear what it has learned, start it with `--reset-learnings <game>`, or `--forget-game <game>` to delete that game's folder. The table has **Pause**, **Resume**, **Take over** and **Release Buddy** controls. Takeover lets White see and play Buddy's cards. If Buddy pauses after an uncertain result, check the table and type resume. Buddy reads the state again before deciding. After reloading a saved match, use the table's **Resume** button.
 
 New to Signal Run? Press **Tutorial** on the table for a step-by-step walkthrough of the rules, with a few practice moves. It pauses any match in progress, and **Leave tutorial** takes you back to it. If Buddy is running a local model, it adds a short explanation of each step. See [tutorial mode](tutorial.md).
 
@@ -79,7 +79,7 @@ Buddy can also race you at Flamme Rouge on the Workshop table **Flamme Rouge [EN
 7. Buddy turns the cards over, moves all four riders from the front, applies slipstream and hands out exhaustion cards, saying what it's doing in the chat. Exhaustion cards for your riders land face up on your piles behind the decks. When a deck runs out, shuffle its pile and use that as the new deck.
 8. The race ends when a rider crosses the finish line. To race again, load the Workshop game afresh. Buddy joins the new table by itself.
 
-Buddy window commands on this table are start, ready, reveal, pause, resume, status and stop.
+Buddy window commands on this table are start, ready, reveal, pause, resume, status, memory and stop.
 
 Things to know:
 - Buddy plays its own cards from its own decks into its seat's hand, and puts its choices face down on the grey spots. Please leave those where they are.

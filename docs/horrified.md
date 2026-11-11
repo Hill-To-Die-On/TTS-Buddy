@@ -67,6 +67,12 @@ The orchestrating session reviews the result before anything is trusted.
 - `tts/horrified/rules-coverage.md` lists 40 rules the rules logic must cover, each with a test position.
 - **Not mapped yet:** the 30 Monster cards and 20 Perk cards (unnamed in the mod), most item strengths, and which board spaces connect. These need the card, token and board images.
 
+**Stage B, second part: mapped and drafted.**
+- `tts/horrified/data.lua` maps the 30 Monster cards and 20 Perk cards by card ID, in Buddy's own short words. It also holds the board (26 spaces, with paths, water and bridges), each Monster's start and mat, and the dice. Each block records how it was worked out and how sure it is. The cards and board are high confidence; some board positions and mat details are medium.
+- `tts/horrified/rules.lua` holds the drafted rules logic for Universal Monsters, for 1 to 5 Heroes. `test/horrified-rules.lua` covers all 40 rules on the coverage list, plus 20 seeded whole games.
+- Looking closer at the cards and mats corrected five points in the first rule sheet, for example that the Wolf Man's mat has two spots for each strength.
+- **Still unknown:** the colour and strength of 29 of the 39 Item kinds. Their tokens carry no data, and their images weren't cached because the bag was never opened. A live game will show them. A few of Buddy's readings of the rules also want confirming in play.
+
 **What multi-player play will need from the protocol.**
 - Seats as a list of colours, each with its fixed hero.
 - The current seat and its phase in the view, and a `seat` field on every action.

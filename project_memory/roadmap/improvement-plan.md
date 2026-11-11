@@ -63,10 +63,10 @@ The private 0.1.0 ZIP contains the exact runtime and save that finished a script
 - [x] Resources · Check graphics and system memory before using a local model, keep a reserve for the game and Windows, and pause when the table slows down. #post-mvp <!-- rm:resource-awareness -->
 - [ ] Resources · Check the reserve, the slow-table pause and model unloading with Tabletop Simulator running. #post-mvp <!-- rm:resource-awareness-live -->
 - [x] Models · Benchmark models against the rules-based Buddy in Flamme Rouge. #post-mvp <!-- rm:model-benchmark -->
-- [ ] Models · Make the rules-based Buddy beat "always the biggest card" in Flamme Rouge, and give the model a preview of each option. #post-mvp <!-- rm:flamme-rouge-stronger-player -->
+- [ ] Models · Give the model a preview of each option in Flamme Rouge. The rules-based Buddy now beats "always the biggest card" after tuning. #post-mvp <!-- rm:flamme-rouge-stronger-player -->
 - [ ] Workshop tables · Show on the table when Buddy isn't connected, and don't offer the race buttons until it is. #post-mvp <!-- rm:workshop-buddy-connected -->
-- [ ] Game memory · Keep a folder per game with its rules, table profile, lessons, learnings and tested players, and load it at start-up. #post-mvp <!-- rm:game-memory -->
-- [ ] Game memory · Tune Flamme Rouge's strategy settings against the rules engine, keeping only changes that win more, and load them next time. #post-mvp <!-- rm:game-memory-learnings -->
+- [x] Game memory · Keep a folder per game with its rules, table profile, lessons, learnings and tested players, and load it at start-up. #post-mvp <!-- rm:game-memory -->
+- [x] Game memory · Tune Flamme Rouge's strategy settings against the rules engine, keeping only changes that win more, and load them next time. #post-mvp <!-- rm:game-memory-learnings -->
 - [ ] Game memory · Learn an unknown game: survey, own-words rule sheet, drafted rules logic with tests, guided first game, trust levels. #post-mvp <!-- rm:game-memory-learn-new-game -->
 - [x] Horrified · Survey the Workshop box with Universal Monsters unpacked and attach Buddy alongside the mod's scripts. #post-mvp <!-- rm:horrified-survey -->
 - [ ] Horrified · Learn the rules from the table and rulebook into drafted game memory: profile, own-words rule sheet, rules logic with tests. #post-mvp <!-- rm:horrified-learn -->

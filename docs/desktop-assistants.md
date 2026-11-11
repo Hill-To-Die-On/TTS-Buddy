@@ -57,7 +57,7 @@ Built on 11 November 2026. No real assistant has been connected yet, so everythi
 
 **Starting it.** Run `start-buddy.cmd --assistant`. Buddy prints the address it is listening on and the address of the question page, and says once what the assistant's provider will receive.
 
-**The brain port** (`src/brain.js`). It listens on 127.0.0.1 port 39997, or a free port if that one is taken. Each start creates a new random token. It writes its address and token to `%LOCALAPPDATA%\TTS Buddy\brain.json` so the tool helper can find it, and removes that file when Buddy stops. `TTS_BUDDY_BRAIN_FILE` moves the file.
+**The brain port** (`src/brain.js`). It listens on 127.0.0.1 port 39997, or a free port if that one is taken. Each start creates a new random token. It writes its address and token to `%LOCALAPPDATA%\TTS Buddy\brain.json` so the tool helper can find it, and removes that file when Buddy stops. `TTS_BUDDY_BRAIN_FILE` moves the file, and so does `TTS_BUDDY_HOME`, which moves the whole `TTS Buddy` folder. If you set either, give the tool helper the same variable in its settings.
 
 **The tool helper** (`node src/brain-mcp.js`). It offers three tools: `wait_for_decision`, `choose_move` and `get_status`. The tool descriptions tell the assistant to pick only an offered letter, to keep Buddy's cards to itself and never to control Tabletop Simulator.
 
