@@ -248,3 +248,47 @@ test('stored settings are checked, and described by how they differ from the bui
   assert.equal(describeHorrifiedSettings(defaultHorrifiedSettings), 'the built-in settings');
   assert.equal(describeHorrifiedSettings({ ...defaultHorrifiedSettings, dangerPenalty: 2, reserveItems: 3 }), 'danger 2 (built in 4), Items kept 3 (built in 2)');
 });
+
+// Teaching (docs/notes/horrified-agent.md): a guided game's pauses and confirmations, and the tutorial before a game.
+test('a guided game and the tutorial come through the views: the pause, the confirmation, Next and the lesson', async () => {
+  const { horrifiedAdapter } = await import('../src/horrified.js');
+  game();
+  const guide = { id: 'guide-3', kind: 'monster', seat: 'Blue', text: 'Next: Dracula strikes: it moves towards the nearest person, then attacks anyone in its space.', note: 'Watch out.' };
+  const raw = { ...engine.public(), guided: { confirm: true }, guide, waitingFor: [{ seat: 'Blue', kind: 'guide' }], busy: true };
+  const pub = validateHorrifiedPublic(raw);
+  assert.deepEqual(pub.guide, guide);
+  assert.deepEqual(pub.guided, { confirm: true });
+  assert.deepEqual(pub.waitingFor, [{ seat: 'Blue', kind: 'guide' }]);
+  assert.equal(validateHorrifiedPublic(engine.public()).guide, null, 'no pause, no guide');
+  assert.equal(validateHorrifiedPublic(engine.public()).guided, null);
+  assert.deepEqual(validateHorrifiedPublic({ ...raw, guide: undefined, waitingFor: [{ seat: 'Red', kind: 'confirm' }] }).waitingFor, [{ seat: 'Red', kind: 'confirm' }]);
+  const next = validateHorrifiedSeatView({ ...raw, seat: 'Blue', legalActions: [{ id: 'n1', type: 'next', label: 'Next' }] }, 'Blue');
+  assert.deepEqual(next.legalActions, [{ id: 'n1', type: 'next', label: 'Next' }]);
+  for (const bad of [{ ...guide, kind: 'lunch' }, { ...guide, seat: 'Mauve' }, { ...guide, id: 'guide 3<' }, { ...guide, text: 42 }]) {
+    assert.throws(() => validateHorrifiedPublic({ ...raw, guide: bad }), /Invalid table view/, JSON.stringify(bad));
+  }
+  // What Buddy explains at a pause: its own text, a title saying which pause it is, and the game's names for the check.
+  const lesson = horrifiedAdapter.lesson(pub);
+  assert.equal(lesson.key, 'guide:guide-3');
+  assert.equal(lesson.stepId, 'guide-3');
+  assert.deepEqual([lesson.step.game, lesson.step.kind, lesson.step.text], ['horrified', 'guide', guide.text]);
+  assert.equal(lesson.step.title, 'The Monster Phase after the Scientist\'s turn');
+  for (const known of ['Dracula', 'Docks', 'Renfield', 'Wilbur & Chick', 'Scientist']) assert.ok(lesson.step.names.includes(known), known);
+  const hero = horrifiedAdapter.lesson({ ...pub, guide: { ...guide, kind: 'hero', text: 'The Scientist is at the Laboratory with 4 actions.' } });
+  assert.equal(hero.step.title, 'Before the Scientist plays');
+  // The tutorial before a game: one lesson per step, none once it's complete.
+  const tutorial = {
+    game: 'horrified', id: 'tutorial-17-42', stepId: 'villagers', step: 4, total: 12, title: 'Moving and guiding Villagers',
+    text: 'A Villager moves with a Hero who moves.', hint: 'Guide Renfield to the Hospital', needsPractice: true, practiceDone: false, status: 'teaching',
+    choices: [{ option: 1, label: 'Guide Renfield' }],
+  };
+  const seating = validateHorrifiedPublic({ ...engine.public(), phase: 'seating', status: 'tutorial', tutorial, waitingFor: {} });
+  assert.equal(seating.status, 'tutorial');
+  const taught = horrifiedAdapter.lesson(seating);
+  assert.equal(taught.key, 'tutorial-17-42:villagers');
+  assert.equal(taught.stepId, 'villagers');
+  assert.deepEqual([taught.step.step, taught.step.total, taught.step.title, taught.step.hint, taught.step.needsPractice], [4, 12, 'Moving and guiding Villagers', 'Guide Renfield to the Hospital', true]);
+  assert.equal(horrifiedAdapter.lesson(validateHorrifiedPublic({ ...engine.public(), phase: 'seating', status: 'tutorial', tutorial: { game: 'horrified', id: 'tutorial-17-42', stepId: 'complete', step: 12, total: 12, status: 'complete', needsPractice: false, practiceDone: true } })), null);
+  assert.throws(() => validateHorrifiedPublic({ ...engine.public(), status: 'tutorial', tutorial: { ...tutorial, stepId: 'Villagers<b>' } }), /Invalid table view/);
+  assert.equal(horrifiedAdapter.lesson(validateHorrifiedPublic(engine.public())), null, 'an ordinary turn has nothing to explain');
+});

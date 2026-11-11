@@ -20,19 +20,29 @@ import { setTimeout as delay } from 'node:timers/promises';
 // Buddy seat its player: { label, choose(view, {optional}) -> actionId or null, agree(view, request) -> boolean }.
 // onLearned(learnedItems) hears what the table was told it couldn't read; remembered items are taught to the table
 // at the start of each game.
+//
+// Teaching (docs/notes/horrified-agent.md): during the tutorial and at each pause of a guided game, explain(step)
+// gives Buddy's one-line note (src/tutor.js, grounded in the step's own text), sent with teach; a failed note just
+// leaves the table's text. A Buddy seat's pause moves on by itself once the person has had readingMs to read it, or
+// at once when they type next; a person's pause moves on with Next on the table or next. While the table holds a
+// Buddy seat's move for a person's OK, ok or no answers it, and after a no that move is left out.
 
 const roles = new Set(['person', 'buddy', 'empty']);
 const settled = reply => reply !== null && (reply.ok === false || ['applied', 'rejected', 'waiting'].includes(reply.result));
 const reasonText = reply => {
   const reason = typeof reply?.reason === 'string' ? reply.reason : typeof reply?.error === 'string' ? reply.error : '';
-  const plain = reason.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+  // Every line that quotes a reason ends it with its own full stop.
+  const plain = reason.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200).replace(/\.+$/, '').trim();
   return plain ? ': ' + plain : '';
 };
 const agentMissing = error => error?.agentMissing === true;
 const capitalise = name => name ? name[0].toUpperCase() + name.slice(1).toLowerCase() : name;
 
 export const multiSeatCommands = ['start', 'seats', 'seat <colour> <person|buddy|empty>', 'takeover <colour>', 'release <colour>',
-  'yes <colour>', 'no <colour>', 'answer <colour> <number>', 'done', 'learn <item> <number>', 'pause', 'resume', 'status', 'memory', 'stop'];
+  'yes <colour>', 'no <colour>', 'ok <colour>', 'next', 'answer <colour> <number>', 'done', 'learn <item> <number>', 'pause', 'resume', 'status',
+  'memory', 'stop'];
+// How long a guided pause at a Buddy seat stays on screen before Buddy moves on: time to read it, within limits.
+const defaultReadingMs = text => Math.min(15000, 3000 + 50 * String(text).length);
 const help = 'Commands: ' + multiSeatCommands.join(', ') + '.';
 
 // "Red=person,Blue=buddy" (a Buddy seat may name its player: Blue=buddy:rules). Returns {assign, players} or throws
@@ -65,9 +75,16 @@ export function parseMonsters(text, known) {
 export class MultiSeatSession {
   constructor(client, adapter, {
     playerFor, log = () => {}, record = () => {}, strain, assign = {}, options = {}, remembered = {}, onLearned = () => {},
-    maxResends = 3, maxRejections = 3, maxPollFailures = 5,
+    explain = null, readingMs = defaultReadingMs, now = () => Date.now(), maxResends = 3, maxRejections = 3, maxPollFailures = 5,
   }) {
     this.client = client;
+    this.explain = explain;
+    this.readingMs = readingMs;
+    this.now = now;
+    this.explained = new Set();
+    this.guideAt = null;
+    this.nextNow = null;
+    this.confirming = null;
     this.adapter = adapter;
     this.playerFor = playerFor;
     this.log = log;
@@ -194,10 +211,50 @@ export class MultiSeatSession {
         this.assignPending = true;
         return;
       }
+      case 'ok':
+      case 'yes':
+      case 'no': {
+        // While the table holds a Buddy seat's move for a person's OK, these answer it. The person may name their own
+        // seat or the Buddy whose move it is.
+        const asked = this.view?.waitingFor.find(wait => wait.kind === 'confirm');
+        if (asked) {
+          if (colour && colour !== asked.seat && colour !== this.confirming?.colour) {
+            this.log(`${asked.seat} is asked to OK this move. Type ${name} ${asked.seat}.`);
+            return;
+          }
+          this.queue(name === 'no' ? 'no' : 'yes', { seat: asked.seat }, name);
+          return;
+        }
+        if (name === 'ok') {
+          this.log('Nothing is waiting for an OK right now.');
+          return;
+        }
+        if (!needSeat()) return;
+        this.queue(name, { seat: colour });
+        return;
+      }
+      case 'next': {
+        // The tutorial moves on for everyone. A guided pause belongs to one seat: a person's goes to the table, and a
+        // Buddy seat's moves on at once instead of after the reading time.
+        if (this.view?.status === 'tutorial') {
+          this.queue('next');
+          return;
+        }
+        const guide = this.view?.guide;
+        if (!guide) {
+          this.log('Nothing is waiting for Next right now.');
+          return;
+        }
+        if (colour && colour !== guide.seat) {
+          this.log(`Next is for ${guide.seat} now.`);
+          return;
+        }
+        if (seats.find(seat => seat.colour === guide.seat)?.controller === 'person') this.queue('next', { seat: guide.seat });
+        else this.nextNow = guide.id;
+        return;
+      }
       case 'takeover':
       case 'release':
-      case 'yes':
-      case 'no':
         if (!needSeat()) return;
         this.queue(name, { seat: colour });
         return;
@@ -257,8 +314,9 @@ export class MultiSeatSession {
     }
   }
 
-  queue(command, fields = {}) {
-    this.controls.push({ command, attempts: 0, request: { op: 'control', requestId: randomUUID(), command, ...fields } });
+  // label: what the person typed, when that isn't the table's command (ok is the table's yes).
+  queue(command, fields = {}, label = command) {
+    this.controls.push({ command, label, attempts: 0, request: { op: 'control', requestId: randomUUID(), command, ...fields } });
   }
 
   seatsLine() {
@@ -290,8 +348,8 @@ export class MultiSeatSession {
         // "Started; these remembered Item numbers were not used: Rifle (no such Item)."
         const detail = reasonText(reply).slice(2).replace(/^Started;\s*/i, '').replace(/^these remembered Item numbers were not used:\s*/i, '').replace(/\.$/, '');
         this.log(`The table accepted start, but could not use these remembered Item numbers: ${detail}.`);
-      } else if (reply.ok && reply.result === 'applied') this.log(`The table accepted ${item.command}${about}.`);
-      else this.log(`The table turned down ${item.command}${about}${reasonText(reply)}.`);
+      } else if (reply.ok && reply.result === 'applied') this.log(`The table accepted ${item.label}${about}.`);
+      else this.log(`The table turned down ${item.label}${about}${reasonText(reply)}.`);
     }
   }
 
@@ -355,18 +413,41 @@ export class MultiSeatSession {
       this.matchId = view.matchId;
       this.lastSeq = -Infinity;
     }
+    const said = [];
     for (const item of [...view.announcements].sort((a, b) => a.seq - b.seq)) {
       if (item.seq <= this.lastSeq) continue;
       this.lastSeq = item.seq;
       if (!item.text) continue;
       this.log(item.text);
+      said.push(item.text);
       // The table says when a seat said no; the asking seat then chooses again without that action.
       if (this.asking && /\bsays no\b/.test(item.text)) {
         this.declined.add(this.asking.key);
         this.asking = null;
       }
+      // The same for a move a person didn't OK. One they did OK may still need another seat's yes.
+      if (this.confirming && /\bsays not that one\b/.test(item.text)) {
+        this.declined.add(this.confirming.key);
+        this.confirming = null;
+      } else if (this.confirming && /\bsays OK\b/.test(item.text)) {
+        if (this.confirming.action.needsConsentFrom) this.asking = { colour: this.confirming.colour, key: this.confirming.key };
+        this.confirming = null;
+      }
     }
     if (this.asking && !view.waitingFor.some(wait => wait.kind === 'consent')) this.asking = null;
+    if (this.confirming && !view.waitingFor.some(wait => wait.kind === 'confirm')) this.confirming = null;
+    // A guided pause the table didn't also announce (a Monster Phase preview) is said in the Buddy window, and so is
+    // each tutorial step.
+    const guide = view.guide;
+    if (guide?.text && !this.said.has(`guide:${view.matchId}:${guide.id}`)) {
+      this.said.add(`guide:${view.matchId}:${guide.id}`);
+      if (!said.some(text => text.includes(guide.text))) this.log(guide.text);
+    }
+    const tutorial = view.status === 'tutorial' ? view.tutorial : null;
+    if (tutorial?.status === 'teaching' && tutorial.title) {
+      this.once(`tutorial:${tutorial.id}`, 'The tutorial is open on the table. Read each step there, try the practice moves, then press Next or type next.');
+      this.once(`tutorial:${tutorial.id}:${tutorial.stepId}`, `Tutorial step ${tutorial.step} of ${tutorial.total}: ${tutorial.title}.`);
+    }
     for (const seat of view.seats) {
       if (seat.controller === 'buddy' && !this.introduced.has(seat.colour)) {
         this.introduced.add(seat.colour);
@@ -398,8 +479,36 @@ export class MultiSeatSession {
     }
   }
 
+  // The table stays busy through a guided game's Monster Phase previews, but a Buddy seat can still move on from one.
   canAct(view) {
-    return this.mode === 'running' && view.status === 'running' && !view.busy && view.phase === 'playing';
+    return this.mode === 'running' && view.status === 'running' && (!view.busy || Boolean(view.guide)) && view.phase === 'playing';
+  }
+
+  // Buddy's note for the tutorial step or guided pause on screen, once each. The reading time at a Buddy seat's pause
+  // starts once the note is up.
+  async explainLesson(view) {
+    const lesson = this.adapter.lesson?.(view);
+    if (!lesson) return;
+    if (this.explain && !this.explained.has(lesson.key) && this.mode === 'running') {
+      const low = await this.strain?.memory();
+      if (low) {
+        this.backOff(low);
+        return;
+      }
+      this.explained.add(lesson.key);
+      const generation = this.generation;
+      let text = null;
+      try {
+        text = await this.explain(lesson.step);
+      } catch {
+        text = null;
+      }
+      if (text && this.generation === generation && this.mode === 'running') {
+        const reply = await this.exchange({ op: 'teach', stepId: lesson.stepId, text });
+        if (reply?.ok && reply.result === 'applied') this.log(`Buddy: ${text}`);
+      }
+    }
+    if (lesson.kind === 'guide' && this.guideAt?.id !== lesson.stepId) this.guideAt = { id: lesson.stepId, at: this.now() };
   }
 
   async tick() {
@@ -412,8 +521,10 @@ export class MultiSeatSession {
     const view = await this.poll();
     if (!view) return;
     await this.sendSeats();
+    await this.explainLesson(view);
+    if (this.lost) return;
     if (view.phase === 'seating') {
-      this.once(`seating:${view.matchId}`, 'Horrified has not started yet. Choose the seats on the table or with seat <colour> <role>, then type start.');
+      if (view.status !== 'tutorial') this.once(`seating:${view.matchId}`, 'Horrified has not started yet. Choose the seats on the table or with seat <colour> <role>, then type start.');
       return;
     }
     if (!this.canAct(view)) return;
@@ -437,6 +548,17 @@ export class MultiSeatSession {
     if (kind === 'turn') this.once(`turn:${view.matchId}:${view.round}:${colour}`, `It's ${who}'s turn. Play it on the table, then type done.`);
     if (kind === 'consent') this.once(`consent:${view.matchId}:${view.revision}:${colour}`, `Waiting for ${colour} to say yes or no on the table, or type yes ${colour} or no ${colour}.`);
     if (kind === 'decision') this.once(`decision:${view.matchId}:${view.revision}:${colour}`, `Waiting for ${colour} to choose on the table, or type answer ${colour} and the number of the choice.`);
+    // Before each of a person's turns; before the Monster Phase steps after it, only the first time in a game.
+    if (kind === 'guide') {
+      this.once(view.guide?.kind === 'monster' ? `guide-monster:${view.matchId}:${colour}` : `guide:${view.matchId}:${view.guide?.id}:${colour}`,
+        `${who}: press Next on the table when you're ready, or type next.`);
+    }
+    if (kind === 'confirm') {
+      const actor = this.confirming ? this.label(this.confirming.colour) : null;
+      this.once(`confirm:${view.matchId}:${view.revision}:${colour}`, actor
+        ? `${colour}: type ok to let ${actor} go ahead, or no for it to choose again. The table has OK and Choose again buttons too.`
+        : `${colour}: type ok or no, or use the OK and Choose again buttons on the table.`);
+    }
     if (kind === 'learn') {
       for (const item of view.state?.unknownItems ?? []) {
         if (this.remembered[item.name]) continue;
@@ -448,6 +570,13 @@ export class MultiSeatSession {
   // Asks one Buddy seat's player and acts. Returns true once a request went to the table (or the turn changed).
   async serve(colour, wait, publicView) {
     const optional = wait.kind === 'perk';
+    // A guided pause at this seat: moved on once the person has had time to read it, or at once after next.
+    const guide = wait.kind === 'guide' ? publicView.guide : null;
+    if (wait.kind === 'guide') {
+      if (!guide || guide.seat !== colour) return false;
+      const shown = this.guideAt?.id === guide.id ? this.guideAt.at : this.now();
+      if (this.nextNow !== guide.id && this.now() - shown < this.readingMs(`${guide.text} ${guide.note}`.trim())) return false;
+    }
     const view = await this.seatView(colour);
     if (!view) return true;
     if (view.revision !== publicView.revision || view.matchId !== publicView.matchId) return true;
@@ -462,7 +591,10 @@ export class MultiSeatSession {
     const generation = this.generation;
     let actionId;
     try {
-      if (view.decision?.kind === 'consent') {
+      if (guide) {
+        actionId = view.legalActions.find(action => action.type === 'next')?.id;
+        if (!actionId) return false;
+      } else if (view.decision?.kind === 'consent') {
         const agrees = await this.player(colour).agree(view, { text: view.decision.prompt });
         actionId = view.decision.options.find(option => option.answer === (agrees === true ? 'yes' : 'no'))?.id;
       } else {
@@ -504,6 +636,12 @@ export class MultiSeatSession {
     return true;
   }
 
+  // While confirm is on in a guided game, the table holds every Buddy seat move but these for the first person's OK.
+  heldForOk(view, action) {
+    return view.guided?.confirm === true && view.seats.some(seat => seat.controller === 'person') &&
+      !['next', 'pass', 'consent', 'answer'].includes(action.type);
+  }
+
   async sendAct() {
     const pending = this.pendingAct;
     const reply = await this.exchange(pending.request);
@@ -518,6 +656,15 @@ export class MultiSeatSession {
     }
     this.pendingAct = null;
     const { colour, action, view } = pending;
+    if (reply.ok && reply.result === 'waiting' && this.heldForOk(view, action)) {
+      // A guided game holds a Buddy seat's move for a person's OK; the table says what the move is. Buddy looks again
+      // at once, so an ok or no typed straight after finds the question.
+      this.rejections = 0;
+      this.confirming = { colour, key: pending.key, action };
+      const fresh = await this.poll();
+      for (const wait of fresh?.waitingFor ?? []) if (wait.kind === 'confirm') this.tellPerson(fresh, wait.seat, 'confirm');
+      return;
+    }
     if (reply.ok && reply.result === 'waiting') {
       // Another seat must agree first: the table asks it, and later views show what came of it.
       this.rejections = 0;
@@ -534,6 +681,10 @@ export class MultiSeatSession {
         return;
       }
       if (action.type === 'pass') return;
+      if (action.type === 'next') {
+        this.nextNow = null;
+        return;
+      }
       this.log(`${this.label(colour)} ${this.adapter.actionText(view, action)}.`);
       this.record(this.adapter.actRecord(view, colour, action));
       return;

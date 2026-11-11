@@ -43,6 +43,34 @@ test('a tutor note is one bounded line that adds no new numbers', () => {
   assert.equal(groundedNote('a'.repeat(400), step).length, 240);
 });
 
+// A guided game's pause (docs/notes/horrified-agent.md, Teaching): the step is the pause's own text, and a game that
+// lists its names also keeps the note to the names in that text.
+const pause = {
+  game: 'horrified', kind: 'guide', title: 'Before Blue (Buddy, the Scientist) plays',
+  text: 'The Scientist is at the Laboratory with 4 actions. Next door: the Docks and the Institute. Here you can pick up the Rifle. Holding 0 Items and 1 Perk.',
+  names: ['Dracula', 'Docks', 'Laboratory', 'Institute', 'Theatre', 'Dr. Cranley', 'Scientist', 'Mayor', 'Rifle'],
+};
+
+test("the tutor prompt for a guided pause is built from the pause's text alone", () => {
+  const { prompt } = tutorPrompt(pause);
+  assert.match(prompt, /Horrified/);
+  assert.match(prompt, /paused/);
+  assert.ok(prompt.includes(pause.text) && prompt.includes(pause.title));
+  assert.doesNotMatch(prompt, /step \d+ of/);
+  assert.match(prompt, /Don't add rules, numbers, names, tactics/);
+  assert.match(tutorPrompt(step).prompt, /Don't add rules, numbers, tactics/, 'other games keep their prompt');
+});
+
+test("a note for a game that lists its names only uses names from the step's own text", () => {
+  assert.equal(groundedNote('The Scientist can walk to the Docks, then pick up the Rifle.', pause), 'The Scientist can walk to the Docks, then pick up the Rifle.');
+  assert.equal(groundedNote('Pick up the Rifle before the Monster Phase, Buddy says.', pause), 'Pick up the Rifle before the Monster Phase, Buddy says.', 'game words and Buddy are fine');
+  assert.equal(groundedNote('Head to the Theatre first.', pause), null, "a place that isn't in the text");
+  assert.equal(groundedNote('Dracula is near, so pick up the Rifle.', pause), null, 'a known name at the start of a sentence');
+  assert.equal(groundedNote('Ask Fred for help at the Docks.', pause), null, "a capitalised word that isn't in the text");
+  assert.equal(groundedNote('The Scientist has 5 actions.', pause), null, 'numbers are still checked');
+  assert.equal(groundedNote('Then Jam them, as Charge does.', step), 'Then Jam them, as Charge does.', 'a game without names keeps the numbers check only');
+});
+
 test('explaining through Ollama asks for a structured note and checks it', async t => {
   let body;
   t.mock.method(globalThis, 'fetch', async (_url, options) => {

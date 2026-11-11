@@ -384,6 +384,27 @@ test("Horrified's tuned settings in memory are loaded at start-up, said in one l
   assert.equal(lines.filter(line => /^Buddy's rules-based play for Horrified uses settings tuned on this PC on \d+ \w+ \d{4}, which won 75% of the 40 games where they and the settings before differed: ending a turn 900 \(built in 0\.05\)\.$/.test(line)).length, 1, lines.join('\n'));
 });
 
+// --guided asks the table for a guided first game (docs/notes/horrified-agent.md, Teaching), and the baseline says
+// that its pauses will have no notes of Buddy's own.
+test('start-buddy --guided sends guided with the start, and the baseline says it adds no notes', async t => {
+  const { RealHorrified } = await import('./real-horrified.mjs');
+  const home = tempDir(t);
+  const real = await RealHorrified.create();
+  const fromNode = [];
+  const agent = { handle: request => { fromNode.push(request); return real.handle(request); } };
+  const { stdin, lines, run } = await launch(t, agent, { home, argv: ['--local', '--baseline', '--guided', '--seats', 'Red=person,Blue=buddy', '--monsters', 'dracula,creature'] });
+  await until(() => lines.some(line => /^Seats: /.test(line)), 'the seats');
+  stdin.write('start\n');
+  await until(() => lines.includes('The table accepted start.'), 'the start');
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+  const start = fromNode.find(request => request.op === 'control' && request.command === 'start');
+  assert.equal(start.guided, true);
+  assert.deepEqual(start.monsters, ['dracula', 'creature']);
+  assert.ok(lines.includes("This is a guided game. With --baseline Buddy has no model, so each pause shows the table's own words without a note from Buddy."), lines.join('\n'));
+  assert.match(lines.find(line => /^Buddy joined Horrified/.test(line)), /ok <colour>, next, /);
+});
+
 test('--seats or --monsters with a mistake is refused before anything starts', async () => {
   for (const [argv, line] of [
     [['--baseline', '--seats', 'Red=robot'], '"Red=robot" is not a seat. Write each as Colour=person, Colour=buddy or Colour=empty, for example Red=person,Blue=buddy.'],

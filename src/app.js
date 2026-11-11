@@ -79,6 +79,9 @@ export async function runBuddy({
   let seats = { assign: {}, players: {} };
   // --monsters dracula,creature: which Monsters, and so how hard, sent with the table's start (docs/multi-seat.md).
   let monsters;
+  // --guided: a guided first game, where the table pauses before each turn and each Monster Phase step and Buddy
+  // explains each pause (docs/notes/horrified-agent.md, Teaching).
+  const guided = argv.includes('--guided');
   try {
     const seatsAt = argv.indexOf('--seats');
     if (seatsAt >= 0) seats = parseSeats(argv[seatsAt + 1], seatColours);
@@ -224,7 +227,7 @@ export async function runBuddy({
       // Each request carries the protocol version the recognised game uses.
       recogniser.client.protocol = table.protocol ?? 1;
       if (table.protocol === 2) {
-        const session = await runHorrified({ ...context, player, client: recogniser.client, hello: table.hello, strain: watch(), seats, monsters, memory, settings: horrifiedSettings });
+        const session = await runHorrified({ ...context, player, client: recogniser.client, hello: table.hello, strain: watch(), seats, monsters, guided, memory, settings: horrifiedSettings });
         if (!session.lost) break;
         log('Buddy lost touch with its helper on the table and will look at the table again.');
         continue;
@@ -483,7 +486,7 @@ async function runFlammeRouge({
 // player of the kind chosen in the usual order, unless --seats names one for it (only rules can be named apart for
 // now). With a desktop assistant, typing baseline moves every seat to the rules-based player.
 async function runHorrified({
-  client, hello, player, strain, seats, monsters, memory, settings = defaultHorrifiedSettings, log, appendHistory, setLine, stop, sleep, pollMs,
+  client, hello, player, strain, seats, monsters, guided = false, memory, settings = defaultHorrifiedSettings, log, appendHistory, setLine, stop, sleep, pollMs,
   switchToRules, showMemory,
 }) {
   let everyoneRules = player.kind === 'rules' || !player.pick;
@@ -511,9 +514,12 @@ async function runHorrified({
     }
   };
   const session = new MultiSeatSession(client, horrifiedAdapter, {
-    playerFor, log, record: appendHistory, strain, assign: seats.assign, options: monsters ? { monsters } : {},
+    playerFor, log, record: appendHistory, strain, assign: seats.assign, options: { ...(monsters && { monsters }), ...(guided && { guided: true }) },
     remembered: rememberedItems(memory), onLearned,
+    // A local model explains the tutorial's steps and a guided game's pauses (src/tutor.js); the baseline has none.
+    explain: player.explain ?? null,
   });
+  if (guided && !player.explain) log("This is a guided game. With --baseline Buddy has no model, so each pause shows the table's own words without a note from Buddy.");
   setLine(line => {
     const text = line.trim();
     if (/^(stop|quit)$/i.test(text)) stop();
@@ -522,6 +528,7 @@ async function runHorrified({
       everyoneRules = true;
       session.players.clear();
       session.introduced.clear();
+      session.explain = null;
       switchToRules();
       log('Every Buddy seat will use the rules-based player for the rest of this game.');
     } else session.command(text);
