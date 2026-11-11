@@ -84,7 +84,7 @@ The orchestrating session reviews the result before anything is trusted.
 - **The Node side runs every Buddy seat from one process.** It has a rules-based teamwork player, the start-up options `--seats` and `--monsters`, and the commands seats, seat, takeover, release, yes, no, done, answer and learn.
 - **Tests:** 298 Node tests drive the real agent on a fake table.
 - **Not tried on the live table yet.** The PC was locked when the live check was due.
-- **A problem to solve first:** in the benchmark the Buddies won only 9 of 800 games with 2 Monsters, and none with 3 or 4. Universal Monsters with 2 Monsters is the suggested first game, so something is wrong: the rules logic, the stand-in Item bag or the player. It is being investigated.
+- **A problem to solve first:** in the benchmark the Buddies won only 9 of 800 games with 2 Monsters, and none with 3 or 4. Universal Monsters with 2 Monsters is the suggested first game, so something is wrong: the rules logic, the stand-in Item bag or the player. It is being investigated. One cause found so far: the Mummy's tablet had been misread so that most starts could not be solved, which made most Mummy games unwinnable; it is fixed, with a test that every legal start can be solved. The views now also carry the board map and explicit move destinations.
 
 **What multi-player play will need from the protocol.**
 - Seats as a list of colours, each with its fixed hero.
