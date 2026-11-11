@@ -63,6 +63,8 @@ The private 0.1.0 ZIP contains the exact runtime and save that finished a script
 - [x] Resources · Check graphics and system memory before using a local model, keep a reserve for the game and Windows, and pause when the table slows down. #post-mvp <!-- rm:resource-awareness -->
 - [ ] Resources · Check the reserve and the slow-table pause with Tabletop Simulator running, and unload models Buddy loaded itself. #post-mvp <!-- rm:resource-awareness-live -->
 - [ ] Models · Benchmark models against the rules-based Buddy per game, and give each game its own start-up sample turns. #post-mvp <!-- rm:model-benchmark -->
+- [ ] Assistants · Let a desktop assistant on the player's subscription (Claude, ChatGPT) play as Buddy through local tools, with the same restricted question a local model gets. #post-mvp <!-- rm:assistant-brain-tools -->
+- [ ] Assistants · Offer a page with lettered buttons for assistants that use desktop control, and let a game say it needs an assistant. #post-mvp <!-- rm:assistant-brain-desktop-control -->
 - [ ] Tutorial · Teach through a guided first round on the live table, starting with Flamme Rouge. #post-mvp <!-- rm:tutorial-guided-round -->
 <!-- atlasmind:roadmap-items:end -->
 

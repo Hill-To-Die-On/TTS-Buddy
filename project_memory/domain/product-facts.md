@@ -20,6 +20,10 @@ Defaults: 3 GB of graphics memory kept free per game (Signal Run and Flamme Roug
 
 2026-11-11 · The User's ruling: there is no fixed size limit on local models. A model over 6 GB is fine when the PC has the capacity, so Buddy must read the hardware and decide each time, at start-up and while it plays. The fixed 6 GB rule stays only as the fallback when graphics memory can't be measured. Whether a model plays a given game well enough is a separate question, to be answered per game with sample turns and an offline benchmark.
 
+## Desktop Assistants (Planned)
+
+2026-11-11 · The User's ruling: Buddy should be able to use a desktop assistant on the player's own subscription, such as Claude or ChatGPT, when a local model isn't appropriate, isn't available or the PC isn't powerful enough. It may also be the only workable player for much more complex games. The design is in [desktop assistants](../../docs/desktop-assistants.md). The assistant answers the same lettered question a local model gets, either through local tools (preferred) or by clicking a button on a plain page with desktop control. It never controls Tabletop Simulator itself, because the first desktop-control test (M0) couldn't drag pieces. Each game will say how strong a player it needs. Nothing is built yet.
+
 ## Tutorial Mode
 
 Added 2026-11-10. It's covered by automated tests, and a personal playthrough in TTS the same day was reported as good. Whether Buddy's model notes appeared in that playthrough wasn't recorded.

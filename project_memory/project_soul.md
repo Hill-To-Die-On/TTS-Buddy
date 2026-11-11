@@ -17,6 +17,7 @@ Let a player sit down with an AI that joins their Tabletop Simulator game as an 
 - Give each player only the information their seat can see.
 - Keep a human in control of starting, pausing and taking over a session.
 - Teach from the same rules Buddy plays by, so a lesson can never disagree with the game.
+- Fit the player to the PC and the game: read what the hardware can spare, keep the game and Windows running smoothly, and use a stronger player (a larger local model or a desktop assistant) when the game needs one.
 
 ## Key Decisions
 
