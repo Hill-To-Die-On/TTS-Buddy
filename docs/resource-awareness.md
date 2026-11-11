@@ -1,6 +1,6 @@
 # Hardware and resource awareness
 
-Written 11 November 2026. Buddy shares a PC with Tabletop Simulator, with Windows and with whatever else the player has running. A local model that takes too much graphics memory doesn't just make Buddy slow: it can freeze the game. This page sets out how Buddy should look at the hardware before it loads anything, and how it should back off while it plays.
+Written 11 November 2026. The start-up checks and the back-off are built (see [what was built](#what-was-built)). The benchmark and per-game sample turns are not. Buddy shares a PC with Tabletop Simulator, with Windows and with whatever else the player has running. A local model that takes too much graphics memory doesn't just make Buddy slow: it can freeze the game. This page sets out how Buddy should look at the hardware before it loads anything, and how it should back off while it plays.
 
 ## Why
 
@@ -37,6 +37,36 @@ So each game needs its own measure of "good enough":
 - **Game-specific sample turns at start-up.** Today the start-up check is one Signal Run turn, even when the table is Flamme Rouge. Each game adapter should supply its own sample turns with a known best answer.
 - **An offline benchmark.** Run a model against the rules-based Buddy over many seeded games in the rules engine, with no table needed, and record the win rate and time per choice. That gives each game a list of models it has been tested with.
 - **Choose the most capable model that fits.** Among models that fit in memory, pass the game's sample turns and don't slow the table: one the player already has loaded comes first, then the best one the game has been tested with, then the default small model.
+
+## What was built
+
+Built on 11 November 2026 in `src/resources.js`, with the selection logic in `src/local-models.js` and the back-off in both session loops.
+
+**Defaults.**
+- Graphics memory kept free for the game and Windows: 3 GB for both Signal Run and Flamme Rouge.
+- System memory kept free: 4 GB.
+- Allowance for a model's context on top of its size on disk: 1 GB.
+- Back-off: two table calls in a row over 3 seconds, or under 0.5 GB of graphics memory free.
+- Graphics memory is read at start-up, before each model load, and at most every 5 seconds during play.
+- In messages a GB is 2^30 bytes, as Windows counts it.
+
+**How a model is chosen.** Among models that fit: one that is already loaded, then models the game has been tested with (none listed yet), then the Ollama default, then LM Studio's copy of it, then the rest, smaller first. At most three are tried. While each answers its sample turn, Buddy pings the table once a second, and two slow answers in a row drop that model.
+
+**What the player sees at start-up.** One line, for example:
+- "24 GB graphics card, 20 GB free. Buddy keeps 3 GB free for Tabletop Simulator and Windows, so it can load a model of up to 16 GB."
+- "24 GB graphics card, 1 GB free. LM Studio has qwen3.5-27b loaded. Buddy needs 3 GB free for Tabletop Simulator and Windows, so it won't use a local model." This is followed by advice to unload that model or start with `--baseline`.
+- "Buddy could not read the graphics card's memory (nvidia-smi was not found), so it will play safe: it won't use a model over 6 GB or load one beside another model."
+
+**While playing.** Buddy pauses once and says why, for example "Buddy paused because the table took more than 3 seconds to answer twice in a row, which suggests the game is struggling. Type resume when it runs smoothly again."
+
+**Details worth knowing.**
+- `--baseline` measures nothing, because the rules-based Buddy needs no graphics memory. The slow-table pause still applies to it.
+- A model pinned with `TTS_BUDDY_MODEL` gets the same findings and a warning if it doesn't fit, then is used anyway. It has no sample turn, so only the in-play back-off protects the game.
+- A model on another machine (through `TTS_BUDDY_OLLAMA_URL`) gets no fit check, since it uses none of this PC's graphics memory.
+- With several NVIDIA cards, Buddy plans with the first one it can read.
+- The start-up sample turn is still Signal Run's, even on a Flamme Rouge table.
+
+**Checked so far.** 174 Node tests, with fakes for the measurements, the providers and the table. The real measurement was run once on the development PC and read its RTX 4090 in about a tenth of a second. Nothing has been checked with Tabletop Simulator running yet: whether 3 GB is the right reserve, whether the slow-table rule ever pauses during normal play, and whether the once-a-second ping disturbs the game.
 
 ## What this doesn't do yet
 
