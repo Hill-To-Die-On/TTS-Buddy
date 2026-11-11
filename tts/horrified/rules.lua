@@ -19,7 +19,17 @@ local function shuffle(list) for i=#list,2,-1 do local j = math.random(i); list[
 local function indexOf(list, v) for i,x in ipairs(list) do if x==v then return i end end return nil end
 local function removeValue(list, v) local i = indexOf(list, v); if i then table.remove(list, i) return true end return false end
 local function sortedKeys(t) local out = {} for k in pairs(t) do out[#out+1] = k end table.sort(out, function(a,b) return tostring(a)<tostring(b) end) return out end
-local function log(s, entry) s.lastLog[#s.lastLog+1] = entry end
+-- Each log entry carries where the pieces stood just after it, so a table can follow the Monster Phase step by step.
+local function snapshot(s)
+  local at = {}
+  for space,list in pairs(s.at) do if #list>0 then local l = {} for i,id in ipairs(list) do l[i] = id end at[space] = l end end
+  local heroes, monsters, villagers = {}, {}, {}
+  for i,h in ipairs(s.heroes) do heroes[i] = h.space or false end
+  for name,m in pairs(s.monsters) do monsters[name] = m.space or false end
+  for name,space in pairs(s.villagers) do villagers[name] = space end
+  return {heroes=heroes, monsters=monsters, villagers=villagers, at=at, terror=s.terror, frenzy=s.frenzy}
+end
+local function log(s, entry) entry.after = snapshot(s); s.lastLog[#s.lastLog+1] = entry end
 local function over(s) return s.phase=='won' or s.phase=='lost' end
 
 -- Board -------------------------------------------------------------------------------------------------------
@@ -167,9 +177,9 @@ local function checkMeet(s)
   if s.monsters.frankenstein.space ~= s.monsters.bride.space then return end
   local M = data().monsters
   if s.humanity.frankenstein>=M.frankenstein.target and s.humanity.bride>=M.bride.target then defeatMonster(s, 'frankenstein'); return end
-  log(s, {kind='rage'})
   s.monsters.frankenstein.space = M.frankenstein.start; s.monsters.bride.space = M.bride.start
   addTerror(s, 1)
+  log(s, {kind='rage'})
 end
 
 -- Villagers ---------------------------------------------------------------------------------------------------
@@ -461,6 +471,23 @@ local function plan(s, a)
   return false, 'unknown action'
 end
 
+-- Whether an action is allowed now, without doing it.
+function H.check(s, a)
+  if s.phase~='hero' then return false, 'not the Hero Phase' end
+  if type(a)~='table' then return false, 'no action' end
+  if a.type=='end' then return true end
+  if s.actions<=0 then return false, 'no actions left' end
+  local ok, why = plan(s, a)
+  if ok then return true end
+  return false, why
+end
+-- The Hero whose player must agree to an action: taking another Hero's Items, or the Professor moving another Hero.
+function H.consentFrom(s, a)
+  if a.type=='share' and a.from~=s.turn then return a.from end
+  if a.type=='special' and a.hero and a.hero~=s.turn then return a.hero end
+  return nil
+end
+
 function H.act(s, a)
   if s.phase~='hero' then return false, 'not the Hero Phase' end
   if type(a)~='table' then return false, 'no action' end
@@ -535,19 +562,36 @@ local function placeOrMove(s, seat, a, key)
   return false, 'put or move'
 end
 
-function H.playPerk(s, seat, index, a)
+-- Works out a Perk: ok, then the function that does it (or the reason it can't), and the other Heroes it moves or
+-- takes from (each needs their player's yes).
+local function planPerk(s, seat, index, a)
   if s.phase~='hero' then return false, 'Perks are played in a Hero Phase' end
   local hero = s.heroes[seat]
   local card = hero and hero.perks[index]
   if not card then return false, 'no such Perk' end
   local key = H.perkOf(card)
-  a = a or {}
   local rule = perk[key]
   local ok, apply, touched
   if rule then ok, apply, touched = rule(s, seat, a) elseif data().perks[key] then ok, apply = placeOrMove(s, seat, a, key) else return false, 'unknown Perk' end
   if not ok then return false, apply end
-  local others = type(touched)=='table' and touched or {touched}
-  for _,h in ipairs(others) do if h~=seat and not a.consent then return false, 'needs that player\'s yes' end end
+  local others = {}
+  for _,h in ipairs(type(touched)=='table' and touched or {touched}) do if h~=seat then others[#others+1] = h end end
+  return true, apply, others
+end
+-- The other Heroes a Perk would move or take from (a list, perhaps empty), or nil and the reason it isn't allowed.
+function H.checkPerk(s, seat, index, a)
+  local ok, why, others = planPerk(s, seat, index, a or {})
+  if not ok then return nil, why end
+  return others
+end
+
+function H.playPerk(s, seat, index, a)
+  a = a or {}
+  local ok, apply, others = planPerk(s, seat, index, a)
+  if not ok then return false, apply end
+  if #others>0 and not a.consent then return false, 'needs that player\'s yes' end
+  local hero = s.heroes[seat]
+  local card = hero.perks[index]
   table.remove(hero.perks, index)
   s.perkDiscard[#s.perkDiscard+1] = card
   apply()
@@ -602,8 +646,8 @@ local function closestPerson(s, ctx, name)
 end
 local function defeatHero(s, i)
   s.heroes[i].space = nil
-  log(s, {kind='hero-defeated', hero=i})
   addTerror(s, 1)
+  log(s, {kind='hero-defeated', hero=i})
 end
 local function weakestFirst(s, list)
   local out = {} for _,id in ipairs(list) do out[#out+1] = id end
@@ -613,7 +657,7 @@ end
 local function hit(s, ctx, p, n)
   if n<=0 or over(s) then return end
   if p.villager then
-    if s.villagers[p.villager] then s.villagers[p.villager] = nil; log(s, {kind='villager-defeated', villager=p.villager}); addTerror(s, 1) end
+    if s.villagers[p.villager] then s.villagers[p.villager] = nil; addTerror(s, 1); log(s, {kind='villager-defeated', villager=p.villager}) end
     return
   end
   local hero = s.heroes[p.hero]
@@ -674,7 +718,7 @@ local function attack(s, ctx, name, dice)
   local faces = ctx.roll(dice)
   local hits, power = 0, 0
   for _,f in ipairs(faces) do local face = string.lower(f); if face=='hit' then hits = hits+1 elseif face=='power' then power = power+1 end end
-  log(s, {kind='attack', monster=name, target=target, hits=hits, powers=power})
+  log(s, {kind='attack', monster=name, target=target, hits=hits, powers=power, faces=faces})
   hit(s, ctx, target, hits + (name=='wolfman' and power or 0))
   if name=='wolfman' then
     for _,p in ipairs(here) do if p~=target then hit(s, ctx, p, power) end end
@@ -687,7 +731,11 @@ local function strike(s, ctx, name, move, dice)
   local m = s.monsters[name]
   if not anyoneAt(s, m.space) then
     local p = closestPerson(s, ctx, name)
-    if p then moveMonster(s, ctx, name, p.space, move, true) end
+    if p then
+      local from = m.space
+      moveMonster(s, ctx, name, p.space, move, true)
+      if m.space~=from and inGame(s, name) then log(s, {kind='move', monster=name, from=from, to=m.space}) end
+    end
   end
   if not over(s) and inGame(s, name) then attack(s, ctx, name, dice) end
 end
@@ -775,7 +823,7 @@ function H.monsterPhase(s, opts)
   if card.event then
     local ev = data().events[card.event]
     if ev.monster and not inGame(s, ev.monster) then log(s, {kind='event-ignored', event=card.event})
-    else eventMonster = ev.monster; log(s, {kind='event', event=card.event}); events[card.event](s, ctx, card) end
+    else eventMonster = ev.monster; events[card.event](s, ctx, card); log(s, {kind='event', event=card.event, card=id}) end
   end
   for _,symbol in ipairs(card.strike or {}) do
     if over(s) then break end

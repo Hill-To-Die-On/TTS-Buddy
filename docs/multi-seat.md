@@ -62,12 +62,23 @@ One Buddy process serves every Buddy seat at the table.
 
 The safety rules from version 1 apply to each seat: a stale decision is dropped, an unclear reply is re-sent with the same `requestId`, and a pause stops every seat. Buddy prints which seat each line is about, for example "Blue (Buddy, the Mayor) guides a Villager to the Barn." When a person's turn is waiting, Buddy says whose turn it is and what signal it needs from them.
 
+## Changes made while building it
+
+The first table agent (for Horrified) needed these, and they are now part of version 2:
+- **`hello` answers any protocol version,** so a version 1 client can learn that the agent speaks version 2. Every other request needs `protocol: 2`.
+- **`act` has a third result, `waiting`,** for an action that needs another seat's yes. The action happens, or is dropped, when the answer comes.
+- **Game options go with `control start`.** For Horrified that's `monsters` (which Monsters, and so how hard). `--monsters dracula,creature` sets it at start-up.
+- **A `pass` action.** When anyone may act at any time (a Perk in Horrified), each Buddy seat that could act is offered `pass`. A pass holds until the next round.
+- **Consent from several seats is asked one after another,** when one action affects several other players.
+- **Extra commands:** `done` (a person's turn is over), `yes` and `no` (an answer to a consent request), `answer` (a person's choice during a game step), and `learn` (tell the agent something it can't read for itself, such as an item's strength).
+- **Choices during the game's own steps** are asked of the seat they concern. In Horrified only two are asked so far: whether a Hero who is hit blocks, and which Hero a Monster attacks when several share its space. Other ties take the first option for now.
+
 ## Working with a scripted mod
 
 Horrified's mod does some of the work itself, and the agent must fit around it:
 - Unpacking a set turns everyone into a spectator, so seats are chosen after unpacking.
-- The mod's "Start Game" only deals Perk cards to seated players. The agent deals a Perk to each Buddy seat itself, the same way the mod does for people.
-- The agent uses the mod's own dice and teleporter when that's simpler, and checks the result against its rules logic.
+- The mod's "Start Game" deals Perks into people's hand zones, which the agent would have to read to know them, and lays out items in its own time. So the Horrified agent does setup itself from its rules: it takes each item from the bag by GUID, deals every seat's Perk face up by its badge, and hides the mod's Start Game button while it runs.
+- The agent rolls in its rules logic and turns the mod's dice to show the result, so a roll never has to wait for dice to settle.
 
 ## Done means
 
