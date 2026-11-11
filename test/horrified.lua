@@ -5,6 +5,7 @@ local function eq(a,b,label) assert(a==b,(label or 'value')..': '..tostring(a)..
 local function count(t) local n = 0 for _ in pairs(t) do n = n+1 end return n end
 
 eq(P.trust, 'drafted'); eq(P.workshopId, '3455832020'); eq(P.set, 'Universal Monsters')
+eq(P.rules.trust, 'drafted', 'the rules stay drafted until played'); eq(P.data.trust, 'drafted')
 -- Every GUID anywhere in the profile is six hex digits.
 local guidKeys = {guid=true, figure=true, mat=true, badge=true, object=true, controller=true, zone=true, model=true, pdf=true}
 local seen = 0
@@ -114,6 +115,8 @@ eq(D.boatPath[1], 'start'); eq(D.boatPath[#D.boatPath], 'blue', 'the Lair is the
 local colours = {}; for i=2,#D.boatPath do colours[D.boatPath[i]] = (colours[D.boatPath[i]] or 0)+1 end
 eq(colours.blue, 7); eq(colours.red, 6); eq(colours.yellow, 6)
 eq(D.dice.hit+D.dice.blank+D.dice.power, 6)
+for name,h in pairs(P.heroes) do eq(D.heroes[name].actions, h.actions, name..' actions'); eq(D.heroes[name].start, h.start, name..' start') end
+for _,v in ipairs(P.villagers) do eq(D.villagers[v.name], v.safe, v.name..' safe place') end
 for name,item in pairs(D.items) do
   eq(P.items.strengthsKnown[name], item.strength, name..' strength agrees with the profile')
   assert(item.colour=='red' or item.colour=='blue' or item.colour=='yellow', name..' colour')

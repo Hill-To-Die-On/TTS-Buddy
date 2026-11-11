@@ -14,6 +14,10 @@ HorrifiedProfile = {
   set = 'Universal Monsters',
   trust = 'drafted',
   surveyed = '2026-11-11',
+  -- Game data read from the cached images, and the rules logic built on it. Both drafted until a game is played.
+  data = {file='tts/horrified/data.lua', trust='drafted'},
+  rules = {file='tts/horrified/rules.lua', trust='drafted', heroes={min=1, max=5}, tests='test/horrified-rules.lua',
+    note='covers setup, every hero action and special, Perks, the Monster Phase (cards, dice, strikes, powers), Terror, Items, Villagers, and winning and losing; not yet played'},
   players = {min=1, max=5},
 
   -- How the mod sets the game up. Buddy calls the same functions a person's clicks call, and waits for them.

@@ -1,6 +1,6 @@
 # Horrified, Universal Monsters: rules the logic must cover
 
-**Trust: drafted.** Written 11 November 2026 alongside [rule-sheet.md](rule-sheet.md). Each rule has one test position: a starting state, what happens, and the expected result. No rules logic exists yet. Positions marked *map* need the board's map of which spaces join which, which isn't mapped yet; until then they use a small original test board with the same kinds of space.
+**Trust: drafted.** Written 11 November 2026 alongside [rule-sheet.md](rule-sheet.md). Each rule has one test position: a starting state, what happens, and the expected result. The rules logic is [rules.lua](rules.lua) and every rule below has a passing test in `test/horrified-rules.lua` (its own Lua suite), marked with the rule's number. Positions marked *map* use a small original test board with the same kinds of space; the board's real map is now in [data.lua](data.lua) and the Monster-specific tests use it.
 
 The small test board for the *map* cases: places A, B, C, D in a line (A-B-C-D), a bridge E joining D to F on the far side of a water space W, and W joined to C and F by water paths only.
 
@@ -61,9 +61,17 @@ The small test board for the *map* cases: places A, B, C, D in a line (A-B-C-D),
 35. **Mummy.** At the Museum, yellow 4 gives four scarab moves (slide to a neighbour or turn one face up). Power turns the lowest face-up scarab down; a face-down scarab can't slide. Defeat needs all six up and in place, then red 9. First Mummy event: the current player takes the Soul sign and their Hero is drawn towards him.
 36. **Frankenstein and the Bride.** Yellow 3 in Frankenstein's space: humanity up 3 and he may move 3. Blue in the Bride's space works the same for her. Meeting before both reach their targets (11 and 8): Terror up one, Frankenstein to the Graveyard, the Bride to the Dungeon. Meeting after: both defeated with no action. Power: the Bride moves towards him once per Power, after hits. Only Frankenstein can be Frenzied.
 37. **Creature.** At the Camp, one Item moves the boat to the next cross of its colour; the lair needs a blue Item last. Power moves the boat back one cross per Power (not past the start). Defeat on the lair: one red, one blue and one yellow, any strengths.
-38. **Wolf Man.** At the Laboratory, a blue 2 fills the empty "2" spot; a second blue 2 is refused. The sixth spot gives the current player the Cure, which can be shared but not spent on a hit. Defeat: the Cure plus red 6. Power: everyone in his space takes one hit per Power. First Wolf Man event: the current player takes the Hunted emblem and he moves towards that Hero.
+38. **Wolf Man.** At the Laboratory, a blue 2 fills an empty "2" spot; there are two of them, so a second blue 2 fills the other and a third is refused. (Corrected after viewing the mat: it has two spots each for 1, 2 and 3.) The sixth spot gives the current player the Cure, which can be shared but not spent on a hit. Defeat: the Cure plus red 6. Power: everyone in his space takes one hit per Power. First Wolf Man event: the current player takes the Hunted emblem and he moves towards that Hero.
 39. **Invisible Man.** At the Precinct, an Item from the Barn fills the Barn spot; a second Barn Item is refused. Defeat with all five filled: red 9. Power: after hits he moves 2 spaces towards the nearest Villager per Power (nothing if none).
 
 ## Cards still to map
 
-40. **Monster cards** (30) and **Perk cards** (20): each card's Item count, event and strike, and each Perk's effect, in Buddy's own words, keyed by the mod's card ID. One test each: draw that card in a set position and check the result.
+40. **Monster cards** (30) and **Perk cards** (20): each card's Item count, event and strike, and each Perk's effect, in Buddy's own words, keyed by the mod's card ID (mapped in [data.lua](data.lua)). Tested: each kind of event from its real card in a set position, every one of the 30 cards resolving in a five-Hero game with all six Monsters, and each kind of Perk played.
+
+## Status (11 November 2026)
+
+- **Passing**: all 40 rules above, plus setup (starting places, coffins, scarabs, boat, decks, 12 Items, one Perk each, one to five Heroes) and 20 seeded whole games with one to five Heroes and every Monster set, which must each end with every piece in a legal place and all 60 Items accounted for.
+- **Checked the tests can fail**: 14 deliberate mistakes put into the rules; 13 were caught. The one missed (a Monster stopping at the first person it meets) can't be told apart by any position, because anyone standing on the shortest route to the target is nearer than the target and so would be the target.
+- **Choices**: during the Monster Phase every tie the rules leave to the current player (which person to chase, which route, who is attacked, whether and with what to block) is asked through a chooser; with none, the first option is taken.
+- **Read our way, to confirm in play**: a Villager card for a Villager already on the board moves them; the thief event does nothing when no Items are out; the six Monster Perks move a Monster up to 3 spaces; the Scientist's +1 also counts when matching a Wolf Man spot; Heroes pulled by events don't bring Villagers along.
+- **Needs a live game**: the strengths and colours of 29 of the 39 Item kinds (their token images were never cached); everything about driving the mod's pieces to match the rules state (none of that is written yet); and a played game before any of this is trusted beyond drafted.

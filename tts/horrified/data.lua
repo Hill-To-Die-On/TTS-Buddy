@@ -46,6 +46,24 @@ HorrifiedData = {
     },
   },
 
+  -- Heroes: actions per turn, starting place and special action (rulebook badges; Courier and Mayor starts from the mod).
+  heroes = {
+    archaeologist = {actions=4, start='Docks', special='pickup-adjacent'},
+    courier = {actions=4, start='Shop', special='join-hero', notSolo=true},
+    explorer = {actions=3, start='Camp', special='go-anywhere'},
+    inspector = {actions=4, start='Precinct', special='go-to-monster'},
+    mayor = {actions=5, start='Theatre'},
+    professor = {actions=4, start='Hospital', special='nudge'},
+    scientist = {actions=4, start='Institute', passive='plus-one'},
+    how = 'rulebook badges and the mod\'s hero spots', sure = 'high',
+  },
+
+  -- Villagers' safe places (written on their movers; the profile has the same from the mod).
+  villagers = {
+    ['Dr. Cranley']='Precinct', ['Dr. Reed']='Camp', Elizabeth='Tower', Fritz='Institute', Lucy='Mansion',
+    Maleva='Shop', Maria='Camp', ['Prof. Pearson']='Museum', Renfield='Hospital', ['Wilbur & Chick']='Dungeon',
+  },
+
   -- Each Monster's Frenzy Order, starting place and task pieces (from the mats, the mat back and the rulebook).
   monsters = {
     dracula = {order=1, start='Crypt', coffins={'Crypt','Dungeon','Graveyard','Cave'}, how='mat back and Dracula mat', sure='high'},

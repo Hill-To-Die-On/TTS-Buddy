@@ -20,6 +20,7 @@ const suites = [
   ['test/flamme-rouge-table.lua', 'Workshop seat and spot tests passed'],
   ['test/flamme-rouge-agent.lua', 'Table agent control tests passed', [bundle]],
   ['test/horrified.lua', 'Horrified drafted profile tests passed'],
+  ['test/horrified-rules.lua', 'Horrified rules tests passed'],
 ];
 let failed = false;
 for (const [file, marker, args = []] of suites) {
