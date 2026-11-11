@@ -1,0 +1,79 @@
+# Imperial Assault: Buddy as the Imperial player and games master
+
+Written 11 November 2026. This is a plan, not yet built. Work starts once Horrified has been played live and taught. It is the next step up: Buddy plays the Imperial side of a campaign, which in Imperial Assault also makes it the games master.
+
+## What Buddy has to do
+
+In a campaign, one player runs the Empire against one to four Rebel heroes. That player is more than an opponent:
+- **Runs each mission:** reads out the briefing and the story at the right moments, keeps the mission's secrets until they are revealed, and watches for every trigger point on the map ("when a door opens", "at the end of round 4", "when a hero enters this area").
+- **Knows both sides' win conditions,** keeps them up to date as the mission changes, and declares when the mission ends and who won.
+- **Plays every Imperial unit:** deploys groups and reinforcements, spends threat, activates each figure, moves on the grid, checks line of sight, and attacks with the right dice and abilities.
+- **Carries the campaign between missions:** rewards, experience, credits, influence, class upgrades, agenda cards, side missions, and which mission comes next.
+
+Each of those is a job a person could get wrong, and Buddy must not. So the same rule as before applies: the rules logic decides, Buddy chooses.
+
+## The table
+
+**Imperial Assault 3D** (Workshop ID 1595192931) is the mod to use. It's the only one of the two with the campaign, and the local copy was downloaded on 8 November 2026, so it matches what TTS loads. From a read-only survey of the cached save:
+- 1,579 objects, about 1,260 of them named and 850 described.
+- A 346 KB global script that builds maps from a table of 138 maps, rolls dice, tracks threat, rounds, credits and experience, and handles statuses.
+- Seven campaign logs (the Core Set, Jabba's Realm, Return to Hoth, Heart of the Empire, and three mini-campaigns). Story, side-mission, reward, supply and agenda decks for each.
+- Doors, terminals, crates, mission and faction tokens, fog of war, and five hand zones.
+- 39 Imperial units on deployment cards (75 with mercenaries), Imperial class decks, 126 agenda cards, 16 hero sheets and 25 hero class decks.
+- Five PDFs: Learn to Play, the Rules Reference Guide, Legends of the Alliance and two unnamed ones. The mod has objects for missions such as Aftermath, the Core Set's first mission.
+- Imperial controls are meant for the games master's colour (Black) only.
+
+The other mod, the Scripted Skirmish Table, is two players only with no campaign. It may still be useful later for testing dice and line of sight.
+
+## How Buddy can manage it
+
+**Three layers, kept apart.**
+1. **Tactical rules.** Pure rules logic, like Flamme Rouge's and Horrified's:
+   - the map as a grid of squares, with walls, blocking and difficult terrain, doors and impassable edges;
+   - figure sizes, movement points and line of sight;
+   - attack pools with the real dice, surges, accuracy, range and conditions;
+   - each unit's abilities as data.
+2. **Mission scripts.** Each mission becomes a small script in Buddy's own data format, not prose:
+   - a setup;
+   - the deployment groups and reinforcements;
+   - events with a condition and its effects (reveal a briefing part, open a door, deploy a group, change a win condition, end the mission);
+   - both sides' current win and loss conditions.
+
+   The rules logic runs the script, so trigger points are checked every time, not remembered. The story text Buddy reads out is its own short paraphrase, never the book's wording.
+3. **The campaign.** A campaign record kept in game memory for each play group: missions played and their results, the next mission choices, rewards, experience, credits, influence, threat level, Imperial class upgrades, agenda cards held, side missions in play. The mod's campaign log can be filled in from it.
+
+**Hidden information.** As games master Buddy knows things the Rebels mustn't: the agenda hand, class upgrades not yet played, the rest of a mission's briefing, reinforcement plans. The view rules from Horrified apply. Rebel seats see only what is public, and nothing the Imperial seat knows reaches a Rebel seat's view, the history or the chat until the mission script reveals it.
+
+**Seats.** Protocol version 2 from Horrified: the Imperial seat is a Buddy, the Rebel seats are people (later, Buddies too). Buddy has to use the games master colour that the mod's controls expect.
+
+**Who decides.** Within an activation, a rules-based tactical player (move to cover, focus fire, protect objectives, use the right ability). Above that, a stronger model or a desktop assistant for the bigger choices: where reinforcements go, which agenda card to play, when to push for the objective. That's where the larger local model or Claude through the assistant route earns its keep. Every choice still comes from the legal options.
+
+## The questions to answer first
+
+1. **Mission texts.** The mission briefings, story and setups live in the Campaign Guide. Is it among the two unnamed PDFs? If not, the mission scripts will need the player's own copy of the book, or the mission objects in the mod, as their source.
+2. **Maps.** Can each of the 138 maps be read into a grid (squares, walls, terrain, doors) from the map table plus the tile images? Line of sight depends on it, so it has to be exact.
+3. **The mod's script.** Can Buddy drive map loading, deployment, dice and the trackers through the mod's own functions without breaking them? Or should it place pieces itself, as it does in Horrified?
+4. **The games master colour.** Can Buddy act as Black, and does any of the mod's hidden material sit in hand zones Buddy would have to read?
+5. **Scale.** How quickly can Buddy survey 1,579 objects? The answer guides how much is surveyed by name and how much is read from the global script's map table.
+
+## Stages
+
+**A. Survey (live).** Load the mod, attach alongside its scripts, survey everything, read the map table, find the mission objects and PDFs, and answer the questions above. Record what is public and what the games master holds.
+
+**B. Rules and one mission, drafted.**
+- An own-words rule sheet for the core game, and a list of rules with test positions.
+- The grid for the first mission's map.
+- Tactical rules logic covering movement, line of sight and attacks for the units in that mission.
+- That mission's script, drafted and tested, including every trigger and both win conditions.
+
+**C. Play the first mission.** Buddy as the Empire and games master, a person as the Rebels, the guided mode from Horrified so the person is told what is happening, and Buddy asking before acting while its rules are drafted. A benchmark against a scripted Rebel player first.
+
+**D. The campaign.** The campaign record, the stage between missions (rewards, purchases, experience, the next mission), and the next missions, each learned through the same chain of survey, rule sheet, script and tests. Each one starts drafted.
+
+**E. Teach it.** Lessons and a guided first mission, as for Horrified, with Buddy reading out the briefing as games master.
+
+## Done means
+
+- The first mission played to its end with Buddy as the Empire and games master and a person as the Rebels, with every trigger firing at the right moment and the right side declared the winner.
+- A second mission reached through the campaign stage, with the campaign record carried over.
+- Nothing from the mod or the books stored in Git, and no Imperial secret ever shown to a Rebel seat.
