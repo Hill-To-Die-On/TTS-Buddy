@@ -597,6 +597,24 @@ function A.start(st, T, P, req)
   if #order==1 and heroes[1]=='courier' then return false, 'The Courier can\'t be played alone; choose another seat.' end
   local monsters = (req and type(req.monsters)=='table' and #req.monsters>0) and req.monsters or A.PRESETS[st.preset]
   for _,m in ipairs(monsters) do if not data().monsters[m] or m=='bride' then return false, 'Unknown Monster: '..tostring(m) end end
+  -- Item numbers learned in earlier games (game memory, sent by Node): {name = {strength, colour, how}}. Used for
+  -- Items the rulebook doesn't number, so nobody is asked again. Entries that don't fit a token are left out and
+  -- named in the reply.
+  local remembered, notUsed = {}, {}
+  if req and req.learned~=nil then
+    if type(req.learned)~='table' then return false, 'learned should map Item names to {strength, colour, how}.' end
+    local colours = {}
+    for _,t in ipairs(P.itemTokens) do colours[t.name] = t.colour end
+    for name,l in pairs(req.learned) do
+      local strength = type(l)=='table' and tonumber(l.strength)
+      if not colours[name] then notUsed[#notUsed+1] = tostring(name)..' (no such Item)'
+      elseif data().items[name] and data().items[name].strength then -- the rulebook's number stands
+      elseif not strength or strength<1 or strength>9 or strength%1~=0 then notUsed[#notUsed+1] = name..' (not a number from 1 to 9)'
+      elseif l.colour~=nil and l.colour~=colours[name] then notUsed[#notUsed+1] = name..' (the token is '..colours[name]..', not '..tostring(l.colour)..')'
+      else remembered[name] = {strength=strength, colour=colours[name], how=type(l.how)=='string' and l.how or 'remembered from an earlier game'} end
+    end
+    table.sort(notUsed)
+  end
   if req and type(req.seed)=='number' then math.randomseed(req.seed) end
   -- The cards: which physical card is which, so the agent can deal the card the rules draw.
   local monsterIds, perkIds = {}, {}
@@ -606,10 +624,14 @@ function A.start(st, T, P, req)
   -- Where pieces stood before the game, for pieces that leave the board.
   for _,v in ipairs(P.villagers) do local obj = T.get(v.guid); if obj then st.home[v.guid] = T.position(obj) end end
   local items = {}
-  for k,t in ipairs(P.itemTokens) do items[k] = {name=t.name, colour=t.colour, strength=knownStrength(st, t.name), place=t.place} end
+  for k,t in ipairs(P.itemTokens) do
+    local r = remembered[t.name]
+    items[k] = {name=t.name, colour=t.colour, strength=knownStrength(st, t.name) or (r and r.strength), place=t.place}
+  end
   local ok, s = pcall(H.new, {heroes=heroes, monsters=monsters, items=items, monsterDeck=monsterIds, perkDeck=perkIds})
   if not ok then return false, 'The rules could not set up: '..tostring(s) end
   st.rules, st.order, st.monsters = s, order, monsters
+  for name,r in pairs(remembered) do st.learned[name] = r end
   st.matchId = 'horrified-'..tostring(math.floor(T.now()*1000))..'-'..tostring(math.random(100000, 999999))
   st.phase, st.round = 'playing', 1
   bump(st)
@@ -618,6 +640,7 @@ function A.start(st, T, P, req)
   say(st, T, 'Horrified begins: '..names(who)..' against '..names(m)..'. Terror starts at '..s.terror..'.', true)
   HT.sync(st, T, P, data(), s)
   say(st, T, turnText(st))
+  if #notUsed>0 then return true, 'Started; these remembered Item numbers were not used: '..table.concat(notUsed, ', ')..'.' end
   return true
 end
 
