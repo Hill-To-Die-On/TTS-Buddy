@@ -67,8 +67,13 @@ function checkIndex(index, game) {
 const stamp = date => date.toISOString().replace(/[:.]/g, '-');
 const problemOf = failure => failure?.code ?? failure?.message ?? String(failure);
 
+// A part of a game pack in the repository: built in and reviewed, unless the pack says it was learned (drafted by
+// Buddy with its tools, as Horrified's parts were). Either way it lives in the repository and a reset never removes it.
 function builtInPart(part) {
-  return { id: part.id, kind: part.kind, title: part.title, source: 'built-in', trust: 'reviewed', createdAt: part.createdAt, basis: part.basis, paths: [...part.paths] };
+  return {
+    id: part.id, kind: part.kind, title: part.title, source: part.source ?? 'built-in', trust: part.trust ?? 'reviewed',
+    createdAt: part.createdAt, basis: part.basis, paths: [...part.paths],
+  };
 }
 
 export class GameMemory {
@@ -153,7 +158,8 @@ export class GameMemory {
   get parts() { return this.index.parts; }
   get historyFile() { return join(this.folder, 'history.jsonl'); }
   part(id) { return this.index.parts.find(part => part.id === id) ?? null; }
-  learnedParts() { return this.index.parts.filter(part => part.source === 'learned' && part.kind !== 'records'); }
+  // What Buddy learned on this PC and a reset removes: not the history, and not a pack's parts.
+  learnedParts() { return this.index.parts.filter(part => part.source === 'learned' && part.file && part.kind !== 'records'); }
 
   writeIndex() {
     writeFileAtomic(this.indexFile, JSON.stringify(this.index, null, 1) + '\n');
@@ -242,7 +248,7 @@ export function describeMemory(memory, { oldHistory = 0, title } = {}) {
   if (!memory) return [`Buddy has no memory of ${title ?? 'this game'} open this time.`];
   const lines = [`What Buddy knows about ${memory.title}, kept in ${memory.folder}:`];
   for (const part of memory.parts) {
-    const where = part.source === 'built-in' ? 'built in' : `learned on this PC on ${dayText(part.createdAt)}`;
+    const where = part.source === 'built-in' ? 'built in' : part.paths ? 'learned, in the game pack' : `learned on this PC on ${dayText(part.createdAt)}`;
     let basis = part.basis;
     if (part.kind === 'records') {
       const count = memory.historyCount();

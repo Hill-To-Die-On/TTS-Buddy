@@ -278,11 +278,67 @@ test('--forget-game asks for a typed yes, then deletes the game folder and nothi
   assert.deepEqual((await manage(t, home, ['--forget-game', 'flamme-rouge'])).lines, ['Buddy has no memory of Flamme Rouge on this PC, so there is nothing to forget.']);
   const unknown = await manage(t, home, ['--forget-game', 'chess']);
   assert.equal(unknown.code, 1);
-  assert.deepEqual(unknown.lines, ["Buddy has no memory of a game called chess. Games it knows: signal-run, flamme-rouge."]);
+  assert.deepEqual(unknown.lines, ["Buddy has no memory of a game called chess. Games it knows: signal-run, flamme-rouge, horrified."]);
   const missing = await manage(t, home, ['--forget-game']);
   assert.equal(missing.code, 1);
-  assert.deepEqual(missing.lines, ['Say which game, for example --forget-game flamme-rouge. Games Buddy knows: signal-run, flamme-rouge.']);
+  assert.deepEqual(missing.lines, ['Say which game, for example --forget-game flamme-rouge. Games Buddy knows: signal-run, flamme-rouge, horrified.']);
   const traversal = await manage(t, home, ['--forget-game', '..']);
   assert.equal(traversal.code, 1);
   assert.ok(existsSync(home));
+});
+
+// Horrified through the launcher (docs/multi-seat.md): recognised after the Flamme Rouge agent says no, seats set
+// with --seats, three Buddy seats and a person, its own memory folder and history.
+test('start-buddy --seats plays Horrified on version 2 with three Buddies and a person, to the end', async t => {
+  const { FakeHorrified } = await import('./fake-horrified.js');
+  const { validateHorrifiedSeatView, chooseHorrifiedRules } = await import('../src/horrified.js');
+  const home = tempDir(t);
+  const agent = new FakeHorrified({ seats: {}, order: ['Red', 'Blue', 'Yellow', 'Orange'], monsters: ['dracula', 'wolfman'], seed: 11 });
+  const { stdin, lines, run } = await launch(t, agent, { home, argv: ['--local', '--baseline', '--seats', 'Red=person,Blue=buddy,Yellow=buddy,Orange=buddy'] });
+  await until(() => lines.some(line => /^Seats: /.test(line)), 'the seats');
+  stdin.write('start\n');
+  let moves = 0;
+  let doneAt = -1;
+  const person = setInterval(() => {
+    const pub = agent.public();
+    if (pub.phase === 'finished' || pub.turn?.seat !== 'Red' || pub.revision === doneAt) return;
+    if (moves < 2) {
+      moves++;
+      agent.personPlays('Red', raw => {
+        const view = validateHorrifiedSeatView(raw, 'Red');
+        const plain = view.legalActions.filter(action => !action.needsConsentFrom && action.type !== 'perk' && action.type !== 'end');
+        return plain.find(action => action.id === chooseHorrifiedRules({ ...view, legalActions: plain })) ?? null;
+      });
+    } else {
+      moves = 0;
+      doneAt = agent.public().revision;
+      stdin.write('done\n');
+    }
+  }, 5);
+  t.after(() => clearInterval(person));
+  await until(() => lines.some(line => /^Horrified is over: /.test(line)), 'the end of the game', 120_000);
+  clearInterval(person);
+  stdin.write('memory\n');
+  await until(() => lines.some(line => /^What Buddy knows about Horrified/.test(line)), 'the memory lines');
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+
+  assert.ok(lines.includes('Seats: Yellow Buddy (the Archaeologist), Blue Buddy (the Scientist), Orange Buddy (the Inspector), Pink empty, Green empty, Red person (the Mayor), Purple empty.'), lines.filter(l => /^Seats/.test(l)).join('\n'));
+  assert.match(lines.find(line => /^Buddy joined Horrified/.test(line)), /^Buddy joined Horrified \(deterministic, table agent fake-horrified 1\)\. Commands: start, seats, /);
+  assert.ok(lines.includes('Blue (Buddy, the Scientist) will use the rules-based player.'));
+  assert.ok(lines.includes('Table profile: learned, in the game pack, drafted. Drafted from a survey of the unpacked Universal Monsters table; not yet checked in a played game.'));
+  const folder = join(home, 'games', 'horrified');
+  const records = readFileSync(join(folder, 'history.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  assert.ok(records.some(record => record.type === 'act' && record.seat === 'Orange'));
+  assert.equal(records.at(-1).type, 'finish');
+  assert.ok(!agent.viewsServed.includes('Red'));
+  assert.equal(JSON.parse(readFileSync(join(folder, 'index.json'), 'utf8')).workshopId, '3455832020');
+});
+
+test('--seats with a mistake is refused before anything starts', async () => {
+  const lines = [];
+  const bridge = { start: async () => assert.fail('nothing starts') };
+  const code = await runBuddy({ argv: ['--baseline', '--seats', 'Red=robot'], env: {}, bridge, log: line => lines.push(line), error: line => lines.push(line) });
+  assert.equal(code, 1);
+  assert.deepEqual(lines, ['"Red=robot" is not a seat. Write each as Colour=person, Colour=buddy or Colour=empty, for example Red=person,Blue=buddy.']);
 });
