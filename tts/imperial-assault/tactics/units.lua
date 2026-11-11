@@ -12,7 +12,7 @@
 --       damage=n, accuracy=n, pierce=n, blast=n, recover=n (strain, heroes only),
 --       stun=true, bleed=true, weaken=true, focus=true (the attacker becomes focused)
 --   abilities = { {id=, text=, implemented=false} }    -- keyword and card abilities
---     an ability with action=true is a special action, once an activation; effect names the rule that runs it
+--     an ability with action=true is a special action (repeatable like any action but attack); effect names the rule that runs it
 --   Deployment cards also have: figures (group size), cost and reinforce (threat), elite (true or false).
 --   Heroes also have: hero=true, endurance, and wounded = the stats that change on the wounded side.
 IATactics = IATactics or {}

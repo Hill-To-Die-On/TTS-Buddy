@@ -204,8 +204,9 @@ function T.sight(s, aid, bid)
 end
 
 -- Counting spaces from figure aid to figure bid: the fewest steps from any of a's squares to any of b's, diagonals
--- included, not counting a's square but counting b's (so adjacent figures are 1 apart). Walls and closed doors stop
--- the count (it goes round them); figures and terrain do not (UNSURE for blocking terrain). nil when unreachable.
+-- included, not counting a's square but counting b's (so adjacent figures are 1 apart). As a figure would move (G1):
+-- walls, closed doors and blocking terrain stop the count, and so do diagonals past them (M6); figures, difficult and
+-- impassable terrain and impassable edges do not (UNSURE for the impassable ones). nil when unreachable.
 function T.distance(s, aid, bid)
   local a, b = s.figures[aid], s.figures[bid]
   local goal = {}
@@ -216,7 +217,7 @@ function T.distance(s, aid, bid)
     if goal[k] then return 0 end
     dist[k] = 0; queue[#queue+1] = sq
   end
-  local prep = T.prepared(s).sight
+  local prep = T.prepared(s).count
   while head<=#queue do
     local sq = queue[head]; head = head+1
     local k = key(sq[1], sq[2])

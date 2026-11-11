@@ -13,16 +13,19 @@
 --   {type='spend', to=posKey}              spend movement points already gained (no action)
 --   {type='strain'}                        heroes: suffer 1 strain for 1 movement point, twice an activation (no action)
 --   {type='attack', target=id}             action, once an activation
---   {type='interact', target=doorId or tokenId}   action: open a door, or touch a token (reported to the mission)
+--   {type='interact', target=doorId or pointId}   action: open a door, take a crate, or use a terminal or token
 --   {type='rest'}                          heroes, action: recover strain equal to endurance, the rest heals damage
 --   {type='recover', condition=}           action: discard stunned, bleeding or weakened
---   {type='special', ability=, target=}    a special action from the unit's card, once an activation
+--   {type='special', ability=, target=}    a special action from the unit's card
+-- Any action may be taken twice in an activation except attack (R5).
 --   {type='surges', spend={i, j}}          after a roll: which surge abilities to use (indexes into T.surgeAbilities)
 --   {type='ordered', to=posKey}            after an Imperial Officer's order: where the ordered figure moves (to may be nil)
 --   {type='end'}                           end this figure's activation (any unspent movement points are lost)
--- Mission rules (deployment, reinforcement, win conditions, briefings) belong to the mission script. This file reports
--- what happened in s.log: attacks, damage, wounded heroes, defeated figures, doors opened, tokens touched, the end of
--- each round.
+-- Mission rules (when to deploy and reinforce, win conditions, briefings) belong to the mission script, which calls
+-- T.deploy, T.reinforce and T.place, may pass opts.endOfRound(s, round) to T.act for the status phase's end-of-round
+-- effects, and reads what happened in s.log: attacks, damage, wounded heroes, defeated figures, doors opened, crates
+-- taken, terminals and tokens used, deployments, and the end and start of each round. Rule ids in comments (R1, M6,
+-- G1 and so on) are those of tts/imperial-assault/rules-coverage.md.
 IATactics = IATactics or {}
 local T = IATactics
 local key = T.key
@@ -33,7 +36,7 @@ T.CONDITIONS = {
   bleeding = 'After each action the figure suffers 1 strain (damage if it has no endurance left). An action discards it.',
   weakened = 'UNSURE: 1 fewer surge when attacking and 1 fewer block when defending. An action discards it.',
   focused = 'The next attack adds a green die, then it is discarded.',
-  hidden = 'Ranged attacks against it need 2 more accuracy (UNSURE). Discarded after it attacks.',
+  hidden = 'Attacks against it have 2 less accuracy; its own attacks gain 1 surge, and then it is discarded.',
 }
 local RECOVERABLE = {'bleeding', 'stunned', 'weakened'}
 
@@ -64,14 +67,15 @@ end
 -- w=, h=, damage=, strain=, conditions={...}, wounded=}}}}. o.figures: the same one figure at a time, with group= to put
 -- several in one group (each figure is its own group otherwise). o.mode: 'campaign' (the Rebels always activate first)
 -- or 'skirmish' (initiative passes each round). o.initiative: who activates first in round one. o.threat and
--- o.threatLevel: the threat track, raised by the threat level at the end of each round.
+-- o.threatLevel: the threat track, raised by the threat level at the end of each round. o.allow: the doors and points
+-- Imperial figures may interact with in a campaign ({['door-1']=true}); the mission script may change s.allow later.
 function T.new(o)
   local s = {map=T.buildMap(o.map), round=o.round or 1, mode=o.mode or 'campaign', initiative=o.initiative or 'rebel',
-    figures={}, order={}, groups={}, groupOrder={}, doors={}, tokens={}, tokenOrder={}, log={},
-    threat=o.threat, threatLevel=o.threatLevel}
+    figures={}, order={}, groups={}, groupOrder={}, doors={}, tokens={}, tokenOrder={}, log={}, phase='activation',
+    threat=o.threat, threatLevel=o.threatLevel, allow=o.allow or {}}
   for id,d in pairs(s.map.doors) do s.doors[id] = {open=d.open} end
   for _,t in ipairs(s.map.tokens) do
-    s.tokens[t.id] = {id=t.id, kind=t.kind, x=t.x, y=t.y, by=t.by, active=true}; s.tokenOrder[#s.tokenOrder+1] = t.id
+    s.tokens[t.id] = {id=t.id, kind=t.kind, colour=t.colour, x=t.x, y=t.y, active=true}; s.tokenOrder[#s.tokenOrder+1] = t.id
   end
   local groups, byId = {}, {}
   for _,g in ipairs(o.groups or {}) do groups[#groups+1] = g end
@@ -208,11 +212,11 @@ end
 -- Steps of an attack, as we read the game:
 -- 1. Declare the target (the action is spent). A focused attacker adds a green die and discards focused.
 -- 2. Roll the attack pool and the target's defence dice (attack dice first, in pool order).
--- 3. Weakened: an attacker gets 1 fewer surge, a defender 1 fewer block (UNSURE).
+-- 3. A hidden attacker gains 1 surge (C2). Weakened: an attacker gets 1 fewer surge, a defender 1 fewer block (UNSURE).
 -- 4. Each evade cancels one surge.
 -- 5. The attacker chooses which surge abilities to use with the surges left (each ability once).
--- 6. A dodge, or a ranged attack whose accuracy is short of the spaces to the target (2 more against a hidden
---    target), misses. Melee attacks never check accuracy.
+-- 6. A dodge, or a ranged attack whose accuracy is short of the spaces to the target, misses. A hidden target takes 2
+--    off the attack's accuracy (C2), the same as asking 2 more. Melee attacks never check accuracy.
 -- 7. Damage dealt = damage less block, where pierce ignores that much block. If at least 1 damage is dealt, the
 --    target becomes stunned, bleeding or weakened as the surges say, and blast damages every other figure next to
 --    the target (UNSURE: whether these need damage or only a hit). Focus and recovering strain apply on any hit.
@@ -270,6 +274,7 @@ local function declareAttack(s, f, t, random)
   local defenceRoll = T.rollPool(t.unit.defence, random)
   local atk, def = T.totals(attackRoll), T.totals(defenceRoll)
   local r = {damage=atk.damage, surge=atk.surge, accuracy=atk.accuracy, block=def.block, evade=def.evade, dodge=def.dodge}
+  if f.conditions.hidden then r.surge = r.surge+1 end
   if f.conditions.weakened then r.surge = math.max(0, r.surge-1) end
   if t.conditions.weakened then r.block = math.max(0, r.block-1) end
   r.surge = math.max(0, r.surge-r.evade)
@@ -280,10 +285,17 @@ end
 -- Activations ------------------------------------------------------------------------------------------------------
 local endFigure
 
+-- The status phase (R7): ready every card, then the end-of-round effects (the mission script's opts.endOfRound, where
+-- it may deploy and reinforce; groups deployed then are ready for the next round), then threat rises by the threat
+-- level, then the round counter goes up and the side with initiative starts.
+local currentOpts = {}
 local function statusPhase(s)
-  log(s, {event='roundEnd', round=s.round})
   for _,gid in ipairs(s.groupOrder) do s.groups[gid].used = 0 end
+  s.phase = 'status'
+  log(s, {event='roundEnd', round=s.round})
+  if currentOpts.endOfRound then currentOpts.endOfRound(s, s.round) end
   if s.threatLevel then s.threat = (s.threat or 0)+s.threatLevel end
+  s.phase = 'activation'
   s.round = s.round+1
   if s.mode=='skirmish' then s.initiative = opposite(s.initiative) end
   s.turn = s.initiative
@@ -312,7 +324,6 @@ endFigure = function(s)
   for _,id in ipairs(a.remaining) do if s.figures[id].alive then left[#left+1] = id end end
   a.remaining = left
   if #left==0 then
-    s.groups[a.group].used = s.groups[a.group].used+1
     s.active = nil
     nextTurn(s)
   end
@@ -326,7 +337,9 @@ end
 
 local function startFigure(s, gid, fid)
   if not s.active then
+    -- The card is exhausted as the group starts (R3); its figures then activate one after another.
     s.active = {group=gid, remaining=livingIn(s, gid)}
+    s.groups[gid].used = s.groups[gid].used+1
     log(s, {event='groupActivated', group=gid})
   end
   local a = s.active
@@ -349,7 +362,14 @@ function T.actionKey(a)
   return table.concat({a.type or '', a.group or '', a.figure or '', a.to or '', a.target or '', a.condition or '', a.ability or '', spend}, '|')
 end
 
-local function sideMay(by, side) return by==nil or by=='any' or by==side end
+-- Who may interact with what (I4): Rebel figures with anything; Imperial figures in a skirmish with anything, and in a
+-- campaign only with what the mission allows (s.allow). UNSURE: the skirmish half. Crates are taken by heroes (I2),
+-- and by other figures only where the mission allows.
+local function mayInteract(s, f, id, kind)
+  if s.allow[id]==true then return true end
+  if kind=='crate' then return T.isHero(f) end
+  return f.side=='rebel' or s.mode=='skirmish'
+end
 local function nextToSquare(s, f, x, y)
   for _,sq in ipairs(T.squaresOf(f)) do
     local dx, dy = x-sq[1], y-sq[2]
@@ -405,7 +425,7 @@ function T.options(s, want)
       table.sort(doorIds)
       for _,id in ipairs(doorIds) do
         local door = s.map.doors[id]
-        if not s.doors[id].open and door.opens~='none' and sideMay(door.opens, f.side) then
+        if not s.doors[id].open and mayInteract(s, f, id, 'door') then
           local beside = false
           for _,sq in ipairs(T.squaresOf(f)) do if door.squares[key(sq[1], sq[2])] then beside = true end end
           if beside then add({type='interact', target=id}) end
@@ -413,14 +433,14 @@ function T.options(s, want)
       end
       for _,id in ipairs(s.tokenOrder) do
         local t = s.tokens[id]
-        if t.active and sideMay(t.by, f.side) and nextToSquare(s, f, t.x, t.y) then add({type='interact', target=id}) end
+        if t.active and mayInteract(s, f, id, t.kind) and nextToSquare(s, f, t.x, t.y) then add({type='interact', target=id}) end
       end
     end
-    if wants('rest') and isHero(f) and not a.did.rest then add({type='rest'}) end
+    if wants('rest') and isHero(f) then add({type='rest'}) end
     if wants('recover') then for _,c in ipairs(RECOVERABLE) do if f.conditions[c] then add({type='recover', condition=c}) end end end
     if wants('special') then
       for _,ab in ipairs(f.unit.abilities or {}) do
-        if ab.action and ab.implemented and not a.did['special:'..ab.id] then
+        if ab.action and ab.implemented then
           if ab.effect=='order' then
             for _,id in ipairs(s.order) do
               local o = s.figures[id]
@@ -490,14 +510,16 @@ APPLY.interact = function(s, o)
     s.doors[o.target].open = true
     log(s, {event='doorOpened', door=o.target, figure=f.id})
   else
-    log(s, {event='interact', token=o.target, kind=s.tokens[o.target].kind, figure=f.id})
+    local token = s.tokens[o.target]
+    if token.kind=='crate' then token.active = false end -- taken; the supply card is the campaign's business
+    log(s, {event='interact', token=o.target, kind=token.kind, figure=f.id})
   end
   afterAction(s, f)
 end
 APPLY.rest = function(s)
   local a = s.active
   local f = s.figures[a.figure]
-  a.actions = a.actions-1; a.did.rest = true
+  a.actions = a.actions-1
   local recover = stat(f, 'endurance')
   local fromStrain = math.min(recover, f.strain)
   f.strain = f.strain-fromStrain
@@ -516,7 +538,7 @@ end
 APPLY.special = function(s, o)
   local a = s.active
   local f = s.figures[a.figure]
-  a.actions = a.actions-1; a.did['special:'..o.ability] = true
+  a.actions = a.actions-1
   log(s, {event='special', figure=f.id, ability=o.ability, target=o.target})
   -- Order: the chosen figure gains movement points equal to its speed and moves at once (UNSURE of the card's wording).
   s.pending = {kind='order', by=f.id, figure=o.target, mp=stat(s.figures[o.target], 'speed')}
@@ -542,7 +564,9 @@ function T.act(s, choice, opts)
   local chosen
   for _,o in ipairs(T.options(s, choice.type)) do if o.key==k then chosen = o break end end
   if not chosen then return false, 'not a legal choice now: '..k end
-  APPLY[chosen.type](s, chosen, (opts and opts.random) or math.random)
+  currentOpts = opts or {}
+  APPLY[chosen.type](s, chosen, currentOpts.random or math.random)
+  currentOpts = {}
   return true
 end
 
@@ -553,6 +577,130 @@ function T.lastSide(s)
   if alive.rebel and not alive.imperial then return 'rebel' end
   if alive.imperial and not alive.rebel then return 'imperial' end
   return nil
+end
+
+-- Placing, deploying and reinforcing --------------------------------------------------------------------------------
+-- Can figure f (nil for a figure not yet on the map) stand at (x, y) with footprint w by h? Every square on the map,
+-- enterable, and free of other figures.
+local function fits(s, f, x, y, w, h, occ)
+  for _,sq in ipairs(T.footprint(x, y, w, h)) do
+    local k = key(sq[1], sq[2])
+    local here = s.map.squares[k]
+    if not here or here.terrain=='blocking' or here.terrain=='impassable' then return false end
+    if occ[k] and occ[k]~=(f and f.id) then return false end
+  end
+  return true
+end
+
+-- Place a figure (M11): not a move, so no costs and no path, but the squares must be free and enterable.
+function T.place(s, id, x, y, w, h)
+  local f = s.figures[id]
+  if not f or not f.alive then return false, 'no such figure on the map' end
+  w, h = w or f.w, h or f.h
+  if not fits(s, f, x, y, w, h, T.occupancy(s)) then return false, 'that square is not free' end
+  f.x, f.y, f.w, f.h = x, y, w, h
+  log(s, {event='placed', figure=id, to=T.posKey(x, y, w, h)})
+  return true
+end
+
+-- The free positions nearest a square, counted as spaces are counted (D2): nearest first, then north to south and
+-- west to east. taken lists positions already promised to other figures.
+local function nearest(s, x, y, w, h, taken)
+  local occ = T.occupancy(s)
+  for _,p in ipairs(taken or {}) do for _,sq in ipairs(T.footprint(p.x, p.y, w, h)) do occ[key(sq[1], sq[2])] = 'taken' end end
+  local prep = T.prepared(s).count
+  local dist, queue, head = {[key(x, y)]=0}, {{x, y}}, 1
+  while head<=#queue do
+    local sq = queue[head]; head = head+1
+    local k = key(sq[1], sq[2])
+    local row = prep[k]
+    for i,d in ipairs(T.DIRECTIONS) do
+      local nx, ny = sq[1]+d[1], sq[2]+d[2]
+      local nk = key(nx, ny)
+      if row and row[i] and dist[nk]==nil then dist[nk] = dist[k]+1; queue[#queue+1] = {nx, ny} end
+    end
+  end
+  local spots = {}
+  for k,d in pairs(dist) do
+    local sx, sy = T.parsePos(k)
+    if fits(s, nil, sx, sy, w, h, occ) then spots[#spots+1] = {x=sx, y=sy, d=d} end
+  end
+  table.sort(spots, function(a, b) if a.d~=b.d then return a.d<b.d elseif a.y~=b.y then return a.y<b.y end return a.x<b.x end)
+  return spots
+end
+
+local function pointAt(s, spec)
+  if spec.point then
+    local p = T.point(s, spec.point)
+    if not p then return nil, 'no point '..spec.point end
+    return {p.x, p.y}
+  end
+  if spec.at then return spec.at end
+  return nil, 'where?'
+end
+
+-- Deploy a group (D1, D2, D5): spec = {id=, unit=, side='imperial', point=pointId or at={x,y}, figures=n or {ids},
+-- pay=true to spend the unit's deployment cost in threat}. Each figure goes on the free square nearest the point. A
+-- group deployed during the activation phase cannot activate until the next round; one deployed in the status phase
+-- (in opts.endOfRound) is ready for the next round (UNSURE of the exact timing allowed). spec.ready=true is for setting
+-- up a mission before the first activation: the group may activate in round 1. Returns the group, or nil and why,
+-- changing nothing.
+function T.deploy(s, spec)
+  local u = type(spec.unit)=='table' and spec.unit or T.UNITS[spec.unit]
+  if not u then return nil, 'unknown unit '..tostring(spec.unit) end
+  if s.groups[spec.id] then return nil, 'a group with that id is already on the map' end
+  local at, why = pointAt(s, spec)
+  if not at then return nil, why end
+  local ids = spec.figures
+  if type(ids)~='table' then
+    ids = {}
+    for i=1,(spec.figures or u.figures or 1) do ids[i] = spec.id..'-'..i end
+  end
+  if spec.pay and (s.threat or 0)<(u.cost or 0) then return nil, 'not enough threat' end
+  local size = u.size or {1, 1}
+  local figures, taken = {}, {}
+  for i,id in ipairs(ids) do
+    local spot = nearest(s, at[1], at[2], size[1], size[2], taken)[1]
+    if not spot then return nil, 'no room near '..key(at[1], at[2]) end
+    taken[#taken+1] = spot
+    figures[i] = {id=id, at={spot.x, spot.y}}
+  end
+  if spec.pay then s.threat = s.threat-(u.cost or 0) end
+  local g = T.addGroup(s, {id=spec.id, side=spec.side or 'imperial', unit=u, activations=spec.activations, figures=figures})
+  if s.phase=='activation' and not spec.ready then g.used = g.activations end
+  log(s, {event='deployed', group=spec.id, figures=ids, cost=spec.pay and (u.cost or 0) or 0})
+  return g
+end
+
+-- Reinforce a group (D3, D4): one of its defeated figures comes back, whole and with no conditions, on the free square
+-- nearest opts.point or opts.at; opts.pay spends the unit's reinforcement cost. A group never grows past its starting
+-- size, so a group with nobody defeated cannot be reinforced. Returns the figure's id, or nil and why.
+function T.reinforce(s, gid, opts)
+  opts = opts or {}
+  local g = s.groups[gid]
+  if not g then return nil, 'no such group' end
+  local back
+  for _,id in ipairs(g.figures) do if not s.figures[id].alive then back = s.figures[id] break end end
+  if not back then return nil, 'the group is at full strength' end
+  local at, why = pointAt(s, opts)
+  if not at then return nil, why end
+  if opts.pay and (s.threat or 0)<(back.unit.reinforce or 0) then return nil, 'not enough threat' end
+  local spot = nearest(s, at[1], at[2], back.w, back.h)[1]
+  if not spot then return nil, 'no room' end
+  if opts.pay then s.threat = s.threat-(back.unit.reinforce or 0) end
+  back.alive, back.damage, back.strain, back.conditions, back.x, back.y = true, 0, 0, {}, spot.x, spot.y
+  log(s, {event='reinforced', group=gid, figure=back.id})
+  return back.id
+end
+
+-- Every hero wounded or withdrawn (H6): in a campaign the Rebels lose then, unless the mission says otherwise.
+function T.heroesDown(s)
+  local any = false
+  for _,id in ipairs(s.order) do
+    local f = s.figures[id]
+    if isHero(f) then any = true; if f.alive and not f.wounded then return false end end
+  end
+  return any
 end
 
 -- Checking a state ---------------------------------------------------------------------------------------------------
@@ -584,7 +732,7 @@ function T.check(s)
   local a = s.active
   if a then
     local g = s.groups[a.group]
-    if g.used>=g.activations then return 'group '..a.group..' is active but exhausted' end
+    if g.used<1 then return 'group '..a.group..' is active but its card is not exhausted' end
     if g.side~=s.turn then return 'group '..a.group..' is active on the wrong side' end
     if a.figure then
       local f = s.figures[a.figure]

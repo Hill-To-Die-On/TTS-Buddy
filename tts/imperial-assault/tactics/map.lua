@@ -4,34 +4,24 @@
 -- not sure of is marked UNSURE here and listed in tts/imperial-assault/tactics/README.md.
 --
 -- THE GRID FORMAT -------------------------------------------------------------------------------------------------
--- A map definition is a plain table. Only rows is required.
---   {
---     name = 'Fixture',
---     rows = {             -- one string per row, top row first; one character per square, left to right
---       '..d.#',
---       '.bx..',
---     },
---     walls = {            -- straight runs along grid lines, in corner coordinates: {x1, y1, x2, y2, kind}
---       {2,0, 2,1},        -- kind is 'wall' (the default) or 'impassable'
---     },
---     edges = {            -- or single sides of a square: {x=, y=, side='n'|'e'|'s'|'w', kind=}
---       {x=3, y=2, side='e', kind='impassable'},
---     },
---     doors = {            -- a door covers a straight run of edges; closed unless open=true
---       {id='door-1', line={4,0, 4,2}, open=false, opens='any'},  -- opens: 'any', 'rebel', 'imperial' or 'none'
---     },
---     tokens = {           -- things a figure can interact with: terminals, crates, mission tokens
---       {id='terminal-1', kind='terminal', at={1,2}, by='any'},   -- by: who may interact ('any', 'rebel', 'imperial')
---     },
---   }
--- Squares: x counts columns from 1 at the left and y counts rows from 1 at the top.
---   '.' clear floor        'd' difficult terrain     'b' blocking terrain     'x' impassable terrain (a whole space)
---   '#' or ' ' no square (off the map). Short rows are padded with no squares.
--- Corners: square (x, y) has its corners at (x-1, y-1), (x, y-1), (x, y) and (x-1, y). The top-left corner of the map
---   is (0, 0) and a W by H map runs to (W, H). Walls, doors and sight lines all use corner coordinates, so a wall
---   between squares (2, 1) and (3, 1) is {2,0, 2,1}, and one under squares (1, 3) to (4, 3) is {0,3, 4,3}.
--- Edges: 'wall' stops movement, adjacency, counting spaces and sight; 'impassable' stops movement only. A closed
---   door is a wall and an open door is nothing. Every edge between a square and no square is a wall.
+-- Maps are written in Buddy's map format, tts/imperial-assault/maps/FORMAT.md, and read through its loader IAMap
+-- (tts/imperial-assault/maps/map.lua, which must be loaded first). T.buildMap is a thin adapter from that format to
+-- the rules' own map; it takes a map definition (as given to IAMap.define) and needs only its rows. In short:
+--   rows   = {'..d.#', '.bx..'}   north row first; '.' floor, 'd' difficult, 'b' blocking, 'x' impassable, '#' none
+--   walls  = {'3,2 E'}            a wall on that side (N, E, S or W) of that square; the map edge needs none
+--   doors  = {{id='door-1', at='5,2 S', colour='red'}}   closed until opened
+--   points = {{kind='terminal', id='terminal-red', at='10,2', blocks=true}, {kind='deployment', id='green', at='7,1'}}
+-- Two additions the format does not have yet, proposed for FORMAT.md, in the same notation:
+--   impassable = {'3,2 E'}        impassable edges (a railing or a ledge): they stop movement but not sight
+--   a door's at may be a list, {'5,2 S', '6,2 S'}, for a door wider than one square
+-- What the rules make of it:
+--   Squares are (x, y), x from 1 at the west, y from 1 at the north. Corners are (x, y) too, from (0, 0) at the
+--   north-west: square (x, y) spans corners (x-1, y-1) to (x, y). Sight lines run between corners.
+--   Edges: a wall (or closed door, or the map edge) stops movement, adjacency, counting spaces and sight; an
+--   impassable edge stops movement only.
+--   Points: terminals, crates, mission tokens and objectives are things a figure can interact with (from its own
+--   square or next to it). A point with blocks=true makes its square one no figure may enter, though sight passes
+--   over it (UNSURE). Entrances and deployment points are kept for deploying figures.
 -- Figures stand on an anchor square (their top-left square) with a footprint w squares wide and h squares tall:
 --   1 by 1 for small figures, 2 by 1, 1 by 2 or 2 by 2 for large ones. A position key is 'x,y' for small figures and
 --   'x,y:wxh' for any other footprint.
@@ -40,7 +30,9 @@
 IATactics = IATactics or {}
 local T = IATactics
 
-local TERRAIN = {['.']='clear', d='difficult', b='blocking', x='impassable', ['#']=false, [' ']=false}
+local TERRAIN = {floor='clear', difficult='difficult', blocking='blocking', impassable='impassable'}
+local CHARACTERS = {['.']=true, d=true, b=true, x=true, ['#']=true}
+local INTERACTABLE = {terminal=true, crate=true, token=true, objective=true}
 
 local function key(x, y) return x..','..y end
 T.key = key
@@ -85,43 +77,51 @@ local function edgeSquares(id)
 end
 T.edgeSquares = edgeSquares
 
-local function runEdges(x1, y1, x2, y2)
-  local out = {}
-  if y1==y2 and x1~=x2 then for cx=math.min(x1, x2)+1, math.max(x1, x2) do out[#out+1] = hEdge(cx, y1) end
-  elseif x1==x2 and y1~=y2 then for cy=math.min(y1, y2)+1, math.max(y1, y2) do out[#out+1] = vEdge(x1, cy) end
-  else error('a wall or door must run straight along a grid line: '..x1..','..y1..' to '..x2..','..y2) end
-  return out
+-- The edge between orthogonal neighbours, from the format's 'x,y S' notation.
+local function sideEdge(at)
+  local x, y, side = tostring(at):match('^%s*(%d+)%s*,%s*(%d+)%s+([NESW])%s*$')
+  if not x then error('an edge is written "x,y side", not "'..tostring(at)..'"') end
+  return SIDE[side:lower()](tonumber(x), tonumber(y))
+end
+T.edgeAt = sideEdge
+local function edgeBetween(x, y, x2, y2)
+  if x2<x or y2<y then x, y, x2, y2 = x2, y2, x, y end
+  if x2==x+1 then return vEdge(x, y) end
+  return hEdge(x, y)
 end
 
--- Turn a map definition into the rules' own map. A map that is already built is returned as it is.
+-- Turn a map definition (Buddy's map format) into the rules' own map. A map that is already built is returned as it is.
 function T.buildMap(def)
   assert(type(def)=='table' and type(def.rows)=='table', 'a map needs rows')
   if def.built then return def end
-  local m = {built=true, name=def.name, width=0, height=#def.rows, squares={}, edges={}, doors={}, doorOf={}, tokens={}}
+  assert(IAMap and IAMap.load, 'load tts/imperial-assault/maps/map.lua before the tactics')
   for y,row in ipairs(def.rows) do
-    if #row>m.width then m.width = #row end
     for x=1,#row do
-      local c = row:sub(x, x)
-      local terrain = TERRAIN[c]
-      if terrain==nil then error('unknown map character "'..c..'" at '..key(x, y)) end
-      if terrain then m.squares[key(x, y)] = {x=x, y=y, terrain=terrain} end
+      local ch = row:sub(x, x)
+      if not CHARACTERS[ch] then error('unknown map character "'..ch..'" at '..key(x, y)) end
     end
   end
-  for _,w in ipairs(def.walls or {}) do
-    local kind = w[5] or 'wall'
-    assert(kind=='wall' or kind=='impassable', 'unknown wall kind '..tostring(kind))
-    for _,id in ipairs(runEdges(w[1], w[2], w[3], w[4])) do m.edges[id] = kind end
+  -- IAMap reads the squares, walls and points; doors are read here, so that a door may cover several edges.
+  local plain = {}
+  for k,v in pairs(def) do if k~='doors' then plain[k] = v end end
+  local loaded = IAMap.load(plain, true)
+  local m = {built=true, id=def.id, name=def.name, width=loaded.w, height=loaded.h, squares={}, edges={}, doors={}, doorOf={},
+    tokens={}, points={}}
+  for y=1,loaded.h do for x=1,loaded.w do
+    local terrain = IAMap.square(loaded, x, y)
+    if terrain then m.squares[key(x, y)] = {x=x, y=y, terrain=TERRAIN[terrain]} end
+  end end
+  for k,kind in pairs(loaded.edges) do
+    local x, y, x2, y2 = k:match('^(%d+),(%d+)|(%d+),(%d+)$')
+    if kind=='wall' then m.edges[edgeBetween(tonumber(x), tonumber(y), tonumber(x2), tonumber(y2))] = 'wall' end
   end
-  for _,e in ipairs(def.edges or {}) do
-    assert(SIDE[e.side], 'an edge side is n, e, s or w')
-    local kind = e.kind or 'wall'
-    assert(kind=='wall' or kind=='impassable', 'unknown edge kind '..tostring(kind))
-    m.edges[SIDE[e.side](e.x, e.y)] = kind
-  end
+  for _,at in ipairs(def.impassable or {}) do m.edges[sideEdge(at)] = 'impassable' end
   for _,d in ipairs(def.doors or {}) do
     assert(d.id and not m.doors[d.id], 'each door needs its own id')
-    local door = {id=d.id, edges=runEdges(d.line[1], d.line[2], d.line[3], d.line[4]), open=d.open and true or false, opens=d.opens or 'any', squares={}}
-    for _,id in ipairs(door.edges) do
+    local door = {id=d.id, colour=d.colour, edges={}, open=d.open==true, squares={}}
+    for _,at in ipairs(type(d.at)=='table' and d.at or {d.at}) do
+      local id = sideEdge(at)
+      door.edges[#door.edges+1] = id
       m.doorOf[id] = d.id
       local a, b = edgeSquares(id)
       door.squares[key(a[1], a[2])] = true; door.squares[key(b[1], b[2])] = true
@@ -134,11 +134,22 @@ function T.buildMap(def)
       if not m.squares[key(sq.x+side[2], sq.y+side[3])] then m.edges[SIDE[side[1]](sq.x, sq.y)] = 'wall' end
     end
   end
-  for _,t in ipairs(def.tokens or {}) do
-    assert(t.id and t.at, 'a token needs an id and a square')
-    m.tokens[#m.tokens+1] = {id=t.id, kind=t.kind, x=t.at[1], y=t.at[2], by=t.by or 'any'}
+  for _,p in ipairs(loaded.points) do
+    local sq = m.squares[key(p.x, p.y)]
+    assert(sq, 'a point off the map at '..key(p.x, p.y))
+    m.points[#m.points+1] = {kind=p.kind, id=p.id, colour=p.colour, x=p.x, y=p.y, blocks=p.blocks}
+    if p.blocks then sq.object = p.kind; sq.terrain = 'impassable' end
+    if INTERACTABLE[p.kind] then
+      m.tokens[#m.tokens+1] = {id=p.id or (p.kind..'-'..key(p.x, p.y)), kind=p.kind, colour=p.colour, x=p.x, y=p.y}
+    end
   end
   return m
+end
+
+-- A point of the map by id (a deployment point, say), or nil.
+function T.point(s, id)
+  for _,p in ipairs(s.map.points) do if p.id==id then return p end end
+  return nil
 end
 
 -- What an edge is now, with doors as they stand in this state: 'wall', 'impassable' or nil.
@@ -152,15 +163,39 @@ local function blocks(kind, mode) return kind=='wall' or (mode=='move' and kind=
 
 function T.square(s, x, y) return s.map.squares[key(x, y)] end
 
--- Can something pass from square (x, y) to its neighbour (x+dx, y+dy)? mode 'move' is stopped by walls and impassable
--- edges; mode 'sight' (adjacency and counting spaces) only by walls. A diagonal step is refused when any such edge
--- touches the corner it passes through, so no one cuts round the end of a wall. UNSURE: whether a wall that only ends
--- at that corner (rather than running through it) should stop the diagonal; we say it does.
+-- Rule switches, for readings still to confirm (rules-coverage.md marks them "check").
+--   diagonalPastTerrain (M6): false, the default, refuses a diagonal step (moving or counting) past a square that the
+--   step could not enter itself, so neither orthogonal route between the two squares is open; true allows it, and
+--   only walls then stop a diagonal.
+T.RULES = T.RULES or {diagonalPastTerrain=false}
+
+-- A square that a step of this mode may not enter: off the map always; blocking or impassable terrain for movement
+-- (Mobile and Massive figures are let through elsewhere); blocking terrain for counting spaces.
+local function shut(sq, mode)
+  if not sq then return true end
+  if mode=='move' then return sq.terrain=='blocking' or sq.terrain=='impassable' end
+  if mode=='count' then return sq.terrain=='blocking' end
+  return false
+end
+-- Can something pass from square (x, y) to its neighbour (x+dx, y+dy)? Three modes:
+--   'move'  movement: stopped by walls and impassable edges;
+--   'count' counting spaces (G1): stopped by walls, and never into blocking terrain;
+--   'sight' adjacency: stopped by walls only.
+-- A diagonal step is refused when any edge that stops it touches the corner it passes through, so no one cuts round
+-- the end of a wall, even a wall that only ends at that corner (UNSURE). For moving and counting it is also refused
+-- past a square it could not enter (M6), unless T.RULES.diagonalPastTerrain says otherwise. The squares to the side
+-- are only judged on terrain; figures there never stop a diagonal step.
 local function rawStep(s, x, y, dx, dy, mode)
-  if not s.map.squares[key(x+dx, y+dy)] then return false end
-  if dx==0 or dy==0 then return not blocks(T.edgeKind(s, stepEdge(x, y, dx, dy)), mode) end
+  local squares = s.map.squares
+  local target = squares[key(x+dx, y+dy)]
+  if not target or (mode=='count' and shut(target, mode)) then return false end
+  local edgeMode = mode=='move' and 'move' or 'sight'
+  if dx==0 or dy==0 then return not blocks(T.edgeKind(s, stepEdge(x, y, dx, dy)), edgeMode) end
   local cx, cy = dx>0 and x or x-1, dy>0 and y or y-1
-  for _,e in ipairs(cornerEdges(cx, cy)) do if blocks(T.edgeKind(s, e[1]), mode) then return false end end
+  for _,e in ipairs(cornerEdges(cx, cy)) do if blocks(T.edgeKind(s, e[1]), edgeMode) then return false end end
+  if mode~='sight' and not T.RULES.diagonalPastTerrain then
+    if shut(squares[key(x+dx, y)], mode) or shut(squares[key(x, y+dy)], mode) then return false end
+  end
   return true
 end
 
@@ -190,19 +225,20 @@ local function edgeSegment(id)
 end
 function T.prepared(s)
   local c = cached(s)
-  if c and c.map==s.map then
+  if c and c.map==s.map and c.diagonalPastTerrain==T.RULES.diagonalPastTerrain then
     local same = true
     for id,d in pairs(s.doors) do if c.open[id]~=d.open then same = false break end end
     if same then return c end
   end
-  c = {map=s.map, open={}, move={}, sight={}, walls={}, wallSet={}}
+  c = {map=s.map, diagonalPastTerrain=T.RULES.diagonalPastTerrain, open={}, move={}, sight={}, count={}, walls={}, wallSet={}}
   for id,d in pairs(s.doors) do c.open[id] = d.open end
   for k,sq in pairs(s.map.squares) do
-    local mv, st = {}, {}
+    local mv, st, ct = {}, {}, {}
     for i,d in ipairs(DIRECTIONS) do
       mv[i] = rawStep(s, sq.x, sq.y, d[1], d[2], 'move'); st[i] = rawStep(s, sq.x, sq.y, d[1], d[2], 'sight')
+      ct[i] = rawStep(s, sq.x, sq.y, d[1], d[2], 'count')
     end
-    c.move[k], c.sight[k] = mv, st
+    c.move[k], c.sight[k], c.count[k] = mv, st, ct
   end
   local ids, list = {}, {}
   for id in pairs(s.map.edges) do ids[id] = true end

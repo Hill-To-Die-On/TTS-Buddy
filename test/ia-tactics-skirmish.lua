@@ -6,11 +6,14 @@
 --   out by the many squares a figure could move to);
 -- * aggressive: usually attacks when it can and usually moves towards the nearest hostile figure, otherwise random.
 --   Its games are short and bloody, so wounding, withdrawing, defeat and wiping out a side all happen.
+dofile('tts/imperial-assault/maps/map.lua')
+dofile('tts/imperial-assault/maps/training-yard.lua')
 for _,f in ipairs({'dice','units','map','sight','rules'}) do dofile('tts/imperial-assault/tactics/'..f..'.lua') end
 local T = IATactics
 
--- An original fixture: a room split by a wall with a door, crates (blocking), rubble (difficult), a pit (impassable
--- space), a railing (impassable edge) and a terminal.
+-- Two maps: odd seeds play on this original fixture (a room split by a wall with a door, crates as blocking
+-- terrain, rubble, a pit, a railing as impassable edges, a terminal and a supply crate); even seeds play on the
+-- training yard, with the Imperial groups deployed at its deployment points by T.deploy.
 local MAP = {
   name = 'Skirmish fixture',
   rows = {
@@ -23,9 +26,10 @@ local MAP = {
     '...x........',
     '............',
   },
-  walls = {{6,5, 6,8}, {8,6, 12,6,'impassable'}},
-  doors = {{id='door', line={6,4, 6,5}}},
-  tokens = {{id='terminal', kind='terminal', at={11,8}}},
+  walls = {'6,6 E', '6,7 E', '6,8 E'},
+  impassable = {'9,6 S', '10,6 S', '11,6 S', '12,6 S'},
+  doors = {{id='door', at='6,5 E'}},
+  points = {{kind='terminal', id='terminal', at='11,8'}, {kind='crate', at='4,8'}},
 }
 
 -- Park and Miller's generator: exact in doubles (MoonSharp) and in integers (Fengari).
@@ -62,18 +66,32 @@ local PLAYERS = {
 local function play(seed, heroActivations, player, heavy)
   local random = generator(seed)
   local choose = PLAYERS[player]
-  local s = T.new{map=MAP, mode='campaign', threat=0, threatLevel=2, groups={
+  local s
+  local heroes = {
     {id='fenn', side='rebel', unit='fenn', activations=heroActivations, figures={{id='fenn', at={1,8}}}},
     {id='gaarkhan', side='rebel', unit='gaarkhan', activations=heroActivations, figures={{id='gaarkhan', at={2,8}}}},
-    {id='troopers', side='imperial', unit='stormtrooper', figures={{id='st1', at={10,1}}, {id='st2', at={11,1}}, {id='st3', at={12,1}}}},
-    {id='officer', side='imperial', unit='officer', figures={{id='officer', at={12,2}}}},
-    {id='nexu', side='imperial', unit='nexu', figures={{id='nexu', at={9,2}}}},
-  }}
-  if heavy then -- reinforcements for the heavier skirmishes: an AT-ST (large and Massive, with blast) and Royal Guards
-    T.addGroup(s, {id='atst', side='imperial', unit='atst', figures={{id='atst', at={11,3}}}})
-    T.addGroup(s, {id='guards', side='imperial', unit='royalGuard', figures={{id='rg1', at={5,1}}, {id='rg2', at={6,1}}}})
-    assert(T.check(s)==nil)
+  }
+  if seed%2==1 then
+    heroes[#heroes+1] = {id='troopers', side='imperial', unit='stormtrooper', figures={{id='st1', at={10,1}}, {id='st2', at={11,1}}, {id='st3', at={12,1}}}}
+    heroes[#heroes+1] = {id='officer', side='imperial', unit='officer', figures={{id='officer', at={12,2}}}}
+    heroes[#heroes+1] = {id='nexu', side='imperial', unit='nexu', figures={{id='nexu', at={9,2}}}}
+    s = T.new{map=MAP, mode='campaign', threat=0, threatLevel=2, groups=heroes}
+    if heavy then -- reinforcements for the heavier skirmishes: an AT-ST (large and Massive, with blast) and Royal Guards
+      T.addGroup(s, {id='atst', side='imperial', unit='atst', figures={{id='atst', at={11,3}}}})
+      T.addGroup(s, {id='guards', side='imperial', unit='royalGuard', figures={{id='rg1', at={5,1}}, {id='rg2', at={6,1}}}})
+    end
+  else
+    heroes[1].figures[1].at, heroes[2].figures[1].at = {1,4}, {1,5}
+    s = T.new{map=IAMap.maps['training-yard'], mode='campaign', threat=0, threatLevel=2, groups=heroes}
+    assert(T.deploy(s, {id='troopers', unit='stormtrooper', point='green', ready=true}))
+    assert(T.deploy(s, {id='officer', unit='officer', point='yellow', ready=true}))
+    assert(T.deploy(s, {id='nexu', unit='nexu', point='red', ready=true}))
+    if heavy then
+      assert(T.deploy(s, {id='atst', unit='atst', point='blue', ready=true}))
+      assert(T.deploy(s, {id='guards', unit='royalGuard', point='yellow', ready=true}))
+    end
   end
+  assert(T.check(s)==nil)
   local stats = {choices=0, attacks=0, refused=0}
   while not T.lastSide(s) and s.round<=12 and not s.stalled do
     local opts = T.legal(s)
@@ -120,7 +138,7 @@ for seed=1,10 do
   assert(stats.attacks>0, 'seed '..seed..': nobody attacked')
   local winner = T.lastSide(s)
   if winner then decisive = decisive+1 end
-  results[#results+1] = 'seed '..seed..' ('..player..(heavy and ', heavy' or '')..'): '..(winner and (winner..' wiped out the other side in round '..s.round) or ('no side wiped out after round '..(s.round-1)))..', '..stats.choices..' choices, '..stats.attacks..' attacks'
+  results[#results+1] = 'seed '..seed..' ('..(seed%2==1 and 'fixture' or 'yard')..', '..player..(heavy and ', heavy' or '')..'): '..(winner and (winner..' wiped out the other side in round '..s.round) or ('no side wiped out after round '..(s.round-1)))..', '..stats.choices..' choices, '..stats.attacks..' attacks'
   -- the log tells the story the mission script will read
   local ends = 0
   for _,e in ipairs(s.log) do

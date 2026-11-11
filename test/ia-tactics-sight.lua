@@ -2,6 +2,7 @@
 -- Squares are (x, y) from (1, 1) at the top left; square (x, y) spans corners (x-1, y-1) to (x, y).
 -- For single lines, (ux, uy) points from the start corner diagonally into the attacker's square and (vx, vy) from the
 -- end corner into the target's square.
+dofile('tts/imperial-assault/maps/map.lua')
 for _,f in ipairs({'dice','units','map','sight','rules'}) do dofile('tts/imperial-assault/tactics/'..f..'.lua') end
 local T = IATactics
 local function eq(a,b,label) if a~=b then error((label or 'value')..': '..tostring(a)..' ~= '..tostring(b), 2) end end
@@ -24,7 +25,7 @@ local SE, SW, NE, NW = {-1,-1}, {1,-1}, {-1,1}, {1,1} -- the diagonal into a squ
 -- Single lines -------------------------------------------------------------------------------------------------
 do
   -- A 6 by 6 room with a wall down corner column 3 from row 0 to row 2: edges (3,0)-(3,1) and (3,1)-(3,2).
-  local s = game({rows=open(6,6).rows, walls={{3,0, 3,2}}})
+  local s = game({rows=open(6,6).rows, walls={'3,1 E', '3,2 E'}})
   eq(line(s, {1,1}, SE, {5,1}, NW), false, 'straight through the wall')
   eq(line(s, {1,3}, SE, {5,1}, NW), false, 'grazing the end of the wall at (3,2)')
   eq(line(s, {1,4}, SE, {5,2}, NW), true, 'passing below the end of the wall')
@@ -49,7 +50,7 @@ do -- figures and blocking terrain block only their inside
   eq(line(s, {2,2}, SE, {2,2}, NW), true, 'two squares meeting at a corner, no walls')
 end
 do -- a wall corner touching a corner-to-corner line
-  local s = game({rows=open(4,4).rows, walls={{2,0, 2,2}}}) -- wall ends at corner (2,2)
+  local s = game({rows=open(4,4).rows, walls={'2,1 E', '2,2 E'}}) -- wall ends at corner (2,2)
   eq(line(s, {0,4}, SW, {4,0}, NE), false, 'the diagonal passes the wall end exactly')
   eq(line(s, {2,2}, NE, {2,2}, SW), false, 'squares (2,3) and (3,2) meet diagonally at the end of the wall')
 end
@@ -80,7 +81,7 @@ do -- an open room
   eq(sees(open(6,3), {1,1}, {6,1}), true, 'along a wall, other lines are clear')
 end
 do -- a wall right across
-  eq(sees({rows=open(6,3).rows, walls={{3,0, 3,3}}}, {1,2}, {6,2}), false)
+  eq(sees({rows=open(6,3).rows, walls={'3,1 E', '3,2 E', '3,3 E'}}, {1,2}, {6,2}), false)
 end
 do -- one figure in between in an open room does not block: the lines run along its edges
   eq(sees(open(6,6), {1,3}, {6,3}, {{3,3}}), true)
@@ -93,8 +94,8 @@ do -- a corridor one square wide
   eq(sees({rows={'..b...'}}, {1,1}, {6,1}), false, 'blocking terrain')
   eq(sees({rows={'..d...'}}, {1,1}, {6,1}), true, 'difficult terrain')
   eq(sees({rows={'..x...'}}, {1,1}, {6,1}), true, 'an impassable space')
-  eq(sees({rows=corridor.rows, walls={{3,0, 3,1,'impassable'}}}, {1,1}, {6,1}), true, 'an impassable edge')
-  local closed, s = sees({rows=corridor.rows, doors={{id='d', line={3,0, 3,1}}}}, {1,1}, {6,1})
+  eq(sees({rows=corridor.rows, impassable={'3,1 E'}}, {1,1}, {6,1}), true, 'an impassable edge')
+  local closed, s = sees({rows=corridor.rows, doors={{id='d', at='3,1 E'}}}, {1,1}, {6,1})
   eq(closed, false, 'a closed door')
   s.doors.d.open = true
   eq(T.sight(s, 'a', 'b'), true, 'an open door')
@@ -113,22 +114,22 @@ do -- round the inside corner of an L-shaped room
   eq(sees(L, {3,3}, {4,5}), true, 'one row lower')
 end
 do -- adjacency: a wall between neighbours stops sight; nothing else between neighbours does
-  local w = {rows={'..'}, walls={{1,0, 1,1}}}
+  local w = {rows={'..'}, walls={'1,1 E'}}
   local ok, s = sees(w, {1,1}, {2,1})
   eq(ok, false, 'a wall between'); eq(T.adjacent(s, 'a', 'b'), false); eq(T.distance(s, 'a', 'b'), nil, 'no way round')
-  local d = {rows={'..','..'}, walls={{1,0, 1,1}}}
+  local d = {rows={'..','..'}, walls={'1,1 E'}}
   ok, s = sees(d, {1,2}, {2,1})
   eq(ok, true, 'diagonal neighbours across the end of a wall see each other through the open square (2,2)')
   eq(T.adjacent(s, 'a', 'b'), false, 'but are not adjacent')
   local _, how = T.sight(s, 'a', 'b'); eq(how.from[1], 1); eq(how.from[2], 2)
-  eq(sees({rows={'..','.b'}, walls={{1,0, 1,1}}}, {1,2}, {2,1}), false, 'with that square blocked, nothing is left'); eq(T.distance(s, 'a', 'b'), 2)
+  eq(sees({rows={'..','.b'}, walls={'1,1 E'}}, {1,2}, {2,1}), false, 'with that square blocked, nothing is left'); eq(T.distance(s, 'a', 'b'), 2)
   ok, s = sees(open(2,2), {1,2}, {2,1}, {{1,1}, {2,2}})
   eq(ok, true, 'diagonal neighbours with figures on both other squares'); eq(T.adjacent(s, 'a', 'b'), true); eq(T.distance(s, 'a', 'b'), 1)
   ok, s = sees({rows={'.b','..'}}, {1,1}, {2,2})
   eq(ok, true, 'diagonal neighbours past blocking terrain')
 end
 do -- large figures
-  local m = {rows=open(6,4).rows, walls={{3,0, 3,2}}}
+  local m = {rows=open(6,4).rows, walls={'3,1 E', '3,2 E'}}
   local ok, s = sees(m, {1,3}, {5,1}, nil, {b={2,2}})
   eq(ok, true, 'the lower squares of a 2x2 target are in view below the wall')
   eq(T.distance(s, 'a', 'b'), 4)
@@ -141,11 +142,13 @@ end
 -- Counting spaces ----------------------------------------------------------------------------------------------
 do
   local _, s = sees(open(7,7), {1,1}, {4,7}); eq(T.distance(s, 'a', 'b'), 6, 'diagonals count as one')
-  _, s = sees({rows=open(5,3).rows, walls={{2,0, 2,2}}}, {2,1}, {3,1}); eq(T.distance(s, 'a', 'b'), 5, 'round the end of a wall')
+  _, s = sees({rows=open(5,3).rows, walls={'2,1 E', '2,2 E'}}, {2,1}, {3,1}); eq(T.distance(s, 'a', 'b'), 5, 'round the end of a wall')
   _, s = sees(open(5,1), {1,1}, {5,1}, {{3,1}}); eq(T.distance(s, 'a', 'b'), 4, 'figures do not stop the count')
-  _, s = sees({rows={'..b..'}}, {1,1}, {5,1}); eq(T.distance(s, 'a', 'b'), 4, 'blocking terrain does not stop the count (UNSURE)')
+  _, s = sees({rows={'..b..'}}, {1,1}, {5,1}); eq(T.distance(s, 'a', 'b'), nil, 'blocking terrain stops the count (G1)')
+  _, s = sees({rows={'..b..', '.....'}}, {1,1}, {5,1}); eq(T.distance(s, 'a', 'b'), 4, 'so it goes round, and not diagonally past it')
+  _, s = sees({rows={'..x..'}}, {1,1}, {5,1}); eq(T.distance(s, 'a', 'b'), 4, 'impassable terrain does not (UNSURE)')
   _, s = sees(open(6,2), {1,1}, {4,1}, nil, {b={2,2}}); eq(T.distance(s, 'a', 'b'), 3, 'to the nearest square of a large figure')
-  _, s = sees({rows=open(5,1).rows, doors={{id='d', line={2,0, 2,1}}}}, {1,1}, {5,1})
+  _, s = sees({rows=open(5,1).rows, doors={{id='d', at='2,1 E'}}}, {1,1}, {5,1})
   eq(T.distance(s, 'a', 'b'), nil, 'a closed door')
   s.doors.d.open = true; eq(T.distance(s, 'a', 'b'), 4, 'an open door')
 end

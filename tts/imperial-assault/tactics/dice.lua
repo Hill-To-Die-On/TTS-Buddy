@@ -1,6 +1,7 @@
 -- Imperial Assault tactics: the dice. Pure Lua with no Tabletop Simulator calls, Lua 5.2 compatible.
--- Trust: drafted from memory. Every face below is TO CONFIRM against the real dice; the Scripted Skirmish Table's own
--- dice table (found by the survey) is the quickest check.
+-- Trust: the faces are the mod's own dice table (Imperial Assault 3D's global script), as recorded in
+-- tts/imperial-assault/rules-coverage.md, in the mod's face order. Our first draft from memory had the red and black
+-- dice right (as sets of faces) but the blue, green, yellow and white dice wrong: see the README.
 --
 -- Each die has six faces. An attack face can show damage, surge and accuracy; a defence face can show block, evade and
 -- dodge. A field left out is 0. Accuracy is how many spaces a ranged attack can reach.
@@ -10,21 +11,21 @@ IATactics = IATactics or {}
 local T = IATactics
 
 T.DICE = {
-  red = {kind='attack', confirm=true, faces={
-    {damage=1}, {damage=2}, {damage=2}, {damage=2, surge=1}, {damage=3}, {damage=3}}},
-  blue = {kind='attack', confirm=true, faces={
-    {accuracy=2, damage=1, surge=1}, {accuracy=2, damage=2}, {accuracy=3, damage=1, surge=1},
-    {accuracy=3, damage=2}, {accuracy=4, damage=1}, {accuracy=5, damage=1}}},
-  green = {kind='attack', confirm=true, faces={
-    {accuracy=1, damage=1, surge=1}, {accuracy=1, damage=2}, {accuracy=2, damage=1, surge=1},
-    {accuracy=2, damage=2}, {accuracy=3, damage=2}, {accuracy=3, damage=1, surge=1}}},
-  yellow = {kind='attack', confirm=true, faces={
-    {surge=1}, {damage=1, surge=1}, {accuracy=1, damage=2}, {accuracy=2, damage=1},
-    {accuracy=1, surge=1}, {accuracy=1, damage=1}}},
-  black = {kind='defence', confirm=true, faces={
-    {block=1}, {block=1}, {block=2}, {block=2}, {block=3}, {evade=1}}},
-  white = {kind='defence', confirm=true, faces={
-    {}, {block=1}, {evade=1}, {block=1, evade=1}, {evade=1}, {dodge=1}}},
+  red = {kind='attack', source='mod dice table', faces={
+    {damage=2}, {damage=1}, {damage=3}, {damage=3}, {damage=2, surge=1}, {damage=2}}},
+  blue = {kind='attack', source='mod dice table', faces={
+    {accuracy=5, damage=1}, {accuracy=3, damage=1, surge=1}, {accuracy=4, damage=2},
+    {accuracy=3, damage=2}, {accuracy=2, surge=1}, {accuracy=2, damage=1}}},
+  green = {kind='attack', source='mod dice table', faces={
+    {accuracy=2, damage=2}, {accuracy=1, damage=1, surge=1}, {accuracy=1, damage=2},
+    {accuracy=3, damage=2}, {accuracy=2, damage=1, surge=1}, {accuracy=1, surge=1}}},
+  yellow = {kind='attack', source='mod dice table', faces={
+    {accuracy=2, damage=1}, {accuracy=1, damage=1, surge=1}, {surge=1},
+    {accuracy=2, surge=1}, {accuracy=1, damage=2}, {accuracy=1, damage=1, surge=2}}},
+  black = {kind='defence', source='mod dice table', faces={
+    {block=2}, {block=3}, {block=1}, {evade=1}, {block=2}, {block=1}}},
+  white = {kind='defence', source='mod dice table', faces={
+    {block=1, evade=1}, {block=1}, {block=1, evade=1}, {dodge=1}, {evade=1}, {}}},
 }
 
 local FIELDS = {'damage', 'surge', 'accuracy', 'block', 'evade', 'dodge'}
