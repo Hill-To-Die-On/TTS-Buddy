@@ -86,6 +86,8 @@ test('the connection file lives in the user\'s local app data folder', () => {
   assert.equal(brainFilePath({ platform: 'win32', env: { LOCALAPPDATA: 'C:\\Users\\p\\AppData\\Local' } }), 'C:\\Users\\p\\AppData\\Local\\TTS Buddy\\brain.json');
   assert.equal(brainFilePath({ platform: 'linux', env: { HOME: '/home/p' } }), '/home/p/.local/state/tts-buddy/brain.json');
   assert.equal(brainFilePath({ platform: 'win32', env: { TTS_BUDDY_BRAIN_FILE: 'X:\\test\\brain.json' } }), 'X:\\test\\brain.json');
+  assert.equal(brainFilePath({ platform: 'win32', env: { TTS_BUDDY_HOME: 'D:\\Buddy', LOCALAPPDATA: 'C:\\x' } }), 'D:\\Buddy\\brain.json', 'the connection file moves with the memory home');
+  assert.equal(brainFilePath({ platform: 'linux', env: { TTS_BUDDY_HOME: '/srv/buddy' } }), '/srv/buddy/brain.json');
 });
 
 test('every request needs the token, and only the loopback address is accepted as the host', async t => {

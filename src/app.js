@@ -1,4 +1,4 @@
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { createInterface as createPrompt } from 'node:readline/promises';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -6,9 +6,12 @@ import { assistantPlayer, assistantPrivacyLine, brainLine } from './assistant.js
 import { Recogniser, pingTable, waitForSupportedTable } from './attach.js';
 import { BrainPort, brainFilePath, defaultBrainPort } from './brain.js';
 import { Bridge } from './bridge.js';
-import { chooseFlammeRougeModel, chooseRulesBased, flammeRougeResources } from './flamme-rouge.js';
+import { chooseFlammeRougeModel, chooseRulesBased, defaultFlammeRougeSettings, flammeRougeResources } from './flamme-rouge.js';
 import { FlammeRougeSession, flammeRougeCommands } from './fr-session.js';
+import { GameMemory, countOldHistory, describeMemory, gameFolder, isGameId, memoryHome as memoryHomePath, oldHistoryName } from './game-memory.js';
+import { builtInPacks, packFor } from './game-packs.js';
 import { historyRecord } from './history.js';
+import { flammeRougeSettingsFrom, testedModels } from './learnings.js';
 import { checkPinnedModel, defaultModel, pinnedRelease, selectLocalPlayer } from './local-models.js';
 import { chooseBaseline, chooseOllama, pickOllama, preloadOllama, publicDescription, signalRunSampleTurns } from './player.js';
 import { Strain, defaultResources, measureHardware, startTableWatch } from './resources.js';
@@ -42,12 +45,20 @@ const rulesPlayer = () => ({ label: 'deterministic', kind: 'rules', choose: asyn
 export async function runBuddy({
   argv = process.argv.slice(2), env = process.env, stdin = process.stdin, stdout = process.stdout,
   log = console.log, error = console.error, bridge = new Bridge(), loadSource, sleep = delay,
-  pollMs = 1000, recheckMs = 3000, historyFile = 'tts-buddy-history.jsonl', selectPlayer = selectLocalPlayer,
+  pollMs = 1000, recheckMs = 3000, historyFile, selectPlayer = selectLocalPlayer,
   measure = () => measureHardware(), strain: strainOptions = {}, games = defaultGames,
   brainPort = defaultBrainPort, brainFile = brainFilePath({ env }), assistantTimeoutMs = 60_000,
+  memoryHome = memoryHomePath({ env }), oldHistoryFile = oldHistoryName,
 } = {}) {
+  // Resetting or forgetting a game's memory needs nothing else, so it comes first.
+  for (const [flag, action] of [['--reset-learnings', 'reset'], ['--forget-game', 'forget']]) {
+    const at = argv.indexOf(flag);
+    if (at >= 0) return manageMemory({ action, game: argv[at + 1], home: memoryHome, oldHistoryFile, stdin, log, error });
+  }
   const baseline = argv.includes('--baseline');
   const assistant = argv.includes('--assistant');
+  // --local means "let Buddy choose a local player itself": start-buddy.cmd always passes it. It stops the
+  // "Set TTS_BUDDY_MODEL" error below, and with TTS_BUDDY_OLLAMA_URL set it pins and preloads the default model.
   const local = argv.includes('--local');
   const customUrl = env.TTS_BUDDY_OLLAMA_URL;
   const model = env.TTS_BUDDY_MODEL || (local && customUrl ? defaultModel : undefined);
@@ -84,15 +95,36 @@ export async function runBuddy({
       listen();
     }
   };
+  // Each game's memory (docs/game-memory.md) is opened once, when its table is first recognised. Its public
+  // history goes in its folder; historyFile, when given, sends it to that one file instead.
+  const memories = new Map();
+  let memory = null;
+  let flammeRougeSettings = defaultFlammeRougeSettings;
+  const openMemory = game => {
+    if (!memories.has(game)) {
+      const opened = GameMemory.open({ home: memoryHome, pack: packFor(game, gameNames[game]), report: log });
+      memories.set(game, opened);
+      if (game === 'flamme-rouge') {
+        const loaded = flammeRougeSettingsFrom(opened);
+        flammeRougeSettings = loaded.settings;
+        log(loaded.line);
+      }
+    }
+    memory = memories.get(game);
+  };
   let historyError = false;
   const appendHistory = entry => {
-    if (historyError) return;
+    if (historyError || (!historyFile && !memory)) return;
     try {
-      appendFileSync(historyFile, JSON.stringify(entry) + '\n', 'utf8');
+      if (historyFile) appendFileSync(historyFile, JSON.stringify(entry) + '\n', 'utf8');
+      else memory.appendHistory(entry);
     } catch {
       historyError = true;
       error('Could not write the local turn history.');
     }
+  };
+  const showMemory = game => {
+    for (const line of describeMemory(memory, { oldHistory: countOldHistory(oldHistoryFile, game), title: gameNames[game] })) log(line);
   };
 
   const recogniser = new Recogniser({ bridge, ...(loadSource && { loadSource }) });
@@ -102,7 +134,7 @@ export async function runBuddy({
   let brain = null;
   // With a desktop assistant, typing baseline hands the rest of the game to the rules-based player.
   const switchToRules = () => { player = rulesPlayer(); };
-  const context = { bridge, log, error, appendHistory, setLine, isStopped, stop, sleep, pollMs, switchToRules };
+  const context = { bridge, log, error, appendHistory, setLine, isStopped, stop, sleep, pollMs, switchToRules, showMemory };
   // The back-off watcher for each session. The graphics memory check only runs for a model on this PC.
   const watch = () => new Strain({
     ...strainOptions,
@@ -110,6 +142,10 @@ export async function runBuddy({
   });
   try {
     listen();
+    // The old shared history file is still read by the memory command, but no longer written.
+    if (existsSync(oldHistoryFile)) {
+      log(`Buddy found its old history file, ${oldHistoryName}, and left it in place. It still reads it, but new records now go in each game's memory folder.`);
+    }
     // The brain port opens at start-up when an assistant may play: when asked for, or when Buddy chooses the
     // player itself, so an assistant can connect before the choice is made.
     if (assistant || (!baseline && !model)) {
@@ -132,8 +168,12 @@ export async function runBuddy({
       const table = await waitForSupportedTable({ recogniser, log, sleep, stopped: isStopped, recheckMs });
       if (!table) break;
       brain?.setGame(gameNames[table.game] ?? null);
+      openMemory(table.game);
       if (!player) {
-        const game = games[table.game] ?? { resources: defaultResources, player: 'any' };
+        const known = games[table.game] ?? { resources: defaultResources, player: 'any' };
+        // The models this game's memory lists as tested come first among those that fit (docs/game-memory.md).
+        const tested = testedModels(memory);
+        const game = tested.length ? { ...known, resources: { ...known.resources, testedModels: tested } } : known;
         const reading = () => measure().catch(() => ({ graphics: null, problem: 'nvidia-smi gave no reading' }));
         // Measured only when a local model may play: one pinned with TTS_BUDDY_MODEL, or one Buddy looks for.
         if (!baseline && !assistant && (model || game.player !== 'assistant')) hardware = await reading();
@@ -154,7 +194,9 @@ export async function runBuddy({
         await runSignalRun({ ...context, player, strain: watch() });
         break;
       }
-      previous = await runFlammeRouge({ ...context, player, client: recogniser.client, hello: table.hello, previous, strain: watch() });
+      previous = await runFlammeRouge({
+        ...context, player, client: recogniser.client, hello: table.hello, previous, strain: watch(), settings: flammeRougeSettings,
+      });
       if (!previous.lost) break;
       log('Buddy lost touch with its helper on the table and will look at the table again.');
     }
@@ -309,8 +351,10 @@ async function preparePlayer({
   return rulesPlayer();
 }
 
-// Signal Run, exactly as before Workshop tables were added.
-async function runSignalRun({ bridge, player, strain, log, appendHistory, setLine, isStopped, stop, sleep, pollMs, switchToRules }) {
+const signalRunHelp = 'Commands: pause, resume, memory, stop';
+
+// Signal Run, exactly as before Workshop tables were added, plus the memory command.
+async function runSignalRun({ bridge, player, strain, log, appendHistory, setLine, isStopped, stop, sleep, pollMs, switchToRules, showMemory }) {
   let lastRevision = '';
   const session = new Session(bridge, player.choose, snapshot => {
     const revisionKey = `${snapshot.matchId}:${snapshot.revision}`;
@@ -325,7 +369,7 @@ async function runSignalRun({ bridge, player, strain, log, appendHistory, setLin
     const status = snapshot.phase === 'finished'
       ? 'winner ' + snapshot.winner
       : 'turn ' + snapshot.activeSeat + ', ' + snapshot.status;
-    log(`Score Human ${snapshot.scores.human} — Buddy ${snapshot.scores.buddy}; ${status}`);
+    log(`Score Human ${snapshot.scores.human}, Buddy ${snapshot.scores.buddy}; ${status}`);
     const action = publicDescription(snapshot);
     if (action) log(action);
   }, { explain: player.explain, strain });
@@ -341,9 +385,12 @@ async function runSignalRun({ bridge, player, strain, log, appendHistory, setLin
         session.resume();
         log('Buddy resumed; the table will be inspected again.');
         break;
+      case 'memory':
+        showMemory('signal-run');
+        break;
       case 'baseline':
         if (!assistantPlays) {
-          log('Commands: pause, resume, stop');
+          log(signalRunHelp);
           break;
         }
         assistantPlays = false;
@@ -358,11 +405,11 @@ async function runSignalRun({ bridge, player, strain, log, appendHistory, setLin
         stop();
         break;
       default:
-        log('Commands: pause, resume, stop');
+        log(signalRunHelp);
     }
   });
 
-  log('Buddy started (' + player.label + '). Commands: pause, resume, stop. Use the table controls for takeover.');
+  log('Buddy started (' + player.label + '). Commands: pause, resume, memory, stop. Use the table controls for takeover.');
   while (!isStopped()) {
     if (session.mode === 'running') {
       await session.turn();
@@ -377,19 +424,91 @@ async function runSignalRun({ bridge, player, strain, log, appendHistory, setLin
 // Flamme Rouge on its Workshop table. With a model or a desktop assistant, Buddy picks its cards through the
 // pick seam; with --baseline (or no model), the rules-based Buddy plays. Returns the session, which says
 // whether it ended because the table agent was lost.
-async function runFlammeRouge({ client, hello, player, previous, strain, log, appendHistory, setLine, stop, sleep, pollMs, switchToRules }) {
-  const rules = async view => chooseRulesBased(view);
-  const choose = player.pick ? view => chooseFlammeRougeModel(view, player.pick) : rules;
+async function runFlammeRouge({
+  client, hello, player, previous, strain, log, appendHistory, setLine, stop, sleep, pollMs, switchToRules, showMemory, settings,
+}) {
+  const rules = async view => chooseRulesBased(view, settings);
+  const choose = player.pick ? view => chooseFlammeRougeModel(view, player.pick, settings) : rules;
   const session = new FlammeRougeSession(client, choose, {
     log, record: appendHistory, strain,
     ...(player.kind === 'assistant' && { fallback: rules, onFallback: switchToRules }),
   });
   setLine(line => {
     if (/^(stop|quit)$/i.test(line.trim())) stop();
-    session.command(line);
+    if (/^memory$/i.test(line.trim())) showMemory('flamme-rouge');
+    else session.command(line);
   });
   log(`Buddy joined Flamme Rouge (${player.label}, table agent ${hello.agent}). Commands: ${flammeRougeCommands.join(', ')}.`);
   if (previous) session.carryOver(previous);
   await session.run({ pollMs, sleep });
   return session;
+}
+
+// --reset-learnings <game> and --forget-game <game> (docs/game-memory.md, what the player controls). Each says
+// exactly what it will remove and waits for a typed yes; anything else, or no answer, changes nothing. Built-in
+// packs live in the repository and are never touched.
+async function manageMemory({ action, game, home, oldHistoryFile, stdin, log, error }) {
+  const known = Object.keys(builtInPacks).join(', ');
+  const flag = action === 'reset' ? '--reset-learnings' : '--forget-game';
+  if (game === undefined || game.startsWith('--')) {
+    error(`Say which game, for example ${flag} flamme-rouge. Games Buddy knows: ${known}.`);
+    return 1;
+  }
+  const exists = isGameId(game) && existsSync(gameFolder(home, game));
+  if (!exists && !builtInPacks[game]) {
+    error(`Buddy has no memory of a game called ${plainName(game)}. Games it knows: ${known}.`);
+    return 1;
+  }
+  const title = builtInPacks[game]?.title ?? game;
+  if (!exists) {
+    log(`Buddy has no memory of ${title} on this PC, so there is nothing to ${action}.`);
+    return 0;
+  }
+  const memory = GameMemory.open({ home, pack: packFor(game, title), report: log });
+  if (!memory) return 1;
+  const ask = async () => {
+    log('Type yes to go ahead, or anything else to leave it as it is.');
+    const answer = await readAnswer(stdin);
+    if (answer.trim().toLowerCase() === 'yes') return true;
+    log('Nothing was changed.');
+    return false;
+  };
+  if (action === 'reset') {
+    const parts = memory.learnedParts();
+    if (!parts.length) {
+      log(`Buddy has not learned anything about ${title} yet, so there is nothing to reset.`);
+      return 0;
+    }
+    const names = listText(parts.map(part => part.title.toLowerCase()));
+    log(`This removes what Buddy has learned about ${title} on this PC: ${names}. Its history and the built-in game pack stay.`);
+    if (!await ask()) return 0;
+    memory.reset();
+    log(`Buddy removed its ${names} for ${title}.`);
+    return 0;
+  }
+  const old = countOldHistory(oldHistoryFile, game);
+  log(`This deletes Buddy's memory of ${title} on this PC, in ${memory.folder}, including its history. The built-in game pack stays, ` +
+    'and Buddy starts a new memory the next time it plays this game.' +
+    (old ? ` The ${old} ${old === 1 ? 'record' : 'records'} in the old ${oldHistoryName} ${old === 1 ? 'is left as it is' : 'are left as they are'}.` : ''));
+  if (!await ask()) return 0;
+  GameMemory.forget({ home, game });
+  log(`Buddy forgot ${title}. Its built-in game pack is still there.`);
+  return 0;
+}
+
+const plainName = value => String(value).replace(/[^\x20-\x7e]/g, '?').slice(0, 60);
+const listText = items => items.length < 2 ? items.join('') : items.slice(0, -1).join(', ') + ' and ' + items.at(-1);
+
+// One typed line, or nothing if the input ends first.
+function readAnswer(stdin) {
+  return new Promise(resolve => {
+    const reader = createInterface({ input: stdin });
+    let answered = false;
+    reader.once('line', line => {
+      answered = true;
+      reader.close();
+      resolve(line);
+    });
+    reader.once('close', () => { if (!answered) resolve(''); });
+  });
 }

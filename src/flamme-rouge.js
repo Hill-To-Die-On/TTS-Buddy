@@ -134,39 +134,78 @@ export function validateView(view) {
   };
 }
 
-const kindOrder = { R: 0, S: 1 };
-// Squares from the end of the run-in at which the rules-based Buddy starts spending its big cards.
-const RUN_IN = { R: 14, S: 18 };
-const BIG_CARD = 7;
+// The rules-based Buddy's settings (docs/game-memory.md, measured settings). The defaults are the numbers it has
+// always used; a tuned set from the game's memory may replace them.
+// - runIn: how many squares from crossing the line each rider starts spending its biggest card.
+// - holdFrom: before the run-in, cards of this value or more are held back (the "highest below 7" rule).
+// - placeFirst, drawFirst: which rider takes the frontmost start square, and which is drawn for first.
+export const defaultFlammeRougeSettings = Object.freeze({
+  runIn: Object.freeze({ R: 14, S: 18 }),
+  holdFrom: Object.freeze({ R: 7, S: 7 }),
+  placeFirst: 'R',
+  drawFirst: 'R',
+});
+const settingLimits = { runIn: [0, 200], holdFrom: [1, 21] };
+const biggestCard = { R: 7, S: 9 };
+
+// A whitelisted, frozen copy of settings read from memory, or null if anything is missing or out of range.
+export function checkFlammeRougeSettings(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const pair = name => {
+    const [min, max] = settingLimits[name];
+    const entry = value[name];
+    if (!entry || typeof entry !== 'object' || !kinds.every(kind => Number.isInteger(entry[kind]) && entry[kind] >= min && entry[kind] <= max)) return null;
+    return Object.freeze({ R: entry.R, S: entry.S });
+  };
+  const runIn = pair('runIn');
+  const holdFrom = pair('holdFrom');
+  if (!runIn || !holdFrom || !kinds.includes(value.placeFirst) || !kinds.includes(value.drawFirst)) return null;
+  return Object.freeze({ runIn, holdFrom, placeFirst: value.placeFirst, drawFirst: value.drawFirst });
+}
+
+// One plain phrase for the start-up line and the tuner.
+export function describeFlammeRougeSettings(settings) {
+  const held = kind => settings.holdFrom[kind] > biggestCard[kind] ? 'nothing' : `cards of ${settings.holdFrom[kind]} or more`;
+  const holding = held('R') === held('S') ? `holding back ${held('R')}` : `holding back ${held('R')} for the Rouleur and ${held('S')} for the Sprinteur`;
+  const first = settings.placeFirst === settings.drawFirst
+    ? `the ${kindNames[settings.placeFirst]} placed and drawn for first`
+    : `the ${kindNames[settings.placeFirst]} placed first and the ${kindNames[settings.drawFirst]} drawn for first`;
+  return `run-in from ${settings.runIn.R} squares out for the Rouleur and ${settings.runIn.S} for the Sprinteur, ${holding} until then, ${first}`;
+}
 
 const position = (view, id) => view.riders.find(rider => rider.id === id)?.pos ?? 0;
 const squaresToCross = (view, kind) => view.track.finishLine + 1 - position(view, 'buddy-' + kind);
 
-function chooseCard(view, options) {
+function chooseCard(view, options, settings) {
   const kind = options[0].rider;
   const lowest = list => list.reduce((best, option) => option.card < best.card ? option : best);
   const highest = list => list.reduce((best, option) => option.card > best.card ? option : best);
   const top = highest(options);
   const toCross = squaresToCross(view, kind);
-  if (top.card >= toCross || toCross <= RUN_IN[kind]) return top;
-  const small = options.filter(option => option.card < BIG_CARD);
+  if (top.card >= toCross || toCross <= settings.runIn[kind]) return top;
+  const small = options.filter(option => option.card < settings.holdFrom[kind]);
   return small.length ? highest(small) : lowest(options);
 }
 
-// Deterministic and sensible: the frontmost free start squares, the Rouleur first; draws for the
-// Rouleur first; big cards kept for the run-in; the biggest card once it crosses the line.
+// Deterministic and sensible: the frontmost free start squares, one rider first; draws for one rider first;
+// big cards kept for the run-in; the biggest card once it crosses the line. The numbers come from its settings.
 // It only ever returns the ID of one of the offered actions.
-export function chooseRulesBased(view) {
+export function chooseRulesBased(view, settings = defaultFlammeRougeSettings) {
   const actions = view.legalActions;
   if (!actions.length) throw Error('No legal action');
+  const order = first => rider => rider === first ? 0 : 1;
   const places = actions.filter(action => action.type === 'place');
   if (places.length) {
-    return [...places].sort((a, b) => b.square - a.square || kindOrder[a.rider] - kindOrder[b.rider])[0].id;
+    const rank = order(settings.placeFirst);
+    return [...places].sort((a, b) => b.square - a.square || rank(a.rider) - rank(b.rider))[0].id;
   }
   const draws = actions.filter(action => action.type === 'draw');
-  if (draws.length) return [...draws].sort((a, b) => kindOrder[a.rider] - kindOrder[b.rider])[0].id;
+  if (draws.length) {
+    const rank = order(settings.drawFirst);
+    return [...draws].sort((a, b) => rank(a.rider) - rank(b.rider))[0].id;
+  }
   const commits = actions.filter(action => action.type === 'commit');
-  return commits.length ? chooseCard(view, commits).id : actions[0].id;
+  return commits.length ? chooseCard(view, commits, settings).id : actions[0].id;
 }
 
 const optionLetter = index => String.fromCharCode(65 + index);
@@ -213,9 +252,9 @@ export function flammeRougeQuestion(view) {
 
 // The local-model Buddy chooses its cards. Placement and draws follow the rules-based Buddy, and a
 // card choice with only one distinct value is played without asking.
-export async function chooseFlammeRougeModel(view, pick) {
+export async function chooseFlammeRougeModel(view, pick, settings = defaultFlammeRougeSettings) {
   if (!view.legalActions.length) throw Error('No legal action');
-  if (!view.legalActions.every(action => action.type === 'commit')) return chooseRulesBased(view);
+  if (!view.legalActions.every(action => action.type === 'commit')) return chooseRulesBased(view, settings);
   const question = flammeRougeQuestion(view);
   if (question.actions.length === 1) return question.actions[0];
   const index = question.letters.indexOf(await pick(question));

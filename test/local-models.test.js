@@ -463,6 +463,25 @@ test('without a measurement a large text model that is already loaded is never u
   assert.match(logs.join('\n'), /LM Studio has qwen3\.5-27b loaded \(about 12 GB\)\. Buddy won't load another model beside it/);
 });
 
+// Every message counts a GB as 2^30 bytes, so the cautious "over 6 GB" rule must mean the same 6 GB.
+test('without a measurement the 6 GB limit is the 6 GB Buddy says, counted in 2^30 bytes', async t => {
+  const hardware = { graphics: null, problem: 'nvidia-smi was not found', system };
+  for (const [size, used] of [[6_200_000_000, true], [6 * GB, true], [6 * GB + 1, false]]) {
+    const generated = [];
+    mockServers(t, {
+      [ollama + '/api/tags']: () => ({ models: [{ ...model, name: 'mid:6b', size }] }),
+      [ollama + '/api/ps']: () => ({ models: [] }),
+      [ollama + '/api/generate']: body => {
+        generated.push(body.model);
+        return { response: '{"choice":"B"}' };
+      },
+    });
+    const player = await selectLocalPlayer({ hardware, resources: defaultResources, confirmDownload: async () => false });
+    assert.equal(generated.includes('mid:6b'), used, `a ${size}-byte model ${used ? 'is' : 'is not'} used`);
+    if (used) assert.equal(player.label, 'Ollama mid:6b');
+  }
+});
+
 // The updated design: no fixed size limit when graphics memory can be measured. A model of any size is a candidate
 // if it fits with the reserve to spare, or if the reserve is still free with it already loaded.
 test('with room to spare a large model is fine, loaded or not', async t => {

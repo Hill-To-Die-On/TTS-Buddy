@@ -203,7 +203,7 @@ test('pause and resume are local first and also sent to the table; status and st
   buddy.command('status');
   assert.match(lines.at(-1), /Round 1: choosing cards/);
   buddy.command('dance');
-  assert.match(lines.at(-1), /Commands: start, ready, reveal, pause, resume, status, stop/);
+  assert.match(lines.at(-1), /Commands: start, ready, reveal, pause, resume, status, memory, stop/);
   buddy.command('stop');
   assert.equal(buddy.stopped, true);
   await buddy.tick();
