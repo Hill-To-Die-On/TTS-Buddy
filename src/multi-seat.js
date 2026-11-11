@@ -235,9 +235,13 @@ export class MultiSeatSession {
         this.queue('done', { seat: seat.colour });
         return;
       }
-      case 'start':
-        this.queue('start', this.options);
+      case 'start': {
+        // The game options (Horrified's Monsters), and what Buddy remembers from earlier games (Item numbers the
+        // table can't read), go with the start.
+        const learned = Object.keys(this.remembered).length ? { learned: this.remembered } : {};
+        this.queue('start', { ...this.options, ...learned });
         return;
+      }
       case 'pause':
         this.pause();
         this.log('Buddy paused every Buddy seat. Type resume to carry on.');
@@ -282,7 +286,11 @@ export class MultiSeatSession {
       }
       this.controls.shift();
       const about = item.request.seat ? ` for ${item.request.seat}` : item.request.item ? ` for the ${item.request.item}` : '';
-      if (reply.ok && reply.result === 'applied') this.log(`The table accepted ${item.command}${about}.`);
+      if (reply.ok && reply.result === 'applied' && item.command === 'start' && item.request.learned && reasonText(reply)) {
+        // "Started; these remembered Item numbers were not used: Rifle (no such Item)."
+        const detail = reasonText(reply).slice(2).replace(/^Started;\s*/i, '').replace(/^these remembered Item numbers were not used:\s*/i, '').replace(/\.$/, '');
+        this.log(`The table accepted start, but could not use these remembered Item numbers: ${detail}.`);
+      } else if (reply.ok && reply.result === 'applied') this.log(`The table accepted ${item.command}${about}.`);
       else this.log(`The table turned down ${item.command}${about}${reasonText(reply)}.`);
     }
   }

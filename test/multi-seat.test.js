@@ -261,23 +261,32 @@ test('seats are chosen before the start, and takeover, release, done, learn and 
   assert.equal(lines.at(-1), 'Commands: start, seats, seat <colour> <person|buddy|empty>, takeover <colour>, release <colour>, yes <colour>, no <colour>, answer <colour> <number>, done, learn <item> <number>, pause, resume, status, memory, stop.');
 });
 
-test('Item numbers Buddy remembers are told to the table at the start of the next game', async () => {
+test('Item numbers Buddy remembers go to the table with the next start, and any it could not use are reported', async () => {
   const probe = await started({ assign: { Red: 'buddy', Yellow: 'buddy' } });
   const unknown = probe.real.public().state.unknownItems[0];
   const real = await RealHorrified.create();
   const sent = [];
+  const lines = [];
+  const remembered = {
+    [unknown.name]: { strength: 5, colour: unknown.colour, how: 'told by Red at the table' },
+    'Not An Item': { strength: 3, colour: 'red', how: 'told by Red at the table' },
+  };
   const session = new MultiSeatSession({ call: async request => { sent.push(request); return real.handle({ ...request, protocol: 2 }); } }, horrifiedAdapter, {
     playerFor: () => ({ label: 'x', choose: async () => null, agree: async () => true }), assign: { Red: 'buddy', Yellow: 'buddy' },
-    options: { monsters: ['dracula', 'creature'], seed: 7 }, remembered: { [unknown.name]: { strength: 5, colour: unknown.colour, how: 'told by Red at the table' } },
+    options: { monsters: ['dracula', 'creature'], seed: 7 }, remembered, log: line => lines.push(line),
   });
   session.pause();
   await session.tick();
   session.command('start');
   await session.tick();
   await session.tick();
-  const taught = sent.find(request => request.command === 'learn');
-  assert.deepEqual([taught.item, taught.strength], [unknown.name, 5]);
-  assert.equal(real.public().state.learnedItems[unknown.name].strength, 5);
+  const start = sent.find(request => request.command === 'start');
+  assert.deepEqual(start.learned, remembered, 'the remembered numbers went with start');
+  assert.deepEqual(start.monsters, ['dracula', 'creature']);
+  assert.equal(real.public().state.learnedItems[unknown.name].strength, 5, 'the table knew it from the start');
+  assert.ok(!real.public().state.unknownItems.some(item => item.name === unknown.name), 'so it never asks about it');
+  assert.ok(!sent.some(request => request.command === 'learn'), 'no separate learn was needed');
+  assert.ok(lines.includes('The table accepted start, but could not use these remembered Item numbers: Not An Item (no such Item).'), lines.join('\n'));
 });
 
 test('--seats and --monsters are read plainly, with clear reasons for mistakes', () => {
