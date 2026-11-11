@@ -156,12 +156,79 @@ function T.square(s, x, y) return s.map.squares[key(x, y)] end
 -- edges; mode 'sight' (adjacency and counting spaces) only by walls. A diagonal step is refused when any such edge
 -- touches the corner it passes through, so no one cuts round the end of a wall. UNSURE: whether a wall that only ends
 -- at that corner (rather than running through it) should stop the diagonal; we say it does.
-function T.canStep(s, x, y, dx, dy, mode)
+local function rawStep(s, x, y, dx, dy, mode)
   if not s.map.squares[key(x+dx, y+dy)] then return false end
   if dx==0 or dy==0 then return not blocks(T.edgeKind(s, stepEdge(x, y, dx, dy)), mode) end
   local cx, cy = dx>0 and x or x-1, dy>0 and y or y-1
   for _,e in ipairs(cornerEdges(cx, cy)) do if blocks(T.edgeKind(s, e[1]), mode) then return false end end
   return true
+end
+
+local DIRECTIONS = {{-1,-1}, {0,-1}, {1,-1}, {-1,0}, {1,0}, {-1,1}, {0,1}, {1,1}}
+T.DIRECTIONS = DIRECTIONS
+local DIRECTION_INDEX = {}
+for i,d in ipairs(DIRECTIONS) do DIRECTION_INDEX[(d[1]+1)*3+d[2]+2] = i end
+
+-- Worked out once for each state and each way its doors stand, and kept aside (never saved with the state): every
+-- square's legal steps in both modes, and every wall (closed doors included) as a segment in corner coordinates.
+-- A few states at most, newest first: MoonSharp may not honour weak tables, so the cache is kept small by hand.
+local cache, CACHE_SIZE = {}, 4
+local function cached(s)
+  for i,entry in ipairs(cache) do if entry.s==s then return entry.c end end
+  return nil
+end
+local function remember(s, c)
+  for i,entry in ipairs(cache) do if entry.s==s then table.remove(cache, i) break end end
+  table.insert(cache, 1, {s=s, c=c})
+  if #cache>CACHE_SIZE then table.remove(cache) end
+end
+local function edgeSegment(id)
+  local kind, cx, cy = id:match('^([hv])(%-?%d+),(%-?%d+)$')
+  cx, cy = tonumber(cx), tonumber(cy)
+  if kind=='h' then return {cx-1, cy, cx, cy} end
+  return {cx, cy-1, cx, cy}
+end
+function T.prepared(s)
+  local c = cached(s)
+  if c and c.map==s.map then
+    local same = true
+    for id,d in pairs(s.doors) do if c.open[id]~=d.open then same = false break end end
+    if same then return c end
+  end
+  c = {map=s.map, open={}, move={}, sight={}, walls={}, wallSet={}}
+  for id,d in pairs(s.doors) do c.open[id] = d.open end
+  for k,sq in pairs(s.map.squares) do
+    local mv, st = {}, {}
+    for i,d in ipairs(DIRECTIONS) do
+      mv[i] = rawStep(s, sq.x, sq.y, d[1], d[2], 'move'); st[i] = rawStep(s, sq.x, sq.y, d[1], d[2], 'sight')
+    end
+    c.move[k], c.sight[k] = mv, st
+  end
+  local ids, list = {}, {}
+  for id in pairs(s.map.edges) do ids[id] = true end
+  for id in pairs(s.map.doorOf) do ids[id] = true end
+  for id in pairs(ids) do list[#list+1] = id end
+  table.sort(list)
+  -- cornerWalls: for each corner that a wall touches, the directions the walls run away from it
+  c.cornerWalls = {}
+  for _,id in ipairs(list) do
+    if T.edgeKind(s, id)=='wall' then
+      local w = edgeSegment(id)
+      c.walls[#c.walls+1] = w; c.wallSet[id] = true
+      local dx, dy = w[3]-w[1], w[4]-w[2]
+      for _,e in ipairs({{w[1], w[2], dx, dy}, {w[3], w[4], -dx, -dy}}) do
+        local ck = key(e[1], e[2])
+        c.cornerWalls[ck] = c.cornerWalls[ck] or {}
+        table.insert(c.cornerWalls[ck], {e[3], e[4]})
+      end
+    end
+  end
+  remember(s, c)
+  return c
+end
+function T.canStep(s, x, y, dx, dy, mode)
+  local row = T.prepared(s)[mode][key(x, y)]
+  return row~=nil and row[DIRECTION_INDEX[(dx+1)*3+dy+2]]==true
 end
 
 function T.footprint(x, y, w, h)
@@ -181,9 +248,11 @@ function T.occupancy(s)
   return occ
 end
 
-local DIRECTIONS = {{-1,-1}, {0,-1}, {1,-1}, {-1,0}, {1,0}, {-1,1}, {0,1}, {1,1}}
-T.DIRECTIONS = DIRECTIONS
 local function enterable(sq, free) return sq and (free or (sq.terrain~='blocking' and sq.terrain~='impassable')) end
+local function canMove(prep, x, y, dx, dy)
+  local row = prep.move[key(x, y)]
+  return row~=nil and row[DIRECTION_INDEX[(dx+1)*3+dy+2]]==true
+end
 
 -- Moving from one position to the next costs 1 movement point, plus 1 if any square entered is difficult terrain, plus
 -- 1 if a hostile figure stands in any square entered. Mobile and Massive figures pay neither extra and may pass
@@ -191,8 +260,29 @@ local function enterable(sq, free) return sq and (free or (sq.terrain~='blocking
 -- Large figures (simplified, UNSURE): they slide one square in any of the eight directions keeping their shape, each
 -- of their squares making a legal step; a base longer one way than the other may instead turn a quarter about one of
 -- its squares for 1 point, as long as the new squares are beside a square it keeps.
-local function steps(s, f, x, y, w, h, occ, free)
+local function steps(s, f, x, y, w, h, occ, free, prep)
   local out = {}
+  if w==1 and h==1 then
+    -- Small figures, the common case, straight from the prepared steps.
+    local row = prep.move[key(x, y)]
+    for i,d in ipairs(DIRECTIONS) do
+      if row[i] then
+        local nx, ny = x+d[1], y+d[2]
+        local k = key(nx, ny)
+        local target = s.map.squares[k]
+        if enterable(target, free) then
+          local cost = 1
+          if not free then
+            if target.terrain=='difficult' then cost = cost+1 end
+            local who = occ[k]
+            if who and who~=f.id and s.figures[who].side~=f.side then cost = cost+1 end
+          end
+          out[#out+1] = {x=nx, y=ny, w=1, h=1, cost=cost}
+        end
+      end
+    end
+    return out
+  end
   local old = {}
   for _,sq in ipairs(T.footprint(x, y, w, h)) do old[key(sq[1], sq[2])] = true end
   local function try(nx, ny, nw, nh, check)
@@ -215,7 +305,7 @@ local function steps(s, f, x, y, w, h, occ, free)
     local dx, dy = d[1], d[2]
     local okAll = true
     for _,sq in ipairs(T.footprint(x, y, w, h)) do
-      if not T.canStep(s, sq[1], sq[2], dx, dy, 'move') then okAll = false break end
+      if not canMove(prep, sq[1], sq[2], dx, dy) then okAll = false break end
     end
     if okAll then try(x+dx, y+dy, w, h, function() return true end) end
   end
@@ -230,7 +320,7 @@ local function steps(s, f, x, y, w, h, occ, free)
         try(ax, ay, nw, nh, function(sx, sy)
           for _,kq in ipairs(keeps) do
             local dx, dy = sx-kq[1], sy-kq[2]
-            if math.abs(dx)+math.abs(dy)==1 and T.canStep(s, kq[1], kq[2], dx, dy, 'move') then return true end
+            if math.abs(dx)+math.abs(dy)==1 and canMove(prep, kq[1], kq[2], dx, dy) then return true end
           end
           return false
         end)
@@ -260,6 +350,7 @@ function T.reach(s, id, mp)
   local f = s.figures[id]
   local occ = T.occupancy(s)
   local free = freeMover(f)
+  local prep = T.prepared(s)
   local start = T.posKey(f.x, f.y, f.w, f.h)
   local best, at, queue = {[start]=0}, {[start]={x=f.x, y=f.y, w=f.w, h=f.h}}, {start}
   while #queue>0 do
@@ -267,7 +358,7 @@ function T.reach(s, id, mp)
     for i=2,#queue do if best[queue[i]]<best[queue[bi]] then bi = i end end
     local k = table.remove(queue, bi)
     local p = at[k]
-    for _,step in ipairs(steps(s, f, p.x, p.y, p.w, p.h, occ, free)) do
+    for _,step in ipairs(steps(s, f, p.x, p.y, p.w, p.h, occ, free, prep)) do
       local nk, cost = T.posKey(step.x, step.y, step.w, step.h), best[k]+step.cost
       if cost<=mp and (best[nk]==nil or cost<best[nk]) then
         best[nk] = cost; at[nk] = step; queue[#queue+1] = nk

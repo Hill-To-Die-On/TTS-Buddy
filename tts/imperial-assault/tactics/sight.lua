@@ -18,31 +18,35 @@
 IATactics = IATactics or {}
 local T = IATactics
 local key = T.key
-local hEdge, vEdge, cornerEdges = T.hEdge, T.vEdge, T.cornerEdges
+local cornerEdges = T.cornerEdges
 
 local function sgn(v) if v>0 then return 1 elseif v<0 then return -1 end return 0 end
 local function cross(ax, ay, bx, by) return ax*by-ay*bx end
 local function orient(ax, ay, bx, by, cx, cy) return sgn(cross(bx-ax, by-ay, cx-ax, cy-ay)) end
-local function sightWall(s, id) return T.edgeKind(s, id)=='wall' end
+local function sightWall(s, id) return T.prepared(s).wallSet[id]==true end
 
 -- A line leaving corner (px, py) in direction (dx, dy), from just inside the square that lies in diagonal direction
 -- (ux, uy) from that corner: does it cross or run along a wall that meets this corner? Worked out by moving the start
 -- a tiny distance e into the square: the line e*u + t*d meets the wall e' = s*r at t = e(u x r)/(r x d) and
 -- s = e(u x d)/(r x d); it is a hit when t > 0 and s >= 0.
-local function endBlocked(s, px, py, ux, uy, dx, dy)
-  for _,e in ipairs(cornerEdges(px, py)) do
-    if sightWall(s, e[1]) then
-      local rx, ry = e[2], e[3]
-      local rd = cross(rx, ry, dx, dy)
-      if rd==0 then
-        if rx*dx+ry*dy>0 then return true end -- straight along the wall
-      else
-        local ur, ud = cross(ux, uy, rx, ry), cross(ux, uy, dx, dy)
-        if sgn(ur)==sgn(rd) and (ud==0 or sgn(ud)==sgn(rd)) then return true end
-      end
+local function endBlocked(prep, px, py, ux, uy, dx, dy)
+  for _,r in ipairs(prep.cornerWalls[key(px, py)] or {}) do
+    local rx, ry = r[1], r[2]
+    local rd = cross(rx, ry, dx, dy)
+    if rd==0 then
+      if rx*dx+ry*dy>0 then return true end -- straight along the wall
+    else
+      local ur, ud = cross(ux, uy, rx, ry), cross(ux, uy, dx, dy)
+      if sgn(ur)==sgn(rd) and (ud==0 or sgn(ud)==sgn(rd)) then return true end
     end
   end
   return false
+end
+local XY = {}
+local function xyOf(k)
+  local p = XY[k]
+  if not p then local x, y = k:match('^(%-?%d+),(%-?%d+)$'); p = {tonumber(x), tonumber(y)}; XY[k] = p end
+  return p
 end
 
 -- Does segment P-Q meet wall segment A-B anywhere other than at P or Q? Running along it counts.
@@ -78,6 +82,30 @@ local function crossesSquare(px, py, qx, qy, x, y)
   return loN*hiD<hiN*loD
 end
 
+-- The same question, quicker, for a wall that is one grid edge {ax, ay, bx, by} (ax <= bx, ay <= by): where does the
+-- line cross the wall's grid line, and is that point on the wall? Meeting it at P or Q is left to endBlocked; running
+-- along it blocks. Only called when the wall is inside the line's bounding box.
+local function wallHit(px, py, qx, qy, w)
+  local dx, dy = qx-px, qy-py
+  if w[1]==w[3] then
+    local c = w[1]
+    if dx==0 then return px==c and math.min(math.max(py, qy), w[4])>math.max(math.min(py, qy), w[2]) end
+    if c==px or c==qx then return false end
+    local n = py*dx+dy*(c-px) -- the crossing's y, times dx
+    if dx>0 then return n>=w[2]*dx and n<=w[4]*dx end
+    return n<=w[2]*dx and n>=w[4]*dx
+  end
+  local c = w[2]
+  if dy==0 then return py==c and math.min(math.max(px, qx), w[3])>math.max(math.min(px, qx), w[1]) end
+  if c==py or c==qy then return false end
+  local n = px*dy+dx*(c-py) -- the crossing's x, times dy
+  if dy>0 then return n>=w[1]*dy and n<=w[3]*dy end
+  return n<=w[1]*dy and n>=w[3]*dy
+end
+-- Both, for the tests that check one against the other.
+T.wallHitReference = function(px, py, qx, qy, w) return hitsWall(px, py, qx, qy, w[1], w[2], w[3], w[4]) end
+T.wallHit = wallHit
+
 -- Is the line from corner P to corner Q clear? (ux, uy) and (vx, vy) point diagonally from P into the attacker's
 -- square and from Q into the target's square. blockers is a set of square keys that block (blocking terrain and
 -- figures other than the attacker and target).
@@ -93,25 +121,30 @@ function T.clearLine(s, px, py, ux, uy, qx, qy, vx, vy, blockers)
     for _,e in ipairs(cornerEdges(px, py)) do if e[2]==rx and e[3]==ry then return not sightWall(s, e[1]) end end
     return true
   end
+  local prep = T.prepared(s)
   local dx, dy = qx-px, qy-py
-  if endBlocked(s, px, py, ux, uy, dx, dy) or endBlocked(s, qx, qy, vx, vy, -dx, -dy) then return false end
+  if endBlocked(prep, px, py, ux, uy, dx, dy) or endBlocked(prep, qx, qy, vx, vy, -dx, -dy) then return false end
   local x0, x1, y0, y1 = math.min(px, qx), math.max(px, qx), math.min(py, qy), math.max(py, qy)
-  for cy=y0,y1 do for cx=x0,x1+1 do
-    if sightWall(s, hEdge(cx, cy)) and hitsWall(px, py, qx, qy, cx-1, cy, cx, cy) then return false end
-  end end
-  for cx=x0,x1 do for cy=y0,y1+1 do
-    if sightWall(s, vEdge(cx, cy)) and hitsWall(px, py, qx, qy, cx, cy-1, cx, cy) then return false end
-  end end
-  for y=y0+1,y1 do for x=x0+1,x1 do
-    if blockers[key(x, y)] and crossesSquare(px, py, qx, qy, x, y) then return false end
-  end end
+  for _,w in ipairs(prep.walls) do
+    if w[3]>=x0 and w[1]<=x1 and w[4]>=y0 and w[2]<=y1 and wallHit(px, py, qx, qy, w) then return false end
+  end
+  for k in pairs(blockers) do
+    local p = xyOf(k)
+    local x, y = p[1], p[2]
+    if x>x0 and x<=x1 and y>y0 and y<=y1 and crossesSquare(px, py, qx, qy, x, y) then return false end
+  end
   return true
 end
 
 -- Squares that block sight for a line between figures a and b.
 function T.blockers(s, a, b)
   local out = {}
-  for k,sq in pairs(s.map.squares) do if sq.terrain=='blocking' then out[k] = true end end
+  local m = s.map
+  if not m.blocking then
+    m.blocking = {}
+    for k,sq in pairs(m.squares) do if sq.terrain=='blocking' then m.blocking[#m.blocking+1] = k end end
+  end
+  for _,k in ipairs(m.blocking) do out[k] = true end
   for _,id in ipairs(s.order) do
     local f = s.figures[id]
     if f.alive then for _,sq in ipairs(T.squaresOf(f)) do out[key(sq[1], sq[2])] = true end end
@@ -183,13 +216,15 @@ function T.distance(s, aid, bid)
     if goal[k] then return 0 end
     dist[k] = 0; queue[#queue+1] = sq
   end
+  local prep = T.prepared(s).sight
   while head<=#queue do
     local sq = queue[head]; head = head+1
-    local d = dist[key(sq[1], sq[2])]
-    for _,dir in ipairs(T.DIRECTIONS) do
+    local k = key(sq[1], sq[2])
+    local d, row = dist[k], prep[k]
+    for i,dir in ipairs(T.DIRECTIONS) do
       local nx, ny = sq[1]+dir[1], sq[2]+dir[2]
       local nk = key(nx, ny)
-      if dist[nk]==nil and T.canStep(s, sq[1], sq[2], dir[1], dir[2], 'sight') then
+      if dist[nk]==nil and row[i] then
         if goal[nk] then return d+1 end
         dist[nk] = d+1; queue[#queue+1] = {nx, ny}
       end
