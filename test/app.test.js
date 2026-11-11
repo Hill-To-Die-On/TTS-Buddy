@@ -259,3 +259,53 @@ test('a pinned model that does not fit is still used, after the findings and a c
   assert.ok(lines.includes('24 GB graphics card, less than 1 GB free. Buddy needs 3 GB free for Tabletop Simulator and Windows.'), lines.join('\n'));
   assert.ok(lines.includes(`Warning: there is no room for ${pinned} beside the game. Buddy will use it because TTS_BUDDY_MODEL is set, but the game may slow down or stop responding.`));
 });
+
+test('when Buddy stops it unloads the model it loaded, and a failed unload still lets it exit', async t => {
+  for (const fails of [false, true]) {
+    const released = [];
+    const player = {
+      ...modelPlayer,
+      release: async report => {
+        released.push(true);
+        if (fails) throw Error('unexpected');
+        report('Buddy unloaded test-model from Ollama to free graphics memory.');
+      },
+    };
+    const { stdin, lines, run } = await launch(t, tableHandler(new FakeFlammeRouge()), {
+      argv: ['--local'], measure: async () => plenty, selectPlayer: async () => player,
+    });
+    await until(() => lines.some(line => /Buddy joined Flamme Rouge \(test model/.test(line)), 'the join');
+    stdin.write('stop\n');
+    assert.equal(await run, 0);
+    assert.equal(released.length, 1);
+    assert.ok(lines.includes(fails
+      ? 'Buddy could not unload its model (unexpected). Unload it yourself if you don\'t need it.'
+      : 'Buddy unloaded test-model from Ollama to free graphics memory.'), lines.join('\n'));
+  }
+});
+
+test('a pinned model Buddy loaded is unloaded when it stops', async t => {
+  const pinned = 'qwen3:4b-instruct-2507-q4_K_M';
+  let loaded = [];
+  const unloads = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const body = options.body && JSON.parse(options.body);
+    if (url.endsWith('/api/ps')) return Response.json({ models: loaded });
+    if (url.endsWith('/api/tags')) return Response.json({ models: [{ name: pinned, size: 2500000000 }] });
+    if (url.endsWith('/api/generate') && body.keep_alive === 0) {
+      unloads.push(body);
+      loaded = [];
+      return Response.json({ done: true });
+    }
+    throw new TypeError('fetch failed');
+  });
+  const { stdin, lines, run } = await launch(t, tableHandler(new FakeFlammeRouge()), {
+    argv: [], env: { TTS_BUDDY_MODEL: pinned }, measure: async () => plenty,
+  });
+  await until(() => lines.some(line => /Buddy joined Flamme Rouge \(local model qwen3/.test(line)), 'the join');
+  loaded = [{ name: pinned, model: pinned }];
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+  assert.deepEqual(unloads, [{ model: pinned, keep_alive: 0 }]);
+  assert.ok(lines.includes(`Buddy unloaded ${pinned} from Ollama to free graphics memory.`), lines.join('\n'));
+});

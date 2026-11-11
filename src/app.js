@@ -7,7 +7,7 @@ import { Bridge } from './bridge.js';
 import { chooseFlammeRougeModel, chooseRulesBased, flammeRougeResources } from './flamme-rouge.js';
 import { FlammeRougeSession, flammeRougeCommands } from './fr-session.js';
 import { historyRecord } from './history.js';
-import { checkPinnedModel, defaultModel, selectLocalPlayer } from './local-models.js';
+import { checkPinnedModel, defaultModel, pinnedRelease, selectLocalPlayer } from './local-models.js';
 import { chooseBaseline, chooseOllama, pickOllama, preloadOllama, publicDescription, signalRunSampleTurns } from './player.js';
 import { Strain, defaultResources, measureHardware, startTableWatch } from './resources.js';
 import { Session, signalRunResources } from './session.js';
@@ -116,7 +116,18 @@ export async function runBuddy({
     return 0;
   } finally {
     input?.close();
+    await releaseModel(player, log);
     bridge.close();
+  }
+}
+
+// When Buddy stops it unloads a model it loaded itself. A failed unload never stops Buddy from exiting.
+async function releaseModel(player, log) {
+  if (!player?.release) return;
+  try {
+    await player.release(log);
+  } catch (failure) {
+    log(`Buddy could not unload its model (${failure?.message ?? failure}). Unload it yourself if you don't need it.`);
   }
 }
 
@@ -141,6 +152,8 @@ async function preparePlayer({
       explain: step => explainOllama(step, { model, baseUrl }),
       pick: question => pickOllama(question, { model, baseUrl }),
       usesGraphics: onThisPc(baseUrl),
+      // Unloaded when Buddy stops only if Buddy's own requests loaded it.
+      release: await pinnedRelease({ model, baseUrl }),
     };
     // An explicit choice still wins, after the same findings and a clear warning if it doesn't fit.
     if (player.usesGraphics) {
@@ -191,7 +204,7 @@ async function preparePlayer({
     error('See START HERE.txt or docs/quick-start.md for server and API key setup. For deterministic play, run start-buddy.cmd --baseline.');
     return null;
   }
-  return { label: selected.label, choose: selected.choose, explain: selected.explain, pick: selected.pick, usesGraphics: true };
+  return { label: selected.label, choose: selected.choose, explain: selected.explain, pick: selected.pick, release: selected.release, usesGraphics: true };
 }
 
 // Signal Run, exactly as before Workshop tables were added.
