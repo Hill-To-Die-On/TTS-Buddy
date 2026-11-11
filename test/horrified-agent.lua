@@ -457,6 +457,175 @@ do
 end
 print('Horrified agent map and destination tests passed')
 
+-- The tutorial on the table: the seat panel's Tutorial button, lessons, practice, teach and Leave tutorial ----------
+do
+  fresh()
+  seatsAre({Blue='person', Red='buddy'})
+  has(W.xml, 'id="tutorial"', 'the seat panel has a Tutorial button')
+  click('Red', 'tutorial'); eq(st().tutorial, nil, 'only the host opens the tutorial')
+  click('Blue', 'tutorial')
+  pub = call{op='public'}
+  eq(pub.status, 'tutorial'); eq(pub.phase, 'seating'); eq(#pub.waitingFor, 0)
+  eq(pub.tutorial.game, 'horrified'); eq(pub.tutorial.step, 1); eq(pub.tutorial.total, 12); eq(pub.tutorial.stepId, 'drafted')
+  assert(string.find(pub.tutorial.text, 'drafted', 1, true), 'the first step says the rules are drafted')
+  has(W.xml, 'Tutorial 1 of 12', 'the panel shows the step'); has(W.xml, 'id="tnext"'); has(W.xml, 'id="tleave"')
+  eq(control('start').result, 'rejected', 'no game while the tutorial is open')
+  -- teach: one line for the step on screen only, escaped on the panel.
+  eq(call{op='teach', stepId='goal', text='Too early'}.result, 'rejected')
+  eq(call{op='teach', stepId='drafted', text=42}.result, 'rejected')
+  local taught = call{op='teach', stepId='drafted', text='<b>Learn</b> & "play"'}
+  eq(taught.result, 'applied'); eq(call{op='public'}.tutorial.note, '<b>Learn</b> & "play"')
+  has(W.xml, 'Buddy: &lt;b&gt;Learn&lt;/b&gt; &amp; &quot;play&quot;'); assert(not string.find(W.xml, '<b>', 1, true), 'notes are escaped')
+  click('Red', 'tnext'); eq(call{op='public'}.tutorial.step, 1, 'only the host moves the tutorial on')
+  click('Blue', 'tnext'); click('Blue', 'tnext'); click('Blue', 'tnext')
+  pub = call{op='public'}
+  eq(pub.tutorial.stepId, 'villagers'); eq(pub.tutorial.needsPractice, true); assert(#pub.tutorial.choices>=2, 'the practice choices are in the view')
+  eq(pub.tutorial.note, nil, 'a new step clears the old note')
+  click('Blue', 'tnext'); eq(call{op='public'}.tutorial.stepId, 'villagers', 'practise before moving on')
+  has(W.xml, 'id="tpick:1"', 'practice moves are panel buttons')
+  local home
+  for _,c in ipairs(pub.tutorial.choices) do if c.label=='Guide Renfield to the Hospital' then home = c.option end end
+  assert(home, 'guiding Renfield home is offered')
+  click('Blue', 'tpick:'..home)
+  pub = call{op='public'}; eq(pub.tutorial.practiceDone, true); assert(string.find(pub.tutorial.feedback, 'Renfield', 1, true))
+  -- The Buddy window can do the same through control.
+  eq(control('next').result, 'applied'); eq(call{op='public'}.tutorial.stepId, 'items')
+  eq(control('next').result, 'applied')
+  local dr = call{op='public'}.tutorial
+  local smash for _,c in ipairs(dr.choices) do if string.find(c.label, 'Smash', 1, true) then smash = c.option end end
+  eq(control('practice', {option=smash}).result, 'applied'); eq(call{op='public'}.tutorial.practiceDone, true)
+  eq(control('practice', {option=1}).result, 'rejected', 'nothing more to practise on that step')
+  -- Buddy can't act during the tutorial.
+  eq(call{op='act', requestId='tut-act', seat='Red', matchId='', revision=st().revision, actionId='1:1'}.result, 'rejected')
+  click('Blue', 'tleave')
+  pub = call{op='public'}
+  eq(pub.status, 'running'); eq(pub.tutorial, nil); eq(pub.phase, 'seating')
+  has(W.xml, 'id="start"', 'back to the seat panel')
+  eq(control('leave').result, 'rejected', 'no tutorial to leave')
+  eq(control('tutorial').result, 'applied'); eq(call{op='public'}.tutorial.step, 1, 'a fresh tutorial starts at the beginning')
+  eq(control('leave').result, 'applied')
+  eq(control('start', {seed=4}).result, 'applied')
+  eq(control('tutorial').result, 'rejected', 'the tutorial is for before the game')
+end
+print('Horrified agent tutorial tests passed')
+
+-- The guided first game: summaries before each Hero Phase, previews before Monster steps, and Buddy's moves confirmed
+local function guideOf() return call{op='public'}.guide end
+do
+  fresh()
+  seatsAre({Blue='person', Red='buddy', Green='buddy'})
+  eq(control('start', {seed=21, monsters={'dracula','creature'}, guided=true}).result, 'applied')
+  pub = call{op='public'}
+  eq(pub.guided.confirm, true, 'Buddy shows its moves first while the rules are drafted')
+  local g = pub.guide
+  assert(g, 'a summary before the first Hero Phase'); eq(g.kind, 'hero'); eq(g.seat, 'Red')
+  assert(string.find(g.text, 'Mayor', 1, true) and string.find(g.text, '5 actions', 1, true), 'the summary names the Hero and actions: '..g.text)
+  assert(#g.text<=400)
+  eq(#pub.waitingFor, 1); eq(pub.waitingFor[1].seat, 'Red'); eq(pub.waitingFor[1].kind, 'guide')
+  red = view('Red'); eq(#red.legalActions, 1); eq(red.legalActions[1].type, 'next')
+  has(W.xml, g.text, 'the person sees the summary on their panel')
+  -- teach: Buddy's one line for the guide on screen.
+  eq(call{op='teach', stepId='wrong', text='No'}.result, 'rejected')
+  eq(call{op='teach', stepId=g.id, text='Head for the Torch at the Barn.'}.result, 'applied')
+  eq(guideOf().note, 'Head for the Torch at the Barn.'); has(W.xml, 'Buddy: Head for the Torch at the Barn.')
+  eq(control('next', {seat='Red'}).result, 'rejected', 'a Buddy seat moves on itself')
+  eq(act('Red', red.legalActions[1], red).result, 'applied')
+  eq(guideOf(), nil)
+  -- A Buddy move waits for the person's OK.
+  red = view('Red')
+  local move = find(red.legalActions, function(a) return a.type=='move' end)
+  local res = act('Red', move, red)
+  eq(res.result, 'waiting'); has(res.reason, 'Blue')
+  eq(st().rules.heroes[1].space, 'Theatre', 'nothing moved yet')
+  local w = call{op='public'}.waitingFor; eq(#w, 1); eq(w[1].seat, 'Blue'); eq(w[1].kind, 'confirm')
+  local blue = view('Blue'); eq(blue.decision.kind, 'confirm'); has(blue.decision.prompt, move.label)
+  has(W.xml, 'Blue|yes'); has(W.xml, 'Blue|no')
+  eq(control('yes', {seat='Red'}).result, 'rejected', 'Buddy cannot OK its own move')
+  eq(control('yes', {seat='Blue'}).result, 'applied')
+  eq(st().rules.heroes[1].space, move.to, 'the move happened once the person agreed')
+  red = view('Red'); move = find(red.legalActions, function(a) return a.type=='move' end)
+  eq(act('Red', move, red).result, 'waiting')
+  local where = st().rules.heroes[1].space
+  click('Blue', 'Blue|no')
+  eq(st().rules.heroes[1].space, where, 'a no leaves it undone'); eq(st().pending, nil); assert(said('chooses again'))
+  -- The person can stop the confirmations.
+  eq(control('confirm', {on=false}).result, 'applied'); eq(call{op='public'}.guided.confirm, false)
+  red = view('Red'); move = find(red.legalActions, function(a) return a.type=='move' end)
+  eq(act('Red', move, red).result, 'applied', 'no OK needed any more')
+  -- Ending the turn: each Monster Phase step is previewed and waits for Next.
+  red = view('Red')
+  eq(act('Red', find(red.legalActions, function(a) return a.type=='end' end), red).result, 'applied')
+  for _=1,6 do
+    local p = st().pending
+    if not p then break end
+    local v = view(p.seat)
+    if p.seat=='Blue' then control('answer', {seat='Blue', option=1}) else act(p.seat, v.legalActions[1], v) end
+  end
+  local previews, guard = 0, 0
+  while guard<60 do
+    guard = guard+1
+    W.advance(3); TTSBuddy.tick()
+    g = guideOf()
+    if g and g.kind=='hero' then break end
+    if g then
+      eq(g.kind, 'monster'); eq(g.seat, 'Red', 'Red\'s Monster Phase'); assert(string.find(g.text, '^Next: '), 'a preview: '..g.text)
+      eq(call{op='public'}.busy, true)
+      local before = #st().queue
+      W.advance(5); TTSBuddy.tick(); eq(#st().queue, before, 'the queue waits for Next')
+      previews = previews+1
+      red = view('Red'); eq(red.legalActions[1].type, 'next')
+      eq(act('Red', red.legalActions[1], red).result, 'applied')
+    end
+  end
+  assert(previews>=2, 'at least the draw and a strike are previewed ('..previews..')')
+  g = guideOf(); eq(g.kind, 'hero'); eq(g.seat, 'Green', 'then Green\'s summary')
+  eq(call{op='public'}.busy, false)
+end
+print('Horrified agent guided game tests passed')
+
+-- A whole guided game with a person seat: every pause and confirmation is answered, and the game ends --------------
+do
+  fresh()
+  seatsAre({Blue='person', Red='buddy', Green='buddy'})
+  eq(control('start', {seed=31, monsters={'dracula','creature'}, guided=true}).result, 'applied')
+  math.randomseed(31)
+  local kinds, steps = {}, 0
+  while st().phase=='playing' and steps<6000 do
+    steps = steps+1
+    W.advance(3); TTSBuddy.tick()
+    if st().phase~='playing' then break end
+    pub = call{op='public'}
+    local w = pub.waitingFor[1]
+    if w then
+      kinds[w.kind] = (kinds[w.kind] or 0)+1
+      local person = find(pub.seats, function(s) return s.colour==w.seat end).controller=='person'
+      if w.kind=='learn' then control('learn', {item=pub.state.unknownItems[1].name, strength=3})
+      elseif person then
+        if w.kind=='guide' then eq(control('next', {seat=w.seat}).result, 'applied')
+        elseif w.kind=='turn' then eq(control('done', {seat=w.seat}).result, 'applied')
+        elseif w.kind=='confirm' or w.kind=='consent' then control('yes', {seat=w.seat})
+        elseif w.kind=='decision' then control('answer', {seat=w.seat, option=1}) end
+      else
+        local v = view(w.seat)
+        assert(#v.legalActions>0, w.seat..' waited for with nothing to do ('..w.kind..')')
+        local choice
+        if w.kind=='turn' then
+          local useful = {}
+          for _,a in ipairs(v.legalActions) do if a.type=='move' or a.type=='pickup' or a.type=='advance' or a.type=='defeat' then useful[#useful+1] = a end end
+          if st().rules.actions>0 and #useful>0 and math.random(4)>1 then choice = useful[math.random(#useful)]
+          else choice = find(v.legalActions, function(a) return a.type=='end' end) end
+        elseif w.kind=='perk' then choice = find(v.legalActions, function(a) return a.type=='pass' end)
+        else choice = v.legalActions[1] end
+        local r = act(w.seat, choice, v)
+        assert(r.result~='rejected', w.seat..' '..choice.type..' rejected: '..tostring(r.reason))
+      end
+    end
+  end
+  eq(st().phase, 'finished', 'the guided game finished')
+  for _,k in ipairs({'guide', 'confirm', 'turn'}) do assert((kinds[k] or 0)>0, 'the guided game waited for '..k) end
+end
+print('Horrified agent whole guided game passed')
+
 -- A whole game through the agent: Red and Green are Buddies, Blue a person ------------------------------------------
 do
   local games = {won=0, lost=0}
