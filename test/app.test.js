@@ -9,6 +9,7 @@ import { runBuddy } from '../src/app.js';
 import { Bridge } from '../src/bridge.js';
 import { FakeFlammeRouge, tableHandler } from './fake-flamme-rouge.js';
 import { mockTts } from './mock-tts.js';
+import { readConnection } from '../src/brain.js';
 import { GB } from '../src/resources.js';
 
 async function until(predicate, what, timeoutMs = 8000) {
@@ -31,14 +32,16 @@ async function launch(t, onMessage, options = {}) {
   t.after(() => stdin.write('stop\n'));
   const lines = [];
   const historyFile = join(dir, 'history.jsonl');
+  const brainFile = join(dir, 'brain.json');
   const run = runBuddy({
     argv: ['--local', '--baseline'], env: {}, stdin, stdout: new Writable({ write: (_chunk, _encoding, done) => done() }),
     log: line => lines.push(String(line)), error: line => lines.push(String(line)), bridge,
     loadSource: async () => 'TTSBuddy = TTSBuddy or {}', pollMs: 5, recheckMs: 5, historyFile,
     selectPlayer: async () => assert.fail('the baseline needs no model'),
+    brainPort: 0, brainFile,
     ...options,
   });
-  return { tts, stdin, lines, run, historyFile };
+  return { tts, stdin, lines, run, historyFile, brainFile };
 }
 
 test('start-buddy --baseline races Flamme Rouge to the finish with the rules-based Buddy', async t => {
@@ -211,12 +214,15 @@ test('model selection gets the measured hardware and the game\'s reserve, and lo
   assert.equal(agent.applied.length, 0, 'Buddy placed no rider while the card was short of memory');
 });
 
-test('when Buddy declines a local model to protect the game it says so once, without the server advice', async t => {
-  const { lines, run } = await launch(t, tableHandler(new FakeFlammeRouge()), {
+test('when Buddy declines a local model to protect the game it says so once, then plays with the rules-based player', async t => {
+  const { stdin, lines, run } = await launch(t, tableHandler(new FakeFlammeRouge()), {
     argv: ['--local'], measure: async () => short, selectPlayer: async () => ({ refused: true }),
   });
-  assert.equal(await run, 1);
+  await until(() => lines.some(line => /Buddy joined Flamme Rouge \(deterministic/.test(line)), 'the join');
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
   assert.ok(lines.includes('Buddy did not start a local model, so that the game keeps running smoothly.'), lines.join('\n'));
+  assert.ok(lines.includes(noAssistant));
   assert.doesNotMatch(lines.join('\n'), /Start Ollama/);
 });
 
@@ -258,4 +264,186 @@ test('a pinned model that does not fit is still used, after the findings and a c
   assert.equal(await run, 0);
   assert.ok(lines.includes('24 GB graphics card, less than 1 GB free. Buddy needs 3 GB free for Tabletop Simulator and Windows.'), lines.join('\n'));
   assert.ok(lines.includes(`Warning: there is no room for ${pinned} beside the game. Buddy will use it because TTS_BUDDY_MODEL is set, but the game may slow down or stop responding.`));
+});
+
+test('when Buddy stops it unloads the model it loaded, and a failed unload still lets it exit', async t => {
+  for (const fails of [false, true]) {
+    const released = [];
+    const player = {
+      ...modelPlayer,
+      release: async report => {
+        released.push(true);
+        if (fails) throw Error('unexpected');
+        report('Buddy unloaded test-model from Ollama to free graphics memory.');
+      },
+    };
+    const { stdin, lines, run } = await launch(t, tableHandler(new FakeFlammeRouge()), {
+      argv: ['--local'], measure: async () => plenty, selectPlayer: async () => player,
+    });
+    await until(() => lines.some(line => /Buddy joined Flamme Rouge \(test model/.test(line)), 'the join');
+    stdin.write('stop\n');
+    assert.equal(await run, 0);
+    assert.equal(released.length, 1);
+    assert.ok(lines.includes(fails
+      ? 'Buddy could not unload its model (unexpected). Unload it yourself if you don\'t need it.'
+      : 'Buddy unloaded test-model from Ollama to free graphics memory.'), lines.join('\n'));
+  }
+});
+
+test('a pinned model Buddy loaded is unloaded when it stops', async t => {
+  const pinned = 'qwen3:4b-instruct-2507-q4_K_M';
+  let loaded = [];
+  const unloads = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const body = options.body && JSON.parse(options.body);
+    if (url.endsWith('/api/ps')) return Response.json({ models: loaded });
+    if (url.endsWith('/api/tags')) return Response.json({ models: [{ name: pinned, size: 2500000000 }] });
+    if (url.endsWith('/api/generate') && body.keep_alive === 0) {
+      unloads.push(body);
+      loaded = [];
+      return Response.json({ done: true });
+    }
+    throw new TypeError('fetch failed');
+  });
+  const { stdin, lines, run } = await launch(t, tableHandler(new FakeFlammeRouge()), {
+    argv: [], env: { TTS_BUDDY_MODEL: pinned }, measure: async () => plenty,
+  });
+  await until(() => lines.some(line => /Buddy joined Flamme Rouge \(local model qwen3/.test(line)), 'the join');
+  loaded = [{ name: pinned, model: pinned }];
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+  assert.deepEqual(unloads, [{ model: pinned, keep_alive: 0 }]);
+  assert.ok(lines.includes(`Buddy unloaded ${pinned} from Ollama to free graphics memory.`), lines.join('\n'));
+});
+
+// Choosing the player (docs/desktop-assistants.md): what the player asked for, then a local model that fits, then a
+// desktop assistant that is connected, then the rules-based player, which always works. One plain line says which.
+const noAssistant = 'Buddy will use the rules-based player for its moves because no local model could be used and no desktop assistant is connected. To use one, start with --assistant.';
+const privacy = "The desktop assistant's provider receives the public state of the table and Buddy's own cards, never your hand. " +
+  "Buddy's cards show in the assistant's window and on the question page, so keep those out of sight for a fair game.";
+const joined = (lines, label) => lines.some(line => line.startsWith(`Buddy joined Flamme Rouge (${label}, `));
+
+async function connectAssistant(brainFile) {
+  await until(() => readConnection(brainFile), 'the connection file');
+  const { url, token } = readConnection(brainFile);
+  const response = await fetch(url + '/api/status', { headers: { authorization: 'Bearer ' + token } });
+  assert.equal(response.status, 200);
+}
+
+// The scripted person at the table: start, place, reveal, as in the race above.
+function driveHuman(t, agent, stdin, lines, ready = () => true) {
+  let answered = '';
+  const human = setInterval(() => {
+    const waiting = agent.waitingFor();
+    const command = { start: 'start', 'human-placement': 'ready', 'human-cards': 'reveal' }[waiting];
+    const key = `${agent.round}:${waiting}`;
+    if (command && key !== answered && lines.some(line => /Buddy joined Flamme Rouge/.test(line)) && ready()) {
+      answered = key;
+      stdin.write(command + '\n');
+    }
+  }, 5);
+  t.after(() => clearInterval(human));
+  return () => clearInterval(human);
+}
+
+test('--baseline and --assistant are what the player asked for, so Buddy says so and uses them', async t => {
+  const plain = await launch(t, tableHandler(new FakeFlammeRouge()), { measure: async () => assert.fail('nothing to measure') });
+  await until(() => joined(plain.lines, 'deterministic'), 'the join');
+  plain.stdin.write('stop\n');
+  assert.equal(await plain.run, 0);
+  assert.ok(plain.lines.includes('Buddy will use the rules-based player for its moves because you started it with --baseline.'));
+  assert.ok(!plain.lines.some(line => /listening for a desktop assistant/.test(line)), 'no port is opened for --baseline');
+
+  const asked = await launch(t, tableHandler(new FakeFlammeRouge()), { argv: ['--local', '--assistant'], measure: async () => assert.fail('nothing to measure') });
+  await until(() => joined(asked.lines, 'desktop assistant'), 'the join');
+  const { url, token } = readConnection(asked.brainFile);
+  assert.match(url, /^http:\/\/127\.0\.0\.1:\d+$/);
+  asked.stdin.write('stop\n');
+  assert.equal(await asked.run, 0);
+  assert.ok(asked.lines.includes(`Buddy is listening for a desktop assistant on ${url}. Question page for an assistant that clicks: ${url}/?token=${token}`), asked.lines.join('\n'));
+  assert.ok(asked.lines.includes('Buddy will use a desktop assistant for its moves because you started it with --assistant.'));
+  assert.equal(asked.lines.filter(line => line === privacy).length, 1, 'the privacy line is said once');
+  assert.equal(readConnection(asked.brainFile), null, 'the connection file is removed when Buddy stops');
+});
+
+test('with no usable local model and no assistant connected, Buddy plays with the rules-based player', async t => {
+  const { stdin, lines, run } = await launch(t, tableHandler(new FakeFlammeRouge()), {
+    argv: ['--local'], measure: async () => plenty, selectPlayer: async () => undefined,
+  });
+  await until(() => joined(lines, 'deterministic'), 'the join');
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+  assert.ok(lines.includes('Buddy could not start a local model.'));
+  assert.ok(lines.includes(noAssistant), lines.join('\n'));
+});
+
+test('a local model that passes comes before an assistant, and Buddy says why it chose it', async t => {
+  const { stdin, lines, run } = await launch(t, tableHandler(new FakeFlammeRouge()), {
+    argv: ['--local'], measure: async () => plenty, selectPlayer: async () => modelPlayer,
+  });
+  await until(() => joined(lines, 'test model'), 'the join');
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+  assert.ok(lines.includes('Buddy will use test model for its moves because it passed its sample turn on this PC.'), lines.join('\n'));
+  assert.ok(!lines.includes(privacy));
+});
+
+test('with no usable local model, a connected assistant is used', async t => {
+  let brainFile;
+  const { stdin, lines, run } = await launch(t, tableHandler(new FakeFlammeRouge()), {
+    argv: ['--local'], measure: async () => plenty,
+    selectPlayer: async () => {
+      await connectAssistant(brainFile);
+      return undefined;
+    },
+  }).then(result => {
+    brainFile = result.brainFile;
+    return result;
+  });
+  await until(() => joined(lines, 'desktop assistant'), 'the join');
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+  assert.ok(lines.includes('Buddy will use a desktop assistant for its moves because no local model could be used and one is connected.'), lines.join('\n'));
+  assert.ok(lines.includes(privacy));
+});
+
+test('a game that needs an assistant waits for one and never quietly plays badly', async t => {
+  const games = { 'flamme-rouge': { resources: { graphicsReserveBytes: 3 * GB }, player: 'assistant' } };
+  const { stdin, lines, run, brainFile } = await launch(t, tableHandler(new FakeFlammeRouge()), {
+    argv: ['--local'], games, measure: async () => plenty, selectPlayer: async () => assert.fail('a local model is not enough for this game'),
+  });
+  await until(() => lines.includes('This game needs a desktop assistant to play well, so Buddy is waiting for one to connect. Type stop to quit.'), 'the request');
+  assert.ok(!lines.some(line => /Buddy joined/.test(line)));
+  await connectAssistant(brainFile);
+  await until(() => joined(lines, 'desktop assistant'), 'the join');
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+  assert.ok(lines.includes('A desktop assistant connected, so Buddy will use it for its moves.'));
+
+  const forced = await launch(t, tableHandler(new FakeFlammeRouge()), { games });
+  await until(() => joined(forced.lines, 'deterministic'), 'the join');
+  forced.stdin.write('stop\n');
+  assert.equal(await forced.run, 0);
+  assert.ok(forced.lines.includes('This game needs a desktop assistant to play well. Buddy will still use the rules-based player because you started it with --baseline.'));
+
+  const waiting = await launch(t, tableHandler(new FakeFlammeRouge()), { argv: ['--local'], games, measure: async () => plenty });
+  await until(() => waiting.lines.some(line => /waiting for one to connect/.test(line)), 'the request');
+  waiting.stdin.write('stop\n');
+  assert.equal(await waiting.run, 0, 'stop still works while Buddy waits');
+});
+
+test('an assistant that stops answering pauses Buddy, and baseline carries on with the rules-based player', async t => {
+  const agent = new FakeFlammeRouge();
+  const { stdin, lines, run } = await launch(t, tableHandler(agent), { argv: ['--assistant'], assistantTimeoutMs: 100 });
+  const stopHuman = driveHuman(t, agent, stdin, lines);
+  await until(() => lines.some(line => /did not answer within 0\.1 seconds/.test(line)), 'the pause');
+  assert.ok(lines.includes('Buddy paused because the desktop assistant did not answer within 0.1 seconds. ' +
+    'Check that it is still connected, then type resume, or type baseline to carry on with the rules-based player.'));
+  stdin.write('baseline\n');
+  await until(() => lines.some(line => /won the race/.test(line)), 'the finish', 20_000);
+  stopHuman();
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+  assert.ok(lines.includes('Buddy will use the rules-based player for the rest of this game.'));
+  assert.equal(lines.filter(line => /did not answer within/.test(line)).length, 1);
 });

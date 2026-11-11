@@ -214,3 +214,8 @@ const sampleSnapshot = {
   ],
 };
 export const signalRunSampleTurns = Object.freeze([Object.freeze({ question: modelTurn(sampleSnapshot), answer: 'B' })]);
+
+// A Signal Run move from any player that answers lettered questions (a local model or a desktop assistant).
+export async function chooseWithPick(snapshot, pick) {
+  return actionFor(snapshot, await pick(modelTurn(snapshot)));
+}

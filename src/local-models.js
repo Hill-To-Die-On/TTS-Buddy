@@ -17,6 +17,7 @@ const contextLength = 2048;
 // The cautious fixed rule, only for a PC where graphics memory can't be measured (docs/resource-awareness.md).
 const maxModelBytes = 6_000_000_000;
 const probeTimeout = 60_000;
+const unloadTimeout = 15_000;
 const withTimeout = timeoutMs => (timeoutMs ? { timeoutMs } : {});
 
 export const defaultModel = 'qwen3:4b-instruct-2507-q4_K_M';
@@ -32,7 +33,7 @@ function problem(error) {
   return error.message;
 }
 
-async function request(url, { body, key, timeout = 2500 } = {}) {
+async function request(url, { body, key, timeout = 2500, json = true } = {}) {
   const response = await fetch(url, {
     method: body ? 'POST' : 'GET',
     headers: {
@@ -44,7 +45,37 @@ async function request(url, { body, key, timeout = 2500 } = {}) {
     redirect: 'error',
   });
   if (!response.ok) throw Object.assign(Error('Local provider unavailable'), { status: response.status });
-  return response.json();
+  return json ? response.json() : null;
+}
+
+// Buddy unloads a model it loaded itself, and only such a model, with the provider's own call: when start-up
+// drops it, and when Buddy stops. A failed unload is one plain line and never stops Buddy.
+async function unloadOllama(model, baseUrl = ollama) {
+  const data = await request(baseUrl + '/api/ps');
+  const loaded = Array.isArray(data.models) ? data.models : [];
+  // Nothing to do once Ollama's own keep-alive has unloaded it.
+  if (!loaded.some(entry => entry?.name === model || entry?.model === model)) return false;
+  await request(baseUrl + '/api/generate', { body: { model, keep_alive: 0 }, timeout: unloadTimeout });
+  return true;
+}
+
+async function unloadLmStudio(instanceId, key) {
+  await request(lmStudio + '/api/v1/models/unload', { body: { instance_id: instanceId }, key, timeout: unloadTimeout, json: false });
+  return true;
+}
+
+// One release per model Buddy loaded. It runs at most once and reports what happened in one line.
+function releaser(name, provider, unload) {
+  let done = false;
+  return async (report = () => {}) => {
+    if (done) return;
+    done = true;
+    try {
+      if (await unload()) report(`Buddy unloaded ${name} from ${provider} to free graphics memory.`);
+    } catch (error) {
+      report(`Buddy could not unload ${name} from ${provider} (${problem(error)}). Unload it there yourself if you don't need it.`);
+    }
+  };
 }
 
 async function inventory(provider, url, field, key, report) {
@@ -85,6 +116,8 @@ function ollamaCandidate(model, size, loaded = false) {
     needsLoad: !loaded,
     loadedRank: model === defaultModel ? 0 : 0.4,
     size,
+    // Ollama loads a model on its first request, so Buddy loaded it only if it wasn't loaded already.
+    release: loaded ? undefined : releaser(model, 'Ollama', () => unloadOllama(model)),
     prepare: async () => prepared(
       (snapshot, timeoutMs) => chooseOllama(snapshot, { model, contextLength, ...withTimeout(timeoutMs) }),
       step => explainOllama(step, { model, contextLength }),
@@ -95,6 +128,7 @@ function ollamaCandidate(model, size, loaded = false) {
 
 function lmCandidate(model, key) {
   const instance = model.loaded_instances?.find(item => item?.id)?.id;
+  let loadedId;
   return {
     label: 'LM Studio ' + model.key,
     name: model.key,
@@ -102,6 +136,8 @@ function lmCandidate(model, key) {
     loadedRank: 0.5,
     defaultCopy: /(?:^|\/)qwen3-4b-instruct-2507$/i.test(model.key),
     size: Number(model.size_bytes) || 0,
+    // Only the instance Buddy's own load returned is ever unloaded.
+    release: instance ? undefined : releaser(model.key, 'LM Studio', () => (loadedId ? unloadLmStudio(loadedId, key) : false)),
     prepare: async () => {
       let id = instance;
       if (!id) {
@@ -110,6 +146,7 @@ function lmCandidate(model, key) {
         });
         if (loaded.status !== 'loaded' || !loaded.instance_id) throw Error('model did not load');
         id = loaded.instance_id;
+        loadedId = id;
       }
       return prepared(
         (snapshot, timeoutMs) => chooseChatModel(snapshot, { model: id, baseUrl: lmStudio, key, structured: true, ...withTimeout(timeoutMs) }),
@@ -221,7 +258,10 @@ export async function selectLocalPlayer({
       for (const sample of sampleTurns) {
         if (await ready.pick(sample.question, probeTimeout) !== sample.answer) throw Error('missed the best answer');
       }
-      player = { label: candidate.label, choose: snapshot => ready(snapshot), explain: ready.explain, pick: question => ready.pick(question) };
+      player = {
+        label: candidate.label, choose: snapshot => ready(snapshot), explain: ready.explain, pick: question => ready.pick(question),
+        ...(candidate.release && { release: candidate.release }),
+      };
     } catch (error) {
       failure = problem(error);
     } finally {
@@ -231,10 +271,14 @@ export async function selectLocalPlayer({
     if ((await watch?.stop())?.slow) {
       report(`Buddy won't use ${candidate.label}: the table took more than ${slowCallMs / 1000} seconds to answer twice in a row ` +
         'while it was thinking, so it is too heavy for this PC right now.');
-      return undefined;
+    } else if (player) {
+      return player;
+    } else {
+      report(candidate.label + ' failed the startup check (' + failure + ').');
     }
-    if (player) return player;
-    report(candidate.label + ' failed the startup check (' + failure + ').');
+    // A dropped model Buddy loaded is unloaded before the next is tried, so two are never in memory together.
+    await candidate.release?.(report);
+    return undefined;
   }
 
   // What is free on this PC. Buddy names the card, what is free and what is loaded. If the card is already below
@@ -302,6 +346,20 @@ export async function selectLocalPlayer({
     return tryModel(ollamaCandidate(offer.model, offer.bytes));
   }
   report('To install a suggested local model manually, run ollama pull ' + offer.model);
+}
+
+// A model pinned with TTS_BUDDY_MODEL is unloaded when Buddy stops only if it wasn't loaded when Buddy started,
+// so Buddy's own request loaded it. If Buddy can't tell, it leaves the model alone.
+export async function pinnedRelease({ model, baseUrl = ollama } = {}) {
+  let loaded;
+  try {
+    const data = await request(baseUrl + '/api/ps');
+    if (Array.isArray(data.models)) loaded = data.models;
+  } catch {
+    return undefined;
+  }
+  if (!loaded || loaded.some(entry => entry?.name === model || entry?.model === model)) return undefined;
+  return releaser(model, 'Ollama', () => unloadOllama(model, baseUrl));
 }
 
 // A model pinned with TTS_BUDDY_MODEL is used as told, after the same findings and a clear warning if it doesn't

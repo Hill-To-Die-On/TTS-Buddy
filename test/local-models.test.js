@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkPinnedModel, defaultModel, selectLocalPlayer } from '../src/local-models.js';
+import { checkPinnedModel, defaultModel, pinnedRelease, selectLocalPlayer } from '../src/local-models.js';
 import { GB, defaultResources, parseNvidiaSmi } from '../src/resources.js';
 
 const ollama = 'http://127.0.0.1:11434';
@@ -25,7 +25,8 @@ function mockServers(t, routes) {
     requests.push({ url, body, options });
     assert.equal(options.redirect, 'error');
     if (!routes[url]) throw new TypeError('fetch failed');
-    return Response.json(routes[url](body, options));
+    const answer = await routes[url](body, options);
+    return answer instanceof Response ? answer : Response.json(answer);
   });
   return requests;
 }
@@ -577,4 +578,145 @@ test('each game can supply its own start-up sample turns', async t => {
   });
   assert.equal(await selectLocalPlayer({ sampleTurns: [sample], report: line => logs.push(line), confirmDownload: assert.fail }), undefined);
   assert.match(logs.join('\n'), /failed the startup check \(missed the best answer\)/);
+});
+
+// Buddy tidies up after itself: it unloads a model it loaded, and only such a model, when start-up drops it (before
+// the next candidate, so two candidates are never in memory together) and when Buddy stops. All fakes.
+const unloadLines = logs => logs.filter(line => /unload/i.test(line));
+const testedLm = { ...defaultResources, testedModels: [lmModel.key] };
+
+test('a model Buddy loaded and then dropped at start-up is unloaded before the next one is tried', async t => {
+  const logs = [];
+  const requests = mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [ollama + '/api/generate']: () => ({ response: '{"choice":"B"}' }),
+    [lmStudio + '/api/v1/models']: () => ({ models: [lmModel] }),
+    [lmStudio + '/api/v1/models/load']: () => ({ status: 'loaded', instance_id: 'buddy-instance-1' }),
+    [lmStudio + '/v1/chat/completions']: () => chatReply('A'),
+    [lmStudio + '/api/v1/models/unload']: body => ({ instance_id: body.instance_id }),
+  });
+  const player = await selectLocalPlayer({ hardware: freeCard(20), resources: testedLm, report: line => logs.push(line), confirmDownload: assert.fail });
+  assert.match(player.label, /^Ollama /);
+  const order = requests.map(({ url }) => url.replace(/^http:\/\/127\.0\.0\.1:\d+/, '')).filter(path => /load|unload|chat|generate/.test(path));
+  assert.deepEqual(order, ['/api/v1/models/load', '/v1/chat/completions', '/api/v1/models/unload', '/api/generate'],
+    'the dropped model is unloaded before the next one is loaded');
+  assert.deepEqual(requests.find(({ url }) => url.endsWith('/unload')).body, { instance_id: 'buddy-instance-1' });
+  assert.deepEqual(unloadLines(logs), ['Buddy unloaded qwen3-4b-instruct-2507 from LM Studio to free graphics memory.']);
+});
+
+test('a model dropped for slowing the table is unloaded too, by its own provider call', async t => {
+  const logs = [];
+  let loaded = [];
+  const requests = mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: loaded }),
+    [ollama + '/api/generate']: body => {
+      if (body.keep_alive === 0) {
+        loaded = [];
+        return { done: true, done_reason: 'unload' };
+      }
+      loaded = [{ name: defaultModel, model: defaultModel, size: 2500000000 }];
+      return { response: '{"choice":"B"}' };
+    },
+  });
+  const player = await selectLocalPlayer({
+    hardware: freeCard(20), resources: defaultResources, report: line => logs.push(line), confirmDownload: async () => false,
+    watchTable: () => ({ stop: async () => ({ slow: true, answers: 2 }) }),
+  });
+  assert.equal(player, undefined);
+  assert.deepEqual(requests.filter(({ body }) => body?.keep_alive === 0).map(({ body }) => body), [{ model: defaultModel, keep_alive: 0 }]);
+  assert.deepEqual(unloadLines(logs), [`Buddy unloaded ${defaultModel} from Ollama to free graphics memory.`]);
+});
+
+test('a model that was already loaded when Buddy started is never unloaded', async t => {
+  const logs = [];
+  const requests = mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [{ name: defaultModel, model: defaultModel, size: 2500000000 }] }),
+    [ollama + '/api/generate']: () => ({ response: '{"choice":"A"}' }),
+    [lmStudio + '/api/v1/models']: () => ({ models: [{ ...lmModel, loaded_instances: [{ id: 'player-instance' }] }] }),
+    [lmStudio + '/v1/chat/completions']: () => chatReply('A'),
+    [lmStudio + '/api/v1/models/unload']: () => assert.fail('the player\'s own model must stay loaded'),
+  });
+  const player = await selectLocalPlayer({ hardware: freeCard(20), resources: defaultResources, report: line => logs.push(line), confirmDownload: async () => false });
+  assert.equal(player, undefined);
+  assert.equal(requests.filter(({ body }) => body?.keep_alive === 0).length, 0);
+  assert.deepEqual(unloadLines(logs), []);
+
+  mockServers(t, {
+    [lmStudio + '/api/v1/models']: () => ({ models: [{ ...lmModel, loaded_instances: [{ id: 'player-instance' }] }] }),
+    [lmStudio + '/v1/chat/completions']: okChat,
+  });
+  const kept = await selectLocalPlayer({ hardware: freeCard(20), resources: defaultResources, confirmDownload: assert.fail });
+  assert.equal(kept.release, undefined, 'nothing to unload when Buddy stops');
+});
+
+test('the model Buddy loaded can be unloaded when Buddy stops, once', async t => {
+  const logs = [];
+  let loaded = [];
+  const requests = mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: loaded }),
+    [ollama + '/api/generate']: body => {
+      loaded = body.keep_alive === 0 ? [] : [{ name: defaultModel, model: defaultModel }];
+      return body.keep_alive === 0 ? { done: true } : { response: '{"choice":"B"}' };
+    },
+  });
+  const player = await selectLocalPlayer({ hardware: freeCard(20), resources: defaultResources, confirmDownload: assert.fail });
+  assert.equal(typeof player.release, 'function');
+  await player.release(line => logs.push(line));
+  await player.release(line => logs.push(line));
+  assert.equal(requests.filter(({ body }) => body?.keep_alive === 0).length, 1);
+  assert.deepEqual(logs, [`Buddy unloaded ${defaultModel} from Ollama to free graphics memory.`]);
+});
+
+test('an Ollama model whose keep-alive already ran out needs no unload', async t => {
+  const logs = [];
+  const requests = mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [ollama + '/api/generate']: () => ({ response: '{"choice":"B"}' }),
+  });
+  const player = await selectLocalPlayer({ hardware: freeCard(20), resources: defaultResources, confirmDownload: assert.fail });
+  await player.release(line => logs.push(line));
+  assert.equal(requests.filter(({ body }) => body?.keep_alive === 0).length, 0);
+  assert.deepEqual(logs, []);
+});
+
+test('a failed unload prints one plain line and lets Buddy carry on', async t => {
+  const logs = [];
+  mockServers(t, {
+    [lmStudio + '/api/v1/models']: () => ({ models: [lmModel] }),
+    [lmStudio + '/api/v1/models/load']: () => ({ status: 'loaded', instance_id: 'buddy-instance-2' }),
+    [lmStudio + '/v1/chat/completions']: okChat,
+    [lmStudio + '/api/v1/models/unload']: () => new Response('busy', { status: 500 }),
+  });
+  const player = await selectLocalPlayer({ hardware: freeCard(20), resources: defaultResources, confirmDownload: assert.fail });
+  await player.release(line => logs.push(line));
+  assert.deepEqual(logs, ['Buddy could not unload qwen3-4b-instruct-2507 from LM Studio (HTTP 500). Unload it there yourself if you don\'t need it.']);
+});
+
+test('a pinned model is unloaded at the end only if it was not loaded when Buddy started', async t => {
+  const pinned = defaultModel;
+  const logs = [];
+  let loaded = [];
+  const requests = mockServers(t, {
+    [ollama + '/api/ps']: () => ({ models: loaded }),
+    [ollama + '/api/generate']: body => {
+      loaded = [];
+      return { done: body.keep_alive === 0 };
+    },
+  });
+  const release = await pinnedRelease({ model: pinned, baseUrl: ollama });
+  assert.equal(typeof release, 'function');
+  loaded = [{ name: pinned, model: pinned }];
+  await release(line => logs.push(line));
+  assert.deepEqual(requests.filter(({ body }) => body?.keep_alive === 0).map(({ body }) => body), [{ model: pinned, keep_alive: 0 }]);
+  assert.deepEqual(logs, [`Buddy unloaded ${pinned} from Ollama to free graphics memory.`]);
+
+  loaded = [{ name: pinned, model: pinned }];
+  assert.equal(await pinnedRelease({ model: pinned, baseUrl: ollama }), undefined, 'already loaded when Buddy started');
+  mockServers(t, {});
+  assert.equal(await pinnedRelease({ model: pinned, baseUrl: ollama }), undefined, 'Buddy could not tell, so it leaves the model alone');
 });

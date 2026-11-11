@@ -1,0 +1,195 @@
+// Buddy's tool helper (docs/desktop-assistants.md). A desktop assistant starts this small program and talks to it
+// over standard input and output with the Model Context Protocol (JSON-RPC 2.0, one message per line). It offers
+// three tools that reach Buddy's brain port on 127.0.0.1, using the port and token Buddy writes to its
+// connection file in the user's local app data folder. Only protocol messages go to standard output.
+import { createInterface } from 'node:readline';
+import { pathToFileURL } from 'node:url';
+import { brainFilePath, readConnection } from './brain.js';
+
+const supportedVersions = ['2025-06-18', '2025-03-26', '2024-11-05'];
+const serverInfo = { name: 'tts-buddy', title: 'TTS Buddy', version: '0.1.2' };
+const defaultWaitSeconds = 25;
+
+const notRunning = "Buddy isn't running, or isn't ready for a desktop assistant. Start Buddy with --assistant (for example " +
+  'start-buddy.cmd --assistant), then call wait_for_decision again.';
+
+const instructions = 'You can play a board game in Tabletop Simulator as Buddy. Call wait_for_decision, read the question, ' +
+  'then call choose_move with its question_id and one of the offered letters. Repeat until the player says the game is over. ' +
+  "You only choose among the letters Buddy offers; Buddy's rules engine checks each move and its table agent moves the pieces.";
+
+export const tools = [
+  {
+    name: 'wait_for_decision',
+    title: "Wait for Buddy's next decision",
+    description: "Waits for Buddy's next decision in Tabletop Simulator and returns it: the public state of the table, Buddy's own " +
+      'cards and a short list of legal moves, each with a letter. It waits for up to timeout_seconds (25 unless you say), then says ' +
+      'nothing is waiting, so call it again to keep playing. You are playing as Buddy and you are seeing Buddy\'s own cards: keep ' +
+      "them to yourself and don't repeat them to the player. You may only answer with choose_move and one of the offered letters. " +
+      'Never try to control Tabletop Simulator, click the table or move pieces yourself.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        timeout_seconds: { type: 'integer', minimum: 1, maximum: 50, description: 'How long to wait for a decision, in seconds (1 to 50).' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'choose_move',
+    title: "Choose Buddy's move",
+    description: 'Answers the decision Buddy is waiting for, with its question_id and one letter. Only a letter listed in that question ' +
+      'is accepted, and each question takes one answer: a letter that was not offered pauses Buddy. The optional reason is one short ' +
+      "line shown to the player in Buddy's window, so never mention Buddy's cards or hand in it.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        question_id: { type: 'string', description: 'The question_id from wait_for_decision.' },
+        letter: { type: 'string', pattern: '^[A-Z]$', description: 'One of the letters offered in that question.' },
+        reason: { type: 'string', maxLength: 200, description: "Optional. One short public line, without Buddy's cards." },
+      },
+      required: ['question_id', 'letter'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: 'get_status',
+    title: "Buddy's status",
+    description: 'Says whether Buddy is running, which game it is playing and whether a decision is waiting. It never changes anything.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+];
+
+const letterList = letters => letters.length < 2 ? letters.join('') : letters.slice(0, -1).join(', ') + ' or ' + letters.at(-1);
+const textResult = (text, { isError = false, structured } = {}) => ({
+  content: [{ type: 'text', text }],
+  ...(structured && { structuredContent: structured }),
+  isError,
+});
+
+export function createHelper({ file = brainFilePath(), fetchImpl = globalThis.fetch, write }) {
+  async function brain(path, { method = 'GET', body, timeoutMs = 10_000 } = {}) {
+    const connection = readConnection(file);
+    if (!connection) return null;
+    try {
+      const response = await fetchImpl(connection.url + path, {
+        method,
+        headers: { authorization: 'Bearer ' + connection.token, ...(body && { 'content-type': 'application/json' }) },
+        body: body && JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+        redirect: 'error',
+      });
+      return { status: response.status, body: await response.json() };
+    } catch {
+      return null;
+    }
+  }
+
+  const call = {
+    async wait_for_decision(args) {
+      const seconds = Math.min(Math.max(Math.round(Number(args.timeout_seconds ?? defaultWaitSeconds)) || defaultWaitSeconds, 1), 50);
+      const reply = await brain(`/api/question?wait=${seconds * 1000}`, { timeoutMs: seconds * 1000 + 10_000 });
+      if (!reply || reply.status !== 200) return textResult(notRunning);
+      const asked = reply.body;
+      if (!asked.waiting) {
+        return textResult('Buddy has no decision waiting yet. Call wait_for_decision again to keep playing.', { structured: { waiting: false } });
+      }
+      return textResult([
+        `Buddy is waiting for a decision${asked.game ? ' in ' + asked.game : ''}.`,
+        `Question ID: ${asked.id}`,
+        '',
+        asked.prompt,
+        '',
+        `Answer by calling choose_move with question_id "${asked.id}" and one letter: ${letterList(asked.letters)}.`,
+      ].join('\n'), { structured: { waiting: true, questionId: asked.id, letters: asked.letters, prompt: asked.prompt, game: asked.game ?? null } });
+    },
+
+    async choose_move(args) {
+      if (typeof args.question_id !== 'string' || typeof args.letter !== 'string') {
+        return textResult('Give the question_id from wait_for_decision and one letter.', { isError: true });
+      }
+      const reply = await brain('/api/answer', {
+        method: 'POST',
+        body: { id: args.question_id, letter: args.letter.trim().toUpperCase(), ...(typeof args.reason === 'string' && { reason: args.reason }) },
+      });
+      if (!reply) return textResult(notRunning, { isError: true });
+      if (reply.status === 200) return textResult(`Buddy took ${reply.body.letter}. Call wait_for_decision for the next decision.`);
+      return textResult(reply.body?.error ?? 'Buddy did not accept that answer.', { isError: true });
+    },
+
+    async get_status() {
+      const reply = await brain('/api/status');
+      if (!reply || reply.status !== 200) return textResult(notRunning);
+      const { game, waiting } = reply.body;
+      return textResult(`Buddy is running${game ? ' and playing ' + game : ''}. ` +
+        (waiting ? 'A decision is waiting: call wait_for_decision to see it.' : 'No decision is waiting.'));
+    },
+  };
+
+  const reply = (id, result) => write({ jsonrpc: '2.0', id, result });
+  const fail = (id, code, message) => write({ jsonrpc: '2.0', id, error: { code, message } });
+
+  return async function handle(line) {
+    if (!line.trim()) return;
+    let message;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      return fail(null, -32700, 'Parse error');
+    }
+    if (!message || typeof message !== 'object' || Array.isArray(message) || message.jsonrpc !== '2.0' || typeof message.method !== 'string') {
+      return fail(message?.id ?? null, -32600, 'Invalid request');
+    }
+    const { id, method, params = {} } = message;
+    const isNotification = id === undefined;
+    if (isNotification) return undefined;
+    switch (method) {
+      case 'initialize': {
+        const asked = params.protocolVersion;
+        return reply(id, {
+          protocolVersion: supportedVersions.includes(asked) ? asked : supportedVersions[0],
+          capabilities: { tools: {} },
+          serverInfo,
+          instructions,
+        });
+      }
+      case 'ping':
+        return reply(id, {});
+      case 'tools/list':
+        return reply(id, { tools });
+      case 'tools/call': {
+        const tool = call[params.name];
+        if (!tool) return fail(id, -32602, `Unknown tool: ${String(params.name).slice(0, 60)}`);
+        try {
+          return reply(id, await tool(params.arguments ?? {}));
+        } catch {
+          return reply(id, textResult('The tool helper could not finish that call.', { isError: true }));
+        }
+      }
+      default:
+        return fail(id, -32601, 'Method not found');
+    }
+  };
+}
+
+// Runs the helper on standard input and output until its client closes standard input.
+export function runHelper({ input = process.stdin, output = process.stdout, file } = {}) {
+  const handle = createHelper({ file, write: message => output.write(JSON.stringify(message) + '\n') });
+  const lines = createInterface({ input, crlfDelay: Infinity });
+  const inFlight = new Set();
+  lines.on('line', line => {
+    const work = handle(line).finally(() => inFlight.delete(work));
+    inFlight.add(work);
+  });
+  return new Promise(resolve => lines.once('close', async () => {
+    await Promise.allSettled([...inFlight]);
+    resolve();
+  }));
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  await runHelper();
+  process.exit(0);
+}
