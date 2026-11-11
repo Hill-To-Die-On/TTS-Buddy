@@ -124,3 +124,5 @@ eq(reply.ok, true); eq(reply.callId, 's1'); eq(reply.total, 49); assert(reply.ne
 local bad = J.decode(TTSBuddySurvey.page('not json')); eq(bad.ok, false)
 local okCall = pcall(TTSBuddySurvey.page, nil); assert(okCall, 'never raises')
 print('Workshop survey agent tests passed')
+
+dofile('test/horrified.lua')
