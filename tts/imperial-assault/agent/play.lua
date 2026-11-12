@@ -433,7 +433,14 @@ local function entryText(p, e)
     local result = nil
     if e.missed then result = e.accuracy<e.needed and 'out of range, a miss' or 'a miss'
     else result = e.dealt..' damage' end
-    return n(e.attacker)..' attacks '..n(e.target)..'. Attack: '..rollText(e.attack)..'. Defence: '..rollText(e.defence)..'. Result: '..result..'.'
+    -- The defence: its dice, and any block that isn't on them (an object's fixed block, block beside a side).
+    local rolled = 0
+    for _,r in ipairs(e.defence or {}) do rolled = rolled+(T.DICE[r.colour].faces[r.face].block or 0) end
+    local extra = math.max(0, (e.block or 0)-rolled)
+    local defence = nil
+    if #(e.defence or {})==0 then defence = 'no dice'..(extra>0 and (', '..extra..' block') or '')
+    else defence = rollText(e.defence)..(extra>0 and (', plus '..extra..' block') or '') end
+    return n(e.attacker)..' attacks '..n(e.target)..'. Attack: '..rollText(e.attack)..'. Defence: '..defence..'. Result: '..result..'.'
   end
   if ev=='wounded' then return n(e.figure)..' is wounded.' end
   if ev=='withdrawn' then return n(e.figure)..' withdraws from the mission.' end
