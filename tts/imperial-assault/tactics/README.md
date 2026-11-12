@@ -28,6 +28,7 @@ Tests, all Lua suites run with Fengari:
 | `test/ia-tactics-coverage.lua` | `Imperial Assault rules coverage tests passed` | one test for each rule id in `../rules-coverage.md`, on its own position, mostly on the training yard |
 | `test/ia-tactics-abilities.lua` | `Imperial Assault ability tests passed` | rerolls, Cleave, card abilities, Self-Destruct, attribute tests, Massive pushing, large targets |
 | `test/ia-tactics-aftermath.lua` | `Imperial Assault Aftermath tests passed` | Aftermath's real grid: the Storage Room shelf (a blocking edge) against moving, sight, counting and adjacency; the two-square door as the only way indoors; a door locked to one side; attacking terminals and doors; ten seeded playthroughs of the mission to an ending its tracker declares, checked after every choice, with both a Rebel and an Imperial win (about 30 seconds) |
+| `test/ia-tactics-roster.lua` | `Imperial Assault roster tests passed` | the abilities of the rest of the Core roster (Imperial units, allies, Gideon, Jyn and Mak), each on its own position, then two seeded battles of the whole roster with random legal choices, checked after every choice (about 30 seconds) |
 | `test/ia-units.lua` | `Imperial Assault unit card tests passed` | every unit number against its card; recovering damage, printed accuracy and block, Bleed on every attack, Assault, Awkward |
 | `test/ia-tactics-skirmish.lua` | `10 seeded Imperial Assault skirmishes passed` | ten seeded skirmishes to the end with random legal choices (about 45 seconds) |
 
@@ -66,7 +67,7 @@ Objects a mission lets figures attack (Attacking Objects): `addObject(s, {id, ki
 
 ## Rules covered by passing tests
 
-Every rule id in `../rules-coverage.md` has a test in `test/ia-tactics-coverage.lua` (the keywords and card abilities in its section 11 in `test/ia-tactics-abilities.lua`), except S1 to S4, the mission layer's. Beyond the list, the other suites cover:
+Every rule id in `../rules-coverage.md` has a test in `test/ia-tactics-coverage.lua` (the keywords and card abilities in its section 11 in `test/ia-tactics-abilities.lua`, K10 to K13 in `test/ia-tactics-roster.lua`), except S1 to S4, the mission layer's. Beyond the list, the other suites cover:
 - **Movement**: hostile figures costing 1 more to enter and nothing for being next to them; walls, closed doors, impassable edges; diagonals past single walls and squares but not their intersections; Mobile and Massive; large figures sliding and turning.
 - **Line of sight**: the guide's appendix examples 2 to 17 as small positions; lines crossing a wall, along it, past its end, from and to corners in its middle; lines between figures; round the inside corner of an L-shaped room; large targets by square; Massive figures; the quick wall test checked against the general one in 9,280 cases.
 - **Attacks**: every affordable set of surge abilities, costs over 1, pierce from the weapon and from surges, Blast, Cleave, rerolls, defensive abilities, conditions only with damage, Recover on a miss.
@@ -106,7 +107,9 @@ Each of the readings that were open is now settled (12 November 2026). **Changed
 
 Built from what the guide defines (each test-first, in `test/ia-tactics-abilities.lua`): rerolls (Squad Training, Targeting Computer, Cower, Foresight), Cleave, attribute tests, Sentinel, Vengeance, Last Stand, Cunning, Rage, Havoc Shot, Precise Strike, Charge, Pounce, Executive Order's attack, the skirmish Order, Self-Destruct, Tripod, Non-Sentient, Lone Wolf, Massive pushing.
 
-Simplified, for now: a Massive figure's pushed victims go to the nearest square (ties north then west), and Last Stand focuses the first figure of the group, where the guide lets a player choose; Charge moves with movement points equal to speed. Not covered yet: pushing by abilities, command cards, class and agenda cards, hazardous terrain, interior spaces, hero attribute dice (on the hero sheets, not read yet), and class cards beyond the starting weapons.
+The rest of the Core roster's abilities (each test-first, in `test/ia-tactics-roster.lua`, which ends with seeded battles of the whole roster): printed evade and Cleave on every attack; Scattergun and ACP Scattergun, Relentless, Aim, Distracting, Protector (sharing Sentinel's once an attack); Inspiring, Overload, Priority Target, Covert, Disabling Shot and Ambush; Arsenal and Epic Arsenal (the attack pool chosen with the attack, as `pool`); the special actions Force Choke, Brutality, Get Into Position (both actions), Saber Strike, Slam (with a push), Command and General's Orders (`target2`); and the interrupts Executor, Forward Vengeance's move, Return Fire, Quick Draw and Opportunist. Interrupts queue in `s.queue` and become the pending choice, for their owner's side, once the choice under way is made; abilities limited to once a round count uses in `s.uses`. A hero's healthy-side abilities (`healthy=true`) stop working once it is wounded.
+
+Simplified, for now: a Massive figure's pushed victims go to the nearest square (ties north then west), and Last Stand focuses the first figure of the group, where the guide lets a player choose; Charge moves with movement points equal to speed. An interrupt that triggers during an attack (Executor, Forward Vengeance) resolves once that attack is over rather than in the middle of it; "move 1 space" and "move up to 2 spaces" are 1 and 2 movement points; Overload offers each card surge twice, and two Blasts don't add up. Not covered yet: command cards, class and agenda cards, hazardous terrain and interior spaces.
 
 ## The dice: memory against the mod
 
@@ -123,7 +126,7 @@ The faces in `dice.lua` are the mod's, in its order. Our first draft from memory
 
 ## Unit stats, checked against the cards
 
-Read on 12 November 2026 from the deployment cards and hero sheets in the mod's cached card images (viewed only; numbers and our own summaries here, nothing copied). `test/ia-units.lua` holds every number below and checks `units.lua` against it.
+Read on 12 November 2026 from the deployment cards and hero sheets in the mod's cached card images, and the rest of the Core Set the same day from cards.boardwars.eu (the two elite Rebel cards, which it lacks, from the mod's cached sheet; group sizes checked against the mod's own unit table). Viewed only; numbers and our own summaries here, nothing copied. `test/ia-units.lua` holds every number below and checks `units.lua` against it. Ian Lucase is not a Core Set card.
 
 | Unit | Group | Cost | Health | Speed | Defence | Attack | Surges | Abilities |
 |---|---|---|---|---|---|---|---|---|
@@ -138,11 +141,29 @@ Read on 12 November 2026 from the deployment cards and hero sheets in the mod's 
 | Elite E-Web Engineer | 1 | 8 | 7 | 3 | black, +1 block | ranged blue, red, yellow, +3 accuracy | recover 2 damage; +2 damage | Assault, Tripod (built) |
 | Nexu | 1 | 4 | 6 | 6 | white | melee red, green, always Bleed | Cleave 1; pierce 2 | Mobile, Pounce, Cunning, Non-Sentient (built) |
 | AT-ST (elite only) | 1 | 14 | 15 | 4 | black, black | ranged blue, red, red, +3 accuracy | blast 2; pierce 2 | Massive, Awkward, Targeting Computer (built) |
+| Elite Royal Guard | 2 | 12 (6) | 10 | 5 | black, +1 evade | melee red, yellow, Reach | stun; +2 damage | Sentinel, Forward Vengeance (built) |
+| Royal Guard Champion | 1 | 15 | 13 | 6 | black, white | melee red, green, yellow | bleed; pierce 2; +2 damage | Brutality, Executor (built) |
+| General Weiss | 1 | 16 | 15 | 4 | black, black | ranged, any 3 dice (2 of a colour at most), +2 accuracy | 2 surges: blast 3; pierce 2 | Massive, General's Orders, Epic Arsenal (built) |
+| Darth Vader | 1 | 18 | 16 | 4 | black, black | melee red, red, yellow | pierce 3; +2 damage | Brutality, Force Choke, Foresight (built) |
+| Elite Nexu | 1 | 6 | 8 | 6 | white | melee red, green, always Bleed, Cleave 2 | +2 damage | Mobile, Pounce, Cunning, Non-Sentient (built) |
+| IG-88 | 1 | 12 | 10 | 5 | black, +1 block | ranged, any 2 dice, +2 accuracy | recover 3 damage; +2 damage | Arsenal, Relentless, Assault (built) |
+| Trandoshan Hunter | 2 | 7 (3) | 6 | 4 | black | ranged blue, green | bleed; pierce 2 | Relentless, Scattergun (built) |
+| Elite Trandoshan Hunter | 2 | 10 (5) | 8 | 4 | black | ranged blue, green | focus; bleed; pierce 2 | Relentless, ACP Scattergun (built) |
+| Rebel Trooper | 3 | 6 (2) | 3 | 4 | white | ranged blue, yellow | pierce 1; +1 accuracy | Aim (built) |
+| Elite Rebel Trooper | 3 | 9 (3) | 5 | 4 | white | ranged blue, yellow | pierce 2; +2 accuracy | Aim, Get Into Position (built) |
+| Rebel Saboteur | 2 | 5 (3) | 4 | 4 | white | ranged red, yellow, +2 accuracy | pierce 1; stun; blast 1 | Overload (built) |
+| Elite Rebel Saboteur | 2 | 7 (4) | 6 | 5 | white | ranged red, yellow, +3 accuracy | pierce 2; stun; blast 1 | Overload, Priority Target (built) |
+| Luke Skywalker | 1 | 10 | 10 | 5 | white, +1 block | ranged blue, blue, yellow | +2 damage; recover 2 damage; +2 accuracy | Saber Strike, Inspiring (built) |
+| Han Solo | 1 | 12 | 12 | 4 | white | ranged blue, green, green | +2 accuracy and +1 damage; +2 damage | Return Fire, Distracting, Cunning (built) |
+| Chewbacca | 1 | 15 | 14 | 4 | black, white | ranged blue, red, yellow | +2 damage; stun; +2 accuracy | Slam, Protector (built) |
 | Fenn Signis | hero | | 12, endurance 4 | 4 | black | Infantry Rifle: ranged blue, green | +1 damage; +1 accuracy | Havoc Shot, Lone Wolf (healthy side only) (built) |
 | Gaarkhan | hero | | 14, endurance 4 | 4 | black | Vibro-Ax: melee red, yellow | pierce 1; Cleave 1 | Charge, Rage (built) |
 | Diala Passil | hero | | 12, endurance 5 | 4 | white | Plasteel Staff: melee green, yellow, Reach | stun; +1 damage | Precise Strike, Foresight (built) |
+| Gideon Argus | hero | | 10, endurance 5 | 4 | black | Holdout Blaster: ranged blue, yellow | pierce 2 | Command, Disabling Shot (healthy side) (built) |
+| Jyn Odan | hero | | 10, endurance 4 | 5 | white | Vintage Blaster: ranged green, green | +1 damage; +1 accuracy | Quick Draw, Opportunist (healthy side) (built) |
+| Mak Eshka'rey | hero | | 10, endurance 5 | 4 | white | Longblaster: ranged blue, blue | +1 damage; pierce 1 | Ambush, Covert (healthy side) (built) |
 
-Costs are the deployment cost with the reinforcement cost in brackets; a group of one has no reinforcement cost printed. Wounded sides: Fenn and Gaarkhan endurance 3, speed 3; Diala endurance 4, speed 3. The heroes' starting weapons were read from their class cards on cards.boardwars.eu on 12 November 2026.
+Costs are the deployment cost with the reinforcement cost in brackets; a group of one has no reinforcement cost printed. Wounded sides: Fenn and Gaarkhan endurance 3, speed 3; Diala, Gideon and Mak endurance 4, speed 3; Jyn endurance 3, speed 4. The heroes' starting weapons and attribute dice (both sides, in `units.lua` and `test/ia-units.lua`) were read on cards.boardwars.eu on 12 November 2026. General Weiss's base is kept at 2 by 2 like the AT-ST's.
 
 What the first draft had wrong: the probe droid's speed, dice, surges and Self-Destruct (an end-of-round effect, not an action); the royal guard's health, speed, Reach, surges and abilities; the E-Web's cost, speed, passive accuracy, surges and Assault; the nexu's cost, dice, Mobile and surges; the AT-ST's second defence die, dice, passive accuracy and surges; the officer's focus surge; the elite stormtrooper's accuracy; Squad Training (the attacker must be next to another friendly Trooper, not the target); Gaarkhan's and Diala's health; reinforcement costs on groups of one.
 

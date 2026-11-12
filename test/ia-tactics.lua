@@ -157,7 +157,8 @@ do
     yes(u.name and u.side and u.health and u.speed and u.defence and u.attack, 'unit '..id..' has its stats')
     yes(u.confirmed or u.confirm, 'unit '..id..' says whether it was checked against its card (test/ia-units.lua)')
     yes(u.attack.type=='melee' or u.attack.type=='ranged', id..' attack type')
-    for _,c in ipairs(u.attack.dice) do eq(T.DICE[c].kind, 'attack', id..' attack die '..c) end
+    yes(u.attack.dice or u.attack.pool, id..' attack dice, or a pool to choose them from')
+    for _,c in ipairs(u.attack.dice or {}) do eq(T.DICE[c].kind, 'attack', id..' attack die '..c) end
     for _,c in ipairs(u.defence) do eq(T.DICE[c].kind, 'defence', id..' defence die '..c) end
     for _,sg in ipairs(u.attack.surges or {}) do yes((sg.cost or 1)>=1, id..' surge cost') end
     if u.hero then yes(u.endurance and u.wounded, id..' hero has endurance and a wounded side')
