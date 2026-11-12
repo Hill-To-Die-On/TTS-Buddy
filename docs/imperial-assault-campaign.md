@@ -76,7 +76,7 @@ Started 12 November 2026.
 
 **ia-agent, second pass: the pieces joined up, and a Rebel Buddy (12 November 2026).** Tested offline only.
 - **The play layer now matches `IAMatch`.** It runs choice by choice, so the table can wait for people and for Node.
-  - Attackable terminals and doors stand as object figures, so the full attack rules reach them.
+  - Attackable terminals and doors are the tactics' own objects (`IATactics.addObject`), with the defence the mission rule writes: dice if any, a fixed block, and block beside a side. Aftermath's terminals have block 1, plus 1 with an Imperial figure next to them. A door lock for one side goes to the tactics as that side's lock.
   - `IAView.of(p, side)` works on the play directly, so Buddy's players read it as they do offline.
   - Every decision is a lettered question: where the reserves deploy, the mission's choices, the status phase's threat plan, and with three heroes who holds the second activation token.
   - Per-group positions, health in threat levels, `threatGain`, attackable doors and heroes with no entrance are read as the mission format says. Every Core mission but Impounded sets up and plays.

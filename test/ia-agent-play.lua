@@ -46,9 +46,12 @@ eq(s.figures['stormtrooper-1'].x, 2); eq(s.figures['stormtrooper-1'].y, 4)
 eq(s.figures['probeDroid-1'].x, 3); eq(s.figures['officer-1'].y, 7)
 eq(s.groups.fenn.activations, 2, 'two heroes activate twice')
 assert(math.abs(s.figures.fenn.x-3)+math.abs(s.figures.fenn.y-1)<=2, 'heroes start at the entrance')
--- Terminals stand as object figures, as in the offline games master.
-local t1 = s.figures['terminal-1']
-assert(P.isObject(t1), 'terminal 1 is an object figure'); eq(t1.unit.health, 4); eq(t1.side, 'imperial'); eq(t1.x, 7); eq(t1.y, 2)
+-- Terminals are the tactics' attackable objects, as in the offline games master, with the mission rule's defence:
+-- a fixed block of 1, no defence die, and 1 more block while an Imperial figure is next to one.
+local t1 = s.objects['terminal-1']
+assert(P.isObject(t1), 'terminal 1 is an object'); eq(s.figures['terminal-1'], nil, 'not a figure')
+eq(t1.unit.health, 4); eq(t1.x, 7); eq(t1.y, 2); eq(t1.unit.block, 1); eq(#t1.unit.defence, 0, 'no defence die')
+eq(t1.blockBeside.side, 'imperial'); eq(t1.blockBeside.amount, 1); eq(t1.by, 'rebel')
 eq(#p.reserve, 3); eq(p.activePoints.red, false); eq(p.activePoints.green, true)
 eq(P.chooser(p), 'rebel'); eq(P.chooserSeat(p), nil, 'any Rebel seat may start'); eq(#P.readySeats(p), 2)
 eq(fresh(THREE).s.groups.fenn.activations, 1, 'three heroes activate once')
@@ -71,7 +74,7 @@ s.turn = 'imperial'
 put(p, 'officer-1', 6, 7)
 act(p, function(c) return c.type=='activate' and c.figure=='officer-1' end)
 assert(not find(P.legal(p), function(c) return c.type=='interact' and c.target=='atrium-door' end), 'Imperial figures may not open the door')
-assert(find(T.legal(s), function(c) return c.type=='interact' and c.target=='atrium-door' end), 'the tactics alone would let it')
+assert(not find(T.legal(s), function(c) return c.type=='interact' and c.target=='atrium-door' end), 'the lock reaches the tactics, for the Empire only')
 p = fresh(); s = p.s
 put(p, 'fenn', 6, 6); put(p, 'gaarkhan', 4, 6)
 act(p, function(c) return c.type=='activate' and c.figure=='fenn' end)
@@ -106,8 +109,8 @@ assert(reseal, 'the reseal option: '..P.legal(p)[1].label)
 news = act(p, function(c) return c.key==reseal.key end)
 assert(any(news, 'The Empire choose'), table.concat(news, ' | '))
 eq(s.doors['atrium-door'].open, false); eq(p.activePoints.red, true); eq(p.lockedToRebel['atrium-door'], true)
-local door = s.figures['atrium-door']
-if door then assert(P.isObject(door) and door.unit.health==8, 'the resealed door stands as an object to attack') end
+local door = s.objects['atrium-door']
+assert(door and door.door=='atrium-door' and door.unit.health==8 and #door.unit.defence==1, 'the resealed door is an object to attack')
 eq(p.chosen[1], 'reseal-door', 'the result records the choice')
 print('Imperial Assault play event tests passed')
 
@@ -123,20 +126,19 @@ assert(hit, 'Fenn may attack the terminal at 3,7')
 eq(P.label(p, hit), 'Fenn Signis attacks the terminal 3')
 act(p, function(c) return c.key==hit.key end)
 while s.pending do act(p, function(c) return c.type=='surges' or c.type=='reroll' end, 'the attack steps') end
-eq(s.figures['terminal-3'].damage, 3)
+eq(s.objects['terminal-3'].damage, 3, 'four damage less the fixed block of 1')
 act(p, function(c) return c.type=='attack' and c.target=='terminal-3' end, 'a hero attacks twice')
 while s.pending do act(p, function(c) return c.type=='surges' or c.type=='reroll' end) end
-eq(s.figures['terminal-3'].alive, false)
+eq(s.objects['terminal-3'].alive, false)
 assert(any(p.news, 'The terminal 3 is destroyed.'), table.concat(p.news, ' | '))
 eq(p.tracker.history[#p.tracker.history].on, 'destroyed')
 -- Next to an Imperial figure a terminal blocks one more.
 local g = fresh(nil, function() return 3 end)
 put(g, 'fenn', 4, 6); put(g, 'probeDroid-1', 2, 6)
 act(g, function(c) return c.type=='activate' and c.figure=='fenn' end)
-eq(g.s.figures['terminal-3'].unit.block, 1, 'guarded')
 act(g, function(c) return c.type=='attack' and c.target=='terminal-3' end)
 while g.s.pending do act(g, function(c) return c.type=='surges' or c.type=='reroll' end) end
-eq(g.s.figures['terminal-3'].damage, 2)
+eq(g.s.objects['terminal-3'].damage, 2, 'one more block with the Probe Droid next to it')
 -- The others by report, then the win.
 for _,t in ipairs({'terminal-1', 'terminal-2'}) do P.fact(p, {on='destroyed', object=t}) end
 eq(p.over, nil)
