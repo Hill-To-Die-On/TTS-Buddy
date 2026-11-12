@@ -37,6 +37,14 @@ do -- the Item decks: twelve cards a tier, each with a credit cost in steps of 5
   eq(tiers[1], 12); eq(tiers[2], 12); eq(tiers[3], 12)
   eq(byId.e11.cost, 400, 'E-11, read by hand'); eq(byId.e11.tier, 1); eq(byId.e11.kind, 'ranged')
   eq(byId.combatCoat2.tier, 2, 'Combat Coat is in two tiers'); eq(byId.laminateArmor3.tier, 3)
+  -- Evade (a surge cancelled) and dodge (the attack misses) are different results; these cards show evade, read by hand.
+  local function evade(c, id) yes(c.summary:find('evade') and not c.summary:find('dodge'), id..' gives evade, not dodge') end
+  evade(byId.combatCoat, 'combatCoat'); evade(byId.combatCoat2, 'combatCoat2')
+  local function find(list, id) for _,c in ipairs(list) do if c.id==id then return c end end end
+  evade(find(D.rewards, 'shadowSuit'), 'shadowSuit')
+  evade(find(D.heroClasses.jyn, 'rollWithIt'), 'rollWithIt'); evade(find(D.heroClasses.gideon, 'militaryEfficiency'), 'militaryEfficiency')
+  for _,id in ipairs({'oppression', 'preyUponDoubt'}) do evade(find(D.imperialClasses.subversiveTactics.cards, id), id) end
+  yes(find(D.imperialClasses.subversiveTactics.cards, 'oppression').summary:find('attack'), 'Oppression works when the hero attacks')
   local supply = 0
   for _,s in ipairs(D.supply) do supply = supply+(s.count or 1) end
   eq(supply, 12, 'twelve Supply cards')
