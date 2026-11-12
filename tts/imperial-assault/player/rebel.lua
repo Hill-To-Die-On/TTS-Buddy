@@ -348,8 +348,8 @@ local function chooseAction(c, legal)
     if o.type=='attack' then
       local t = T.thing(s, o.target)
       local dist = T.distance(s, f.id, o.target, o.space) or 99
-      local d = E.dealt(s, f, t, dist, {remove=o.remove})
-      v = attackValue(c, f, t, dist, {remove=o.remove})+here
+      local d = E.dealt(s, f, t, dist, {remove=o.remove, pool=o.pool})
+      v = attackValue(c, f, t, dist, {remove=o.remove, pool=o.pool})+here
       if o.with=='precise-strike' then v = v-2*set.strainCost end
       if a.actions>1 then v = v+0.5 end
       why = string.format('Attacking %s: about %.1f damage expected.', nameOf(s, o.target), d.ev)

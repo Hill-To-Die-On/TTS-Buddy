@@ -113,8 +113,21 @@ function E.dealt(s, f, t, distance, o)
   o = o or {}
   local w = f.unit.attack
   if not w then return {ev=0, p={[0]=1}} end
+  -- Arsenal: the attacker picks its dice for each attack (o.pool, colours joined by '+'); asked about an attack not yet
+  -- chosen, the best pool the weapon allows.
+  if not w.dice and not o.pool then
+    local best = nil
+    for _,pl in ipairs(T.pools(w)) do
+      if pl then
+        local d = E.dealt(s, f, t, distance, {focused=o.focused, remove=o.remove, pool=pl})
+        if not best or d.ev>best.ev then best = d end
+      end
+    end
+    return best or {ev=0, p={[0]=1}}
+  end
   local pool = {}
-  for i,c in ipairs(w.dice) do pool[i] = c end
+  if o.pool then for c in o.pool:gmatch('[^+]+') do pool[#pool+1] = c end
+  else for i,c in ipairs(w.dice) do pool[i] = c end end
   local focused = o.focused
   if focused==nil then focused = f.conditions.focused==true end
   if focused then pool[#pool+1] = 'green' end

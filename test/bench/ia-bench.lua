@@ -39,5 +39,5 @@ function IABench.play(text)
     slowest=result.slowest, questions=questions, chosen=J.array(result.chosen or {}), objectsLeft=result.objectsLeft,
     heroesWounded=result.heroesWounded, imperialDefeated=result.imperialDefeated, threatSpent=result.threatSpent,
     refused=result.refused, heroes=J.array(g.heroes or {}), proposals=result.proposals, declined=result.declined,
-    waits=result.waits, byController=result.byController})
+    waits=result.waits, byController=result.byController, unsupported=result.unsupported})
 end

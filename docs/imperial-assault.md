@@ -255,6 +255,33 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
   - a real campaign record, through the campaign layer's Rebel view, gives the same stage output whatever its Imperial side holds.
 - **Found on the way:** the offline match plays only some of the 30 missions to the end (Aftermath, Brushfire, Homecoming, Incoming, Indebted, Loose Cannon). It carries out only the mission-format features those need; most others fail at setup or stall.
 
+**The benchmarks with the class cards in, 12 November 2026** (Aftermath, 4 workers, 60 games each):
+
+| Rebels | Empire wins | 95% interval |
+|---|---|---|
+| Three scripted heroes (seeds 101 to 160) | 37 of 60, 61.7% | 49.0 to 72.9% |
+| Two scripted heroes (pairs from the six, seeds 1 to 60) | 57 of 60, 95.0% | 86.3 to 98.3% |
+| A scripted person and the Rebel Buddy (same pairs) | 59 of 60, 98.3% | 91.1 to 99.7% |
+
+- **Three heroes are now at the band's edge.** The class cards brought the Empire down from 85.0% to 61.7%, and the interval covers 40 to 60%.
+- **Two heroes still lose nearly every game.** The Legendary reward cards a two-hero party starts with aren't modelled, and Aftermath's focused E-Web fires twice an activation.
+- **Tuning doesn't close that gap, so the built-in weights stay.** Both weight sets were run on 40 games against three heroes and against the person and Rebel Buddy pair:
+  - less focus fire (`wound=6,lastHero=5,withdraw=4`): 62.5% (47.0 to 75.8%) and 97.5%;
+  - a more cautious Empire (`exposure=1.5,approach=0.5`): 65.0% (49.5 to 77.9%) and 100%.
+
+  The outcome is set by the Rebel side's strength, not by how the Empire weighs its choices.
+
+**Every Core mission sets up offline now.** `IAMatch` sets up as the table does: positions group by group, worked-out numbers, doors as attackable objects, locked-door rules, `reachFrom`. Mission choices go through the tracker, and more facts are reported. It handles Arsenal dice too. `test/ia-match.lua` checks it.
+
+The benchmark across all 30 missions (three scripted heroes, 8 games each, 240 games in 106 minutes) plays every one, but most results measure the scripted Rebels and the match, not the Empire:
+- **The scripted Rebels go only for objects to destroy.** In missions won by escaping, carrying tokens or reaching a place, they don't know what to do, so the Empire wins 8 of 8 in most of them (95%: 67.6 to 100%).
+- **Some missions end with no winner.** Captured, Fly Solo and Sorry About the Mess stalled in all 8 games, A Simple Task, Friends of Old and High Moon in some.
+- **Effects the match doesn't carry out yet** (tests, rolls, moving or placing figures, interrupts, switching sides, healing without a named figure) are counted per mission.
+- **Mostly Rebel wins:** Breaking Point, Generous Donations (scored, with no winner) and Under Siege show the Empire at 0 of 8.
+- **Clearly in play:** Aftermath 87.5%, Luxury Cruise 87.5%, High Moon 75.0%, A Simple Task 62.5% and Friends of Old 50.0% (each of 8; intervals about 30 points wide).
+
+A fair reading needs the Rebel player to understand every Rebel ending, and the match every effect. Those are the next steps for that benchmark.
+
 ## Done means
 
 - The first mission played to its end with Buddy as the Empire and games master and a person as the Rebels, with every trigger firing at the right moment and the right side declared the winner.
