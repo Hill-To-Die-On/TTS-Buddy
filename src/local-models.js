@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chooseChatModel, chooseOllama, pickChat, pickOllama, signalRunSampleTurns } from './player.js';
 import {
-  defaultResources, gbText, hardwareLine, highProcessorLoad, largeModelBytes, modelNeed, noFitLine, noRoomAdvice, pinnedLines,
+  GB, defaultResources, gbText, hardwareLine, highProcessorLoad, largeModelBytes, modelNeed, noFitLine, noRoomAdvice, pinnedLines,
   planBudget, processorLine, skipLine, slowCallMs, systemShortText,
 } from './resources.js';
 import { explainChat, explainOllama } from './tutor.js';
@@ -71,9 +71,9 @@ async function unloadLmStudio(instanceId, key) {
 async function unloadEntry(entry, lmStudioKey) {
   if (entry.provider === 'LM Studio') {
     for (const id of entry.instances) await unloadLmStudio(id, lmStudioKey);
-    return;
+    return true;
   }
-  await unloadOllama(entry.key);
+  return unloadOllama(entry.key, entry.baseUrl);
 }
 
 async function reloadEntry(entry, lmStudioKey) {
@@ -85,7 +85,7 @@ async function reloadEntry(entry, lmStudioKey) {
     return;
   }
   // Ollama loads a model on a request with no prompt.
-  await request(ollama + '/api/generate', { body: { model: entry.key }, timeout: probeTimeout });
+  await request((entry.baseUrl ?? ollama) + '/api/generate', { body: { model: entry.key }, timeout: probeTimeout });
 }
 
 // Puts back a model Buddy unloaded to make room, at most once. When Buddy stops it reloads it with the player's
@@ -119,18 +119,66 @@ function restorer(entry, lmStudioKey) {
   return restore;
 }
 
-// One release per model Buddy loaded. It runs at most once and reports what happened in one line.
+// Freeing a model (docs/resource-awareness.md, "Moving to an assistant"): unload it with the provider's own call,
+// read graphics memory again and say in one line how much was freed. The provider can take a moment to free the
+// memory, so Buddy reads it up to three times a second apart until it has grown. Without a reading the line just
+// says what was unloaded. A failed unload is one plain line and never stops Buddy. Returns whether it unloaded.
+const freeBytes = async measure => {
+  if (!measure) return undefined;
+  try {
+    const free = (await measure())?.graphics?.freeBytes;
+    return Number.isFinite(free) ? free : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+export async function freeModel({ name, provider, unload, measure, sleep = delay, report = () => {} }) {
+  const before = await freeBytes(measure);
+  try {
+    if (await unload() === false) return false;
+  } catch (error) {
+    report(`Buddy could not unload ${name} from ${provider} (${problem(error)}). Unload it there yourself if you don't need it.`);
+    return false;
+  }
+  let after = await freeBytes(measure);
+  for (let reading = 1; reading < 3 && before !== undefined && after !== undefined && after - before < GB / 2; reading++) {
+    await sleep(1000);
+    after = await freeBytes(measure) ?? after;
+  }
+  report(before === undefined || after === undefined
+    ? `Buddy unloaded ${name} from ${provider} to free graphics memory.`
+    : `Buddy unloaded ${name} from ${provider}. The graphics card has ${gbText(after)} free now, ${gbText(Math.max(0, after - before))} more than before.`);
+  return true;
+}
+
+// One release per model Buddy loaded. It runs at most once and reports what happened in one line. With a measure
+// (when Buddy moves to an assistant or drops a model at start-up) the line says how much was freed.
 function releaser(name, provider, unload) {
   let done = false;
-  return async (report = () => {}) => {
+  return async (report = () => {}, { measure, sleep } = {}) => {
     if (done) return;
     done = true;
-    try {
-      if (await unload()) report(`Buddy unloaded ${name} from ${provider} to free graphics memory.`);
-    } catch (error) {
-      report(`Buddy could not unload ${name} from ${provider} (${problem(error)}). Unload it there yourself if you don't need it.`);
-    }
+    await freeModel({ name, provider, unload, measure, sleep, report });
   };
+}
+
+// A model that was already loaded when Buddy started and that Buddy used or tried. Buddy may free it when it
+// moves to an assistant, but only with the player's permission (the saved setting or a yes): another app may be
+// using it. free() unloads it as freeModel does and returns the restore that offers it back when Buddy stops.
+function borrowed(entry, lmStudioKey) {
+  return {
+    provider: entry.provider,
+    name: entry.name,
+    free: async ({ report, measure, sleep } = {}) => (await freeModel({
+      name: entry.name, provider: entry.provider, unload: () => unloadEntry(entry, lmStudioKey), measure, sleep, report,
+    })) ? restorer(entry, lmStudioKey) : undefined,
+  };
+}
+
+// The same for a model pinned with TTS_BUDDY_MODEL that was loaded before Buddy started.
+export function borrowOllama({ model, baseUrl = ollama }) {
+  return borrowed({ provider: 'Ollama', name: plainName(model), key: model, baseUrl }, undefined);
 }
 
 async function inventory(provider, url, field, key, report) {
@@ -166,6 +214,7 @@ const sameSizePreference = candidate => (candidate.name === defaultModel ? 0 : c
 function ollamaCandidate(model, size, loaded = false) {
   return {
     label: 'Ollama ' + model,
+    provider: 'Ollama',
     name: model,
     needsLoad: !loaded,
     loadedRank: model === defaultModel ? 0 : 0.4,
@@ -185,6 +234,7 @@ function lmCandidate(model, key) {
   let loadedId;
   return {
     label: 'LM Studio ' + model.key,
+    provider: 'LM Studio',
     name: model.key,
     needsLoad: !instance,
     loadedRank: 0.5,
@@ -214,6 +264,7 @@ function lmCandidate(model, key) {
 function unslothCandidate(model, key) {
   return {
     label: 'Unsloth Studio ' + model.id,
+    provider: 'Unsloth Studio',
     name: model.id,
     needsLoad: false,
     loadedRank: 0.6,
@@ -262,6 +313,17 @@ function loadedModels(ollamaLoaded = [], lmModels = [], unslothModels = []) {
 }
 
 const listed = (url, field, key) => request(url, { key }).then(data => Array.isArray(data[field]) ? data[field] : [], () => []);
+
+// The models loaded in each local provider now, as { provider, name }. Read-only; a provider that doesn't answer
+// lists nothing. The mid-game hand-over (src/handover.js) uses it to see a model another app loads.
+export async function listLoadedModels({ lmStudioKey, unslothKey } = {}) {
+  const [ps, lm, studio] = await Promise.all([
+    listed(ollama + '/api/ps', 'models'),
+    listed(lmStudio + '/api/v1/models', 'models', lmStudioKey),
+    listed(unsloth + '/v1/models', 'data', unslothKey),
+  ]);
+  return loadedModels(ps, lm, studio).map(({ provider, name }) => ({ provider, name }));
+}
 
 // Returned when Buddy chose not to use a local model to keep the game running smoothly, rather than finding none.
 const refused = Object.freeze({ refused: true });
@@ -323,6 +385,15 @@ export async function selectLocalPlayer({
     report(processorLine(plan.hardware.processor));
   };
   const attempted = new Set();
+  // Models that were already loaded, that Buddy tried and dropped. The launcher may free them when it moves to an
+  // assistant (with permission).
+  const used = [];
+  const quietMeasure = measure && (() => measure({ processorMs: 0 }));
+  const borrowable = candidate => {
+    if (candidate.needsLoad) return undefined;
+    const entry = inMemory.find(item => item.provider === candidate.provider && item.key === candidate.name && item.provider !== 'Unsloth Studio');
+    return entry ? borrowed(entry, lmStudioKey) : undefined;
+  };
 
   const order = (a, b) => rank(a, resources?.testedModels) - rank(b, resources?.testedModels) ||
     (a.needsLoad && b.needsLoad ? b.size - a.size : 0) || sameSizePreference(a) - sameSizePreference(b);
@@ -340,8 +411,10 @@ export async function selectLocalPlayer({
         if (await ready.pick(sample.question, probeTimeout) !== sample.answer) throw Error('missed the best answer');
       }
       player = {
-        label: candidate.label, choose: snapshot => ready(snapshot), explain: ready.explain, pick: question => ready.pick(question),
+        label: candidate.label, provider: candidate.provider, name: candidate.name,
+        choose: snapshot => ready(snapshot), explain: ready.explain, pick: question => ready.pick(question),
         ...(candidate.release && { release: candidate.release }),
+        ...(borrowable(candidate) && { borrowed: borrowable(candidate) }),
       };
     } catch (error) {
       failure = problem(error);
@@ -363,7 +436,9 @@ export async function selectLocalPlayer({
       report(candidate.label + ' failed the startup check (' + failure + ').');
     }
     // A dropped model Buddy loaded is unloaded before the next is tried, so two are never in memory together.
-    await candidate.release?.(report);
+    await candidate.release?.(report, { measure: quietMeasure, sleep });
+    const lent = borrowable(candidate);
+    if (lent) used.push(lent);
     return undefined;
   }
 
@@ -427,7 +502,7 @@ export async function selectLocalPlayer({
   // A failed search carries the replacement offer, when there is one.
   const fail = result => {
     const replace = replacement();
-    return replace ? { refused: result === refused, replace } : result;
+    return replace || used.length ? { refused: result === refused, ...(replace && { replace }), ...(used.length && { used }) } : result;
   };
 
   if (!start.roomForGame) {

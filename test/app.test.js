@@ -41,6 +41,8 @@ async function launch(t, onMessage, options = {}) {
     loadSource: async () => 'TTSBuddy = TTSBuddy or {}', pollMs: 5, recheckMs: 5, memoryHome: dir, oldHistoryFile: join(dir, 'tts-buddy-history.jsonl'),
     selectPlayer: async () => assert.fail('the baseline needs no model'),
     brainPort: 0, brainFile,
+    // A short wait for an assistant at start-up, and no real model servers asked what is loaded.
+    assistantWaitMs: 20, listLoaded: async () => [],
     ...options,
   });
   return { tts, stdin, lines, run, historyFile, brainFile, memoryHome: dir };
@@ -604,4 +606,202 @@ test('during play Buddy reads graphics memory without a processor sample', async
   stdin.write('stop\n');
   assert.equal(await run, 0);
   assert.notEqual(options[0]?.processorMs, 0, 'the start-up reading samples the processor');
+});
+
+// The User's rule (2026-11-12): when another app's model fills the graphics card, Buddy moves to a desktop assistant.
+// At start-up it waits for one before it offers to unload the other app's model.
+const takenLine = "Graphics memory is taken by qwen3.5-27b in LM Studio, another app's model, so Buddy will use a desktop assistant instead.";
+const waitingFor = /^Buddy is waiting up to .* for one to connect\. Type baseline to use the rules-based player now, or stop to quit\.$/;
+
+test('when another app\'s model takes the room, Buddy waits for a desktop assistant instead of unloading it', async t => {
+  const { calls, selectPlayer } = replaceOffer();
+  const started = await launch(t, tableHandler(new FakeFlammeRouge()), {
+    argv: ['--local', '--may-unload-models'], measure: async () => short, selectPlayer, assistantWaitMs: 60_000,
+  });
+  await until(() => started.lines.some(line => waitingFor.test(line)), 'the wait');
+  const { url, token } = readConnection(started.brainFile);
+  assert.ok(started.lines.includes(takenLine), started.lines.join('\n'));
+  assert.ok(started.lines.includes('To connect Claude or ChatGPT, add the tool helper (node src\\brain-mcp.js) to it and ask it to play as Buddy, ' +
+    `or ask it to open the question page: ${url}/?token=${token}`), started.lines.join('\n'));
+  await connectAssistant(started.brainFile);
+  await until(() => joined(started.lines, 'desktop assistant'), 'the join');
+  started.stdin.write('stop\n');
+  assert.equal(await started.run, 0);
+  assert.equal(calls.runs, 0, 'even with permission saved, the assistant comes first');
+  assert.ok(started.lines.includes('A desktop assistant connected, so Buddy will use it for its moves.'));
+});
+
+test('typing baseline while Buddy waits for an assistant gives the rules-based player and unloads nothing', async t => {
+  const { calls, selectPlayer } = replaceOffer();
+  const started = await launch(t, tableHandler(new FakeFlammeRouge()), {
+    argv: ['--local', '--may-unload-models'], measure: async () => short, selectPlayer, assistantWaitMs: 60_000,
+  });
+  await until(() => started.lines.some(line => waitingFor.test(line)), 'the wait');
+  started.stdin.write('baseline\n');
+  await until(() => joined(started.lines, 'deterministic'), 'the join');
+  started.stdin.write('stop\n');
+  assert.equal(await started.run, 0);
+  assert.equal(calls.runs, 0);
+  assert.ok(started.lines.includes('Buddy will use the rules-based player for its moves because you typed baseline.'), started.lines.join('\n'));
+});
+
+test('when the wait for an assistant runs out, Buddy goes on to offer unloading, with permission as before', async t => {
+  const { calls, selectPlayer } = replaceOffer();
+  const started = await launch(t, tableHandler(new FakeFlammeRouge()), { argv: ['--local', '--may-unload-models'], measure: async () => short, selectPlayer });
+  await until(() => joined(started.lines, 'LM Studio qwen3-4b-instruct-2507'), 'the join');
+  started.stdin.write('stop\n');
+  assert.equal(await started.run, 0);
+  assert.equal(calls.runs, 1);
+  const at = text => started.lines.findIndex(line => line.startsWith(text));
+  assert.ok(at('No desktop assistant connected within') > at(takenLine), started.lines.join('\n'));
+  assert.ok(at('Buddy unloaded qwen3.5-27b') > at('No desktop assistant connected within'));
+});
+
+// Mid-game: short graphics memory, or a new model from another app, moves Buddy's moves to the assistant.
+// A scripted stand-in answers every question on the brain port with its first letter.
+function scriptedAssistant(t, brainFile) {
+  const state = { answered: 0, stopped: false };
+  t.after(() => { state.stopped = true; });
+  (async () => {
+    await until(() => readConnection(brainFile), 'the connection file');
+    const { url, token } = readConnection(brainFile);
+    const headers = { authorization: 'Bearer ' + token };
+    while (!state.stopped) {
+      try {
+        const question = await (await fetch(url + '/api/question?wait=0', { headers })).json();
+        if (question.waiting) {
+          const reply = await fetch(url + '/api/answer', {
+            method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ id: question.id, letter: question.letters[0] }),
+          });
+          if (reply.ok) state.answered++;
+        }
+      } catch {
+        return;
+      }
+      await sleep(5);
+    }
+  })();
+  return state;
+}
+
+for (const cause of ['memory', 'model']) {
+  test(`mid-game, ${cause === 'memory' ? 'short graphics memory' : 'a model another app loads'} hands Buddy's moves to a connected assistant with no restart`, async t => {
+    const agent = new FakeFlammeRouge();
+    const released = [];
+    const player = {
+      ...modelPlayer, provider: 'Ollama', name: 'test-model',
+      pick: async () => assert.fail('the local model is not asked once the assistant has taken over'),
+      release: async report => { released.push(true); report('Buddy unloaded test-model from Ollama to free graphics memory.'); },
+    };
+    let readings = 0;
+    let listings = 0;
+    const started = await launch(t, tableHandler(agent), {
+      argv: ['--local'],
+      measure: async () => (cause === 'memory' && readings++ > 0 ? short : plenty),
+      listLoaded: async () => (cause === 'model' && listings++ > 0 ? [{ provider: 'LM Studio', name: 'gpt-oss-20b' }] : []),
+      strain: { checkEveryMs: 0 },
+      selectPlayer: async () => player,
+    });
+    const assistant = scriptedAssistant(t, started.brainFile);
+    await until(() => joined(started.lines, 'test model'), 'the join');
+    await connectAssistant(started.brainFile);
+    const stopHuman = driveHuman(t, agent, started.stdin, started.lines);
+    await until(() => assistant.answered >= 2, 'the assistant playing');
+    stopHuman();
+    started.stdin.write('stop\n');
+    assert.equal(await started.run, 0);
+    const why = cause === 'memory' ? 'The graphics card has less than 1 GB free' : 'Another app has loaded gpt-oss-20b in LM Studio';
+    assert.ok(started.lines.includes(`${why}, so Buddy will release its local model and hand its moves to the desktop assistant for the rest of this game.`), started.lines.join('\n'));
+    assert.equal(released.length, 1, 'released once, not again when Buddy stops');
+    assert.ok(started.lines.includes(privacy));
+    assert.ok(!started.lines.some(line => /^Buddy paused/.test(line)), 'no pause: the assistant took over');
+  });
+}
+
+test('mid-game without an assistant Buddy pauses and offers to connect one or use baseline, and baseline releases its model', async t => {
+  const agent = new FakeFlammeRouge();
+  const released = [];
+  let readings = 0;
+  const started = await launch(t, tableHandler(agent), {
+    argv: ['--local'], measure: async () => (readings++ > 0 ? short : plenty),
+    selectPlayer: async () => ({ ...modelPlayer, provider: 'Ollama', name: 'test-model', release: async () => { released.push(true); } }),
+  });
+  await until(() => joined(started.lines, 'test model'), 'the join');
+  started.stdin.write('start\n');
+  await until(() => agent.phase === 'placement', 'the start');
+  started.stdin.write('ready\n');
+  await until(() => started.lines.some(line => /type baseline to carry on with the rules-based player\.$/.test(line)), 'the pause');
+  assert.ok(started.lines.includes('Buddy paused because the graphics card has less than 1 GB free, and the game can freeze when it runs out. ' +
+    'Connect a desktop assistant such as Claude or ChatGPT and type resume to let it take over, or type baseline to carry on with the rules-based player.'), started.lines.join('\n'));
+  started.stdin.write('baseline\n');
+  await until(() => started.lines.includes('Buddy will use the rules-based player for the rest of this game.'), 'the switch');
+  await until(() => released.length === 1, 'the release');
+  started.stdin.write('stop\n');
+  assert.equal(await started.run, 0);
+  assert.equal(released.length, 1);
+});
+
+// Freeing at start-up (The User's addendum): a model that was already loaded, that Buddy tried and dropped, is
+// freed when Buddy moves to the assistant, with permission, before the assistant's first move.
+test('moving to an assistant at start-up frees an already-loaded model Buddy tried, only with permission', async t => {
+  for (const argv of [['--local', '--may-unload-models'], ['--local']]) {
+    const events = [];
+    const restores = [];
+    let brainFile;
+    const used = {
+      provider: 'LM Studio', name: 'qwen3-4b-instruct-2507',
+      free: async ({ report, measure }) => {
+        events.push(['free', typeof measure]);
+        report('Buddy unloaded qwen3-4b-instruct-2507 from LM Studio. The graphics card has 20 GB free now, 2 GB more than before.');
+        return async options => { restores.push(options.permitted); };
+      },
+    };
+    const started = await launch(t, tableHandler(new FakeFlammeRouge()), {
+      argv, measure: async () => plenty,
+      selectPlayer: async () => {
+        await connectAssistant(brainFile);
+        return { refused: false, used: [used] };
+      },
+    }).then(result => {
+      brainFile = result.brainFile;
+      return result;
+    });
+    await until(() => joined(started.lines, 'desktop assistant'), 'the join');
+    events.push(['joined']);
+    started.stdin.write('stop\n');
+    assert.equal(await started.run, 0);
+    if (argv.length === 2) {
+      assert.deepEqual(events, [['free', 'function'], ['joined']]);
+      assert.deepEqual(restores, [true], 'offered back when Buddy stops, at once with the permission');
+      const at = text => started.lines.findIndex(line => line.startsWith(text));
+      assert.ok(at('Buddy unloaded qwen3-4b-instruct-2507') < at('Buddy will use a desktop assistant'), started.lines.join('\n'));
+    } else {
+      assert.deepEqual(events, [['joined']]);
+      assert.ok(started.lines.includes('Buddy left qwen3-4b-instruct-2507 loaded in LM Studio. To let Buddy unload a model it was using when it moves to an assistant, ' +
+        'start with --may-unload-models or set TTS_BUDDY_MAY_UNLOAD=1.'), started.lines.join('\n'));
+    }
+  }
+});
+
+test('mid-game the model is unloaded before the assistant answers its first question', async t => {
+  const agent = new FakeFlammeRouge();
+  let readings = 0;
+  let answeredAtRelease;
+  let assistant;
+  const started = await launch(t, tableHandler(agent), {
+    argv: ['--local'], measure: async () => (readings++ > 0 ? short : plenty),
+    selectPlayer: async () => ({
+      ...modelPlayer, provider: 'Ollama', name: 'test-model', pick: async () => 'A',
+      release: async () => { answeredAtRelease = assistant.answered; },
+    }),
+  });
+  assistant = scriptedAssistant(t, started.brainFile);
+  await until(() => joined(started.lines, 'test model'), 'the join');
+  await connectAssistant(started.brainFile);
+  const stopHuman = driveHuman(t, agent, started.stdin, started.lines);
+  await until(() => assistant.answered >= 1, 'the assistant playing');
+  stopHuman();
+  started.stdin.write('stop\n');
+  assert.equal(await started.run, 0);
+  assert.equal(answeredAtRelease, 0, 'the unload came first');
 });

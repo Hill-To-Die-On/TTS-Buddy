@@ -66,11 +66,17 @@ Built on 11 November 2026. No real assistant has been connected yet, so everythi
 **How Buddy chooses its player.** It says which it chose and why, in one line:
 1. What was asked for: `--baseline`, `--assistant` or `TTS_BUDDY_MODEL`.
 2. A local model that fits without unloading anything and passes its sample turn.
-3. An assistant that is already connected.
+3. An assistant that is already connected. When another app's model takes the room and none is connected, Buddy says so, says how to connect one and waits up to 2 minutes (`baseline` gives the rules-based player).
 4. A local model that fits once another app's model is unloaded, only with the player's permission (built 12 November 2026, see [making room](resource-awareness.md#making-room)).
 5. The rules-based player.
 
 Buddy no longer stops when no local model can be used. It carries on down that list. An assistant comes before unloading another app's model because it costs the PC no graphics memory and leaves the other app alone. When Buddy picks it for that reason, it says "because no local model fits without unloading another app's model, and one is connected". A busy processor also rules out a large local model, which can leave the assistant as the best player. A game can be marked as needing an assistant, and Buddy then waits for one to connect. Signal Run and Flamme Rouge accept any player.
+
+**Taking over mid-game** (built 12 November 2026). While Buddy plays with its own local model, a card running short of graphics memory or a model another app loads moves Buddy's moves to a connected assistant from the next decision, with no restart. Buddy releases its local model and stays on the assistant for the rest of the game. With no assistant connected it pauses and offers to connect one and type resume, or to type baseline. The brain port now stays open beside a local model, and beside a model pinned with `TTS_BUDDY_MODEL`, so an assistant can connect at any time. See [moving to an assistant](resource-awareness.md#moving-to-an-assistant).
+
+`baseline` now works with a local model too, not only with an assistant, and unloads Buddy's model.
+
+Moving to an assistant, at start-up or mid-game, frees the local model Buddy was using before the assistant's first move: unloaded with the provider's own call, graphics memory read again, and one line saying how much was freed. A model that was loaded before Buddy started is freed only with the saved permission or a yes. See [freeing the model Buddy was using](resource-awareness.md#moving-to-an-assistant).
 
 When Buddy ends up with the rules-based player, a second line says how to connect an assistant: "To let a desktop assistant such as Claude or ChatGPT play instead, start Buddy with --assistant and connect it through the tool helper (node src\brain-mcp.js) or the question page. See docs/desktop-assistants.md."
 

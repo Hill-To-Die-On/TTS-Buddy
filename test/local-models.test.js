@@ -595,7 +595,7 @@ test('each game can supply its own start-up sample turns', async t => {
     [lmStudio + '/api/v1/models']: () => ({ models: [{ ...lmModel, loaded_instances: [{ id: 'loaded-1' }] }] }),
     [lmStudio + '/v1/chat/completions']: () => chatReply('A'),
   });
-  assert.equal(await selectLocalPlayer({ sampleTurns: [sample], report: line => logs.push(line), confirmDownload: assert.fail }), undefined);
+  assert.equal((await selectLocalPlayer({ sampleTurns: [sample], report: line => logs.push(line), confirmDownload: assert.fail })).choose, undefined);
   assert.match(logs.join('\n'), /failed the startup check \(missed the best answer\)/);
 });
 
@@ -659,7 +659,8 @@ test('a model that was already loaded when Buddy started is never unloaded', asy
     [lmStudio + '/api/v1/models/unload']: () => assert.fail('the player\'s own model must stay loaded'),
   });
   const player = await selectLocalPlayer({ hardware: freeCard(20), resources: defaultResources, report: line => logs.push(line), confirmDownload: async () => false });
-  assert.equal(player, undefined);
+  assert.equal(player.choose, undefined, 'no player');
+  assert.deepEqual(player.used.map(({ provider }) => provider), ['Ollama', 'LM Studio'], 'offered to free only with permission, later');
   assert.equal(requests.filter(({ body }) => body?.keep_alive === 0).length, 0);
   assert.deepEqual(unloadLines(logs), []);
 
@@ -923,4 +924,71 @@ test('no replacement is offered when unloading would not make room, or the model
   });
   const unslothOnly = await selectLocalPlayer({ hardware: freeCard(1), resources: defaultResources, confirmDownload: assert.fail });
   assert.equal(unslothOnly?.replace, undefined);
+});
+
+// Freeing a model (The User's addendum, 2026-11-12): unload it with the provider's own call, read graphics memory
+// again and say in one line how much was freed. All fakes.
+test('a model Buddy dropped at start-up is unloaded, then graphics memory is read again and the line says how much was freed', async t => {
+  const logs = [];
+  const readings = [freeCard(10), freeCard(7), freeCard(7.2), freeCard(9)];
+  const options = [];
+  mockServers(t, {
+    [lmStudio + '/api/v1/models']: () => ({ models: [lmModel] }),
+    [lmStudio + '/api/v1/models/load']: () => ({ status: 'loaded', instance_id: 'buddy-instance-3' }),
+    [lmStudio + '/v1/chat/completions']: () => chatReply('A'),
+    [lmStudio + '/api/v1/models/unload']: body => ({ instance_id: body.instance_id }),
+  });
+  await selectLocalPlayer({
+    hardware: freeCard(10), resources: defaultResources, report: line => logs.push(line), confirmDownload: assert.fail, sleep: async () => {},
+    measure: async given => { options.push(given); return readings.shift() ?? freeCard(9); },
+  });
+  assert.ok(logs.includes('Buddy unloaded qwen3-4b-instruct-2507 from LM Studio. The graphics card has 9 GB free now, 2 GB more than before.'), logs.join('\n'));
+  assert.ok(options.slice(1).every(given => given?.processorMs === 0), 'the readings around an unload take no processor sample');
+});
+
+test('a model that was already loaded and that Buddy tried is offered to free, and only free() unloads it', async t => {
+  const logs = [];
+  const requests = mockServers(t, {
+    [lmStudio + '/api/v1/models']: () => ({ models: [{ ...lmModel, loaded_instances: [{ id: 'player-instance', config: { context_length: 4096 } }] }] }),
+    [lmStudio + '/v1/chat/completions']: () => chatReply('A'),
+    [lmStudio + '/api/v1/models/unload']: body => ({ instance_id: body.instance_id }),
+    [lmStudio + '/api/v1/models/load']: () => ({ status: 'loaded', instance_id: 'player-instance-again' }),
+  });
+  let free = 10;
+  const result = await selectLocalPlayer({
+    hardware: freeCard(10), resources: defaultResources, confirmDownload: assert.fail, sleep: async () => {},
+    measure: async () => freeCard(free),
+  });
+  assert.equal(result.choose, undefined);
+  assert.deepEqual(result.used.map(({ provider, name }) => [provider, name]), [['LM Studio', 'qwen3-4b-instruct-2507']]);
+  assert.equal(requests.filter(({ url }) => url.endsWith('/unload')).length, 0, 'selection never unloads a model it did not load');
+
+  const freeing = result.used[0].free({ report: line => logs.push(line), measure: async () => freeCard(free), sleep: async () => { free = 12; } });
+  const restore = await freeing;
+  assert.deepEqual(requests.filter(({ url }) => url.endsWith('/unload')).map(({ body }) => body), [{ instance_id: 'player-instance' }]);
+  assert.deepEqual(logs, ['Buddy unloaded qwen3-4b-instruct-2507 from LM Studio. The graphics card has 12 GB free now, 2 GB more than before.']);
+  await restore({ report: line => logs.push(line), permitted: true });
+  assert.deepEqual(requests.find(({ url, body }) => url.endsWith('/models/load') && body.model === lmModel.key).body, { model: lmModel.key, context_length: 4096 });
+});
+
+test('a loaded model Buddy plays with can be freed later, and a failed unload says so and returns nothing to restore', async t => {
+  const logs = [];
+  mockServers(t, {
+    [lmStudio + '/api/v1/models']: () => ({ models: [{ ...lmModel, loaded_instances: [{ id: 'player-instance' }] }] }),
+    [lmStudio + '/v1/chat/completions']: okChat,
+    [lmStudio + '/api/v1/models/unload']: () => new Response('busy', { status: 500 }),
+  });
+  const player = await selectLocalPlayer({ hardware: freeCard(20), resources: defaultResources, confirmDownload: assert.fail });
+  assert.equal(player.release, undefined);
+  assert.deepEqual([player.borrowed.provider, player.borrowed.name], ['LM Studio', 'qwen3-4b-instruct-2507']);
+  assert.equal(await player.borrowed.free({ report: line => logs.push(line) }), undefined);
+  assert.deepEqual(logs, ['Buddy could not unload qwen3-4b-instruct-2507 from LM Studio (HTTP 500). Unload it there yourself if you don\'t need it.']);
+
+  mockServers(t, {
+    [lmStudio + '/api/v1/models']: () => ({ models: [lmModel] }),
+    [lmStudio + '/api/v1/models/load']: () => ({ status: 'loaded', instance_id: 'buddy-4b' }),
+    [lmStudio + '/v1/chat/completions']: okChat,
+  });
+  const own = await selectLocalPlayer({ hardware: freeCard(20), resources: defaultResources, confirmDownload: assert.fail });
+  assert.equal(own.borrowed, undefined, 'a model Buddy loaded is released, not borrowed');
 });
