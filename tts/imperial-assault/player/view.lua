@@ -38,7 +38,7 @@ local function goalsFor(match, side)
   end
   local alive = {}
   for _,id in ipairs(targets) do
-    local f = match.s.figures[id]
+    local f = IATactics.thing(match.s, id)
     if not f or f.alive then alive[#alive+1] = id end
   end
   if side=='rebel' then g.destroy = alive else g.protect = alive end
@@ -49,9 +49,9 @@ function V.of(match, side)
   local s = match.s
   local v = {side=side, round=s.round, threat=s.threat, threatLevel=s.threatLevel, goals=goalsFor(match, side), objects={},
     locked={}}
-  for id,o in pairs(match.objects or {}) do
-    local f = s.figures[id]
-    if f and f.alive then v.objects[id] = {kind=o.kind, health=f.unit.health} end
+  for _,id in ipairs(s.objectOrder or {}) do
+    local o = s.objects[id]
+    if o.alive then v.objects[id] = {kind=o.kind, health=o.unit.health, damage=o.damage} end
   end
   v.points = {}
   for _,p in ipairs(match.mission.map.points or {}) do

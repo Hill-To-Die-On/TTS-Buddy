@@ -84,3 +84,4 @@ Started 12 November 2026.
   - check that the mod's tracker functions answer when called as Black.
 
   This needs host TTS with Imperial Assault 3D loaded, as the test VM can't run it. The driver for it is ready (outside Git): it installs the agent, sends requests and runs read-only probes through the editor port.
+- **ia-player, later on 12 November 2026:** the Rebel Buddy (`IARebel`): Buddy plays one hero beside a person, proposes before moving or using the person's hero or spending shared credits, and makes its own hero's stage choices. API in `tts/imperial-assault/player/README.md` for ia-agent. Aftermath, two heroes (a scripted person and the Rebel Buddy): the Rebels won 0 of 60. Three scripted heroes: 15% (the Empire 85.0%). The match now uses the tactics' objects and per-side door locks.
