@@ -1,6 +1,6 @@
 # Imperial Assault: rules the logic must cover
 
-**Trust: checked against the Rules Reference Guide and the FAQ (12 November 2026).** Written 11 November 2026 for the tactics engine (`tts/imperial-assault/tactics/`) and the mission scripts, and settled the next day from The User's own copies of the Rules Reference Guide and the official FAQ (version 2.1.1), with the condition cards printed in the Learn to Play and Return to Hoth books. Each rule has an id, Buddy's own statement of it, a test position, the expected result, and its source:
+**Trust: checked against the Rules Reference Guide and the FAQ (12 November 2026).** Written 11 November 2026 for the tactics engine (`tts/imperial-assault/tactics/`) and the mission scripts, and settled the next day from The User's own copies of the Rules Reference Guide and the official FAQ (version 2.1.1), with the condition cards printed in the Learn to Play and Return to Hoth books, and the Hidden and Bleeding cards read on cards.boardwars.eu (a gallery of every card). Each rule has an id, Buddy's own statement of it, a test position, the expected result, and its source:
 
 - **RRG**: the Rules Reference Guide says so (entry named), or one of its appendix examples (numbered as there);
 - **FAQ**: the FAQ rules it, and it takes precedence;
@@ -96,9 +96,9 @@ Positions use the map format in `maps/FORMAT.md`. `yard` is the original practic
 | Id | Rule | Test position | Expected | Source |
 | --- | --- | --- | --- | --- |
 | C1 | Focused: the figure's next attack or attribute test must add a green die; then the condition goes. | Focused attacker. | One extra green die; focused removed after the attack. | RRG: Focus |
-| C2 | Hidden: attacks against the figure have 2 less accuracy; its own attack gains 1 surge, and hidden goes after it attacks. | Hidden defender at distance 4, accuracy 5. | Miss. | open: the Hidden card is in none of The User's books |
+| C2 | Hidden: attacks against the figure have 2 less accuracy; its own attack gains 1 surge, and hidden goes after it attacks. | Hidden defender at distance 4, accuracy 5. | Miss. | card: Hidden (The Bespin Gambit), read on cards.boardwars.eu |
 | C3 | Stunned: the figure can't attack or leave its square of its own accord; an action discards it. | Stunned figure tries to move. | Refused; an action discards it. | card (Learn to Play) |
-| C4 | Bleeding: after each action the figure suffers 1 strain (damage for a figure with no endurance left); an action discards it. | Bleeding stormtrooper moves. | 1 damage. | open, but matching Legends of the Alliance's version of the card |
+| C4 | Bleeding: in its own activation, after each action other than the one that discards it, the figure suffers 1 strain (damage for a figure with no endurance left, or past it). Discarding it is a special action, so once an activation. | Bleeding stormtrooper moves. | 1 damage. | card: Bleeding (Core Set), read on cards.boardwars.eu |
 | C5 | Weakened: 1 fewer surge when attacking, 1 fewer evade when defending (applied before the defender's own abilities); discarded at the end of the figure's own activation. | Weakened attacker. | Its only surge is lost. | card (Return to Hoth); FAQ for the timing |
 | C6 | A figure can't have two of the same condition. | Stun a stunned figure. | No change. | RRG: Conditions |
 
@@ -161,8 +161,6 @@ Tested in `test/ia-tactics-abilities.lua` (and `test/ia-tactics.lua` for Mobile 
 
 ## Still to settle
 
-- **Hidden** (C2): the condition card is not in any of The User's books; Buddy's reading stands.
-- **Bleeding** (C4): its own card is not either, though Legends of the Alliance's version agrees with Buddy's.
 - **Interior spaces** for Massive figures, once maps mark interior tiles.
 - Which push squares and which Last Stand figure a player chooses: both are fixed choices for now (nearest, first), where the guide lets a player choose.
-- Hero starting weapons and attribute dice, from the class decks and hero sheets.
+- Hero attribute dice, from the hero sheets. (The starting weapons are read: Infantry Rifle, Vibro-Ax and Plasteel Staff, from their class cards on cards.boardwars.eu, in `tactics/units.lua`.)

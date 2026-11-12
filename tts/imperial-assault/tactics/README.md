@@ -2,7 +2,7 @@
 
 The tactical rules for Imperial Assault: movement, line of sight, counting spaces, attacks, conditions, card abilities, activations and rounds, placing, deploying and reinforcing, attribute tests, and the list of legal choices. Pure Lua with no Tabletop Simulator calls, Lua 5.2 compatible, like the Flamme Rouge and Horrified rules. The rules decide what is legal and what happens; a player (Buddy or a person) only chooses from `IATactics.legal(state)`, and `IATactics.chooser(state)` says whose choice it is.
 
-**Trust: checked against the books.** Settled on 12 November 2026 against The User's copies of the Rules Reference Guide and the official FAQ, with the condition cards printed in the Learn to Play and Return to Hoth books, in our own words (the extracted text is kept in The User's library, `TTS Buddy/rules-text`, never in Git). The dice faces come from the mod's own dice table and the unit numbers from the cards (below). `../rules-coverage.md` gives every rule its source and test; two readings are still open (Hidden and Bleeding, whose cards aren't in the books).
+**Trust: checked against the books.** Settled on 12 November 2026 against The User's copies of the Rules Reference Guide and the official FAQ, with the condition cards printed in the Learn to Play and Return to Hoth books and the Hidden and Bleeding cards read on cards.boardwars.eu, in our own words (the extracted text is kept in The User's library, `TTS Buddy/rules-text`, never in Git). The dice faces come from the mod's own dice table and the unit numbers from the cards (below). `../rules-coverage.md` gives every rule its source and test.
 
 Missions are not here. When to deploy, objectives, briefings and win conditions belong to the mission script, which calls `deploy`, `reinforce`, `place` and `test`, hooks the end of each round, and reads what happened from `state.log`.
 
@@ -27,6 +27,7 @@ Tests, all Lua suites run with Fengari:
 | `test/ia-tactics-attack.lua` | `Imperial Assault attack tests passed` | dice, attacks, surges, conditions, damage, wounding |
 | `test/ia-tactics-coverage.lua` | `Imperial Assault rules coverage tests passed` | one test for each rule id in `../rules-coverage.md`, on its own position, mostly on the training yard |
 | `test/ia-tactics-abilities.lua` | `Imperial Assault ability tests passed` | rerolls, Cleave, card abilities, Self-Destruct, attribute tests, Massive pushing, large targets |
+| `test/ia-tactics-aftermath.lua` | `Imperial Assault Aftermath tests passed` | Aftermath's real grid: the Storage Room shelf (a blocking edge) against moving, sight, counting and adjacency; the two-square door as the only way indoors; a door locked to one side; attacking terminals and doors; ten seeded playthroughs of the mission to an ending its tracker declares, checked after every choice, with both a Rebel and an Imperial win (about 30 seconds) |
 | `test/ia-units.lua` | `Imperial Assault unit card tests passed` | every unit number against its card; recovering damage, printed accuracy and block, Bleed on every attack, Assault, Awkward |
 | `test/ia-tactics-skirmish.lua` | `10 seeded Imperial Assault skirmishes passed` | ten seeded skirmishes to the end with random legal choices (about 45 seconds) |
 
@@ -34,16 +35,17 @@ Tests, all Lua suites run with Fengari:
 
 Maps are written in **Buddy's map format, `../maps/FORMAT.md`**, and read through its loader `IAMap`. `IATactics.buildMap` is a thin adapter: it takes a definition as given to `IAMap.define` (only `rows` is required) and builds the rules' own map. `IATactics.new{map=IAMap.maps['training-yard'], ...}` works as it is.
 
-Two additions this engine asked for are in FORMAT.md and checked by `IAMap.validate`:
+Three additions this engine asked for are in FORMAT.md and checked by `IAMap.validate`:
 - `impassable = {'9,6 S', '10,6 S'}`: impassable edges, such as a railing or a ledge. They stop movement but not sight, and the squares stay adjacent.
+- `blocked = {'6,3 S'}`: blocking edges, blocking terrain along one edge of a space (Aftermath's Storage Room shelf). They act as walls for movement, sight, counting spaces and adjacency, except that Mobile and Massive figures may move across them.
 - A door's `at` may be a list, `{'5,2 S', '6,2 S'}`, for a door wider than one square.
 
 How the rules read a map:
 - Squares are `(x, y)` from `(1, 1)` at the north-west. Corners are `(x, y)` from `(0, 0)`; square `(x, y)` spans corners `(x-1, y-1)` to `(x, y)`. Sight lines run between corners.
-- A wall, a closed door or the map edge stops movement, adjacency, counting and sight. An impassable edge stops movement only.
-- Terminals, crates, mission tokens and objectives can be interacted with from their own square or next to it. By the guide no object but a door blocks movement or sight; a point with `blocks=true` is honoured as the map's (or mission's) own rule, so no figure may enter its square. The training yard marks its terminals so; that mark should go (a note for the maps session). Entrances and deployment points are kept for deploying.
+- A wall, a closed door or the map edge stops movement, adjacency, counting and sight. A blocking edge does too, but Mobile and Massive figures may move across it. An impassable edge stops movement only. At a corner, blocking edges count as obstacles just as walls do.
+- Terminals, crates, mission tokens and objectives can be interacted with from their own square or next to it. By the guide no object but a door blocks movement or sight; a point with `blocks=true` is honoured as the map's (or mission's) own rule, so no figure may enter its square. Entrances and deployment points are kept for deploying.
 - Figures stand on an anchor square (their north-west square) with a footprint `w` by `h`. Position keys are `'x,y'` for small figures and `'x,y:wxh'` otherwise.
-- Not in the map data yet: interior spaces (Massive figures can't enter them in a campaign), and blocking terrain on a single edge (it would act as a wall for movement and sight).
+- Not in the map data yet: interior spaces (Massive figures can't enter them in a campaign).
 
 ## Using it
 
@@ -58,7 +60,9 @@ IATactics.act(s, choices[1], {random=myRandom, endOfRound=missionEndOfRound})
 assert(IATactics.check(s) == nil)                          -- nil means the state is legal
 ```
 
-Choice types: `activate`, `move`, `spend`, `strain`, `attack` (with `space` for a large target, and `with`/`remove` for Precise Strike), `reroll`, `surges`, `cleave`, `interact`, `rest`, `recover`, `special` (with `target` or `to`), `ordered`, `followAttack` (the attack in a Charge or Pounce), `endOfRound` (Self-Destruct), `end`; described at the top of `rules.lua`. Also: `reach`, `sight`, `distance`, `adjacent`, `targets`, `attackChoices`, `place`, `deploy`, `reinforce`, `test`, `heroesDown`, `addGroup`, `point`, `copy`, `lastSide`, `chooser`. `random(n)` returns 1 to n. `endOfRound(s, round)` runs during the status phase, after threat rises and cards are readied, for the deploy-and-reinforce step and the mission's end-of-round rules; the Imperial player's end-of-round abilities come after it. `s.allow` lists the tokens Imperial figures may interact with in a campaign (`true`) and the doors a mission locks to them (`false`).
+Choice types: `activate`, `move`, `spend`, `strain`, `attack` (with `space` for a large target, and `with`/`remove` for Precise Strike), `reroll`, `surges`, `cleave`, `interact`, `rest`, `recover`, `special` (with `target` or `to`), `ordered`, `followAttack` (the attack in a Charge or Pounce), `endOfRound` (Self-Destruct), `end`; described at the top of `rules.lua`. Also: `reach`, `sight`, `distance`, `adjacent`, `targets`, `attackChoices`, `place`, `deploy`, `reinforce`, `test`, `heroesDown`, `addGroup`, `point`, `copy`, `lastSide`, `chooser`. `random(n)` returns 1 to n. `endOfRound(s, round)` runs during the status phase, after threat rises and cards are readied, for the deploy-and-reinforce step and the mission's end-of-round rules; the Imperial player's end-of-round abilities come after it. `s.allow` lists the tokens Imperial figures may interact with in a campaign (`true`) and the doors a mission locks (`false`, to everyone); a table keyed by side, `{imperial=false}`, settles it for that side only, as in Aftermath's rule that Imperial figures can't open doors.
+
+Objects a mission lets figures attack (Attacking Objects): `addObject(s, {id, kind, at={x,y} or door=doorId, health, defence, by='rebel', blockBeside={side='imperial', amount=1}})`. A terminal stands on its square; a door stands on the squares beside it and can be attacked only from one of them (or beside one, with Reach). Melee attacks reach an object beside or under the attacker, ranged ones need sight and at least 1 accuracy. Conditions don't apply to objects. `thing(s, id)` returns a figure or an object. A destroyed object logs `destroyed`, and a destroyed door opens and logs `doorOpened` (cause `destroyed`), so a mission tracker hears both.
 
 ## Rules covered by passing tests
 
@@ -66,6 +70,7 @@ Every rule id in `../rules-coverage.md` has a test in `test/ia-tactics-coverage.
 - **Movement**: hostile figures costing 1 more to enter and nothing for being next to them; walls, closed doors, impassable edges; diagonals past single walls and squares but not their intersections; Mobile and Massive; large figures sliding and turning.
 - **Line of sight**: the guide's appendix examples 2 to 17 as small positions; lines crossing a wall, along it, past its end, from and to corners in its middle; lines between figures; round the inside corner of an L-shaped room; large targets by square; Massive figures; the quick wall test checked against the general one in 9,280 cases.
 - **Attacks**: every affordable set of surge abilities, costs over 1, pierce from the weapon and from surges, Blast, Cleave, rerolls, defensive abilities, conditions only with damage, Recover on a miss.
+- **Blocking edges and objects**: on Aftermath's real grid, in `test/ia-tactics-aftermath.lua`.
 - **Legal choices**: every offered choice accepted and leaving a legal state, keys all different, illegal choices refused without changing anything; ten seeded skirmishes on two maps, random and aggressive, light and heavy, checked after every choice, with a seed replaying exactly.
 
 ## Rulings, from the Rules Reference Guide and the FAQ
@@ -83,9 +88,9 @@ Each of the readings that were open is now settled (12 November 2026). **Changed
 9. **Adjacency. Changed** (Adjacent; FAQ). Spaces sharing an edge or corner, unless the edge is a wall, blocking terrain or a door, or the corner is a diagonal intersection of walls and blocking terrain. Adjacent figures always see each other; figures either side of a wall's end see each other but aren't adjacent (example 6).
 10. **Reach. Kept** (Reach): needs line of sight, up to 2 spaces, no accuracy. The FAQ adds objects.
 11. **Stunned. Changed** (its card, in the Learn to Play): no attacks, and no leaving its square of its own accord; an action discards it. Other actions are allowed; an ordered stunned figure may only stay.
-12. **Bleeding. Kept, still open**: after each action, 1 strain (damage past endurance or with none); an action discards it. Its card isn't in the books; Legends of the Alliance's version agrees.
+12. **Bleeding. Confirmed, tightened** (the Bleeding card, Core Set, read on cards.boardwars.eu): in the figure's own activation, after each action but the discard, 1 strain (damage past endurance or with none). The discard is a special action, so once an activation; an ordered move or attack in another figure's activation costs nothing.
 13. **Weakened. Changed** (its card, in Return to Hoth; FAQ for timing): 1 fewer surge attacking, 1 fewer evade (not block) defending, applied before the defender's own abilities; discarded at the end of the figure's own activation, not by an action.
-14. **Hidden. Kept, still open**: 2 less accuracy against it, a surge on its own attack, gone after it attacks. Its card isn't in any of The User's books.
+14. **Hidden. Confirmed** (the Hidden card, The Bespin Gambit, read on cards.boardwars.eu): 2 less accuracy against it, a surge on its own attack, gone after it attacks.
 15. **What needs damage. Changed in part** (Conditions, Focus, Miss, Recover). Conditions, Blast and Cleave need the target to suffer damage, Focus included (a beneficial condition, applied to the attacker); Recover (strain or damage) works even on a miss.
 16. **Blast. Kept, refined** (Blast, Large Figures): every figure next to the targeted square, friend or foe, not reduced by block; for a large target, never the target itself.
 17. **Heroes recovering strain. Kept** (Surges): a hero may spend 1 surge to recover 1 strain, once an attack.
@@ -101,7 +106,7 @@ Each of the readings that were open is now settled (12 November 2026). **Changed
 
 Built from what the guide defines (each test-first, in `test/ia-tactics-abilities.lua`): rerolls (Squad Training, Targeting Computer, Cower, Foresight), Cleave, attribute tests, Sentinel, Vengeance, Last Stand, Cunning, Rage, Havoc Shot, Precise Strike, Charge, Pounce, Executive Order's attack, the skirmish Order, Self-Destruct, Tripod, Non-Sentient, Lone Wolf, Massive pushing.
 
-Simplified, for now: a Massive figure's pushed victims go to the nearest square (ties north then west), and Last Stand focuses the first figure of the group, where the guide lets a player choose; Charge moves with movement points equal to speed. Not covered yet: pushing by abilities, command cards, class and agenda cards, hazardous terrain, interior spaces, and hero weapons and attribute dice (in the class decks and hero sheets, not read yet).
+Simplified, for now: a Massive figure's pushed victims go to the nearest square (ties north then west), and Last Stand focuses the first figure of the group, where the guide lets a player choose; Charge moves with movement points equal to speed. Not covered yet: pushing by abilities, command cards, class and agenda cards, hazardous terrain, interior spaces, hero attribute dice (on the hero sheets, not read yet), and class cards beyond the starting weapons.
 
 ## The dice: memory against the mod
 
@@ -133,16 +138,15 @@ Read on 12 November 2026 from the deployment cards and hero sheets in the mod's 
 | Elite E-Web Engineer | 1 | 8 | 7 | 3 | black, +1 block | ranged blue, red, yellow, +3 accuracy | recover 2 damage; +2 damage | Assault, Tripod (built) |
 | Nexu | 1 | 4 | 6 | 6 | white | melee red, green, always Bleed | Cleave 1; pierce 2 | Mobile, Pounce, Cunning, Non-Sentient (built) |
 | AT-ST (elite only) | 1 | 14 | 15 | 4 | black, black | ranged blue, red, red, +3 accuracy | blast 2; pierce 2 | Massive, Awkward, Targeting Computer (built) |
-| Fenn Signis | hero | | 12, endurance 4 | 4 | black | weapon to confirm | | Havoc Shot, Lone Wolf (healthy side only) (built) |
-| Gaarkhan | hero | | 14, endurance 4 | 4 | black | weapon to confirm | | Charge, Rage (built) |
-| Diala Passil | hero | | 12, endurance 5 | 4 | white | weapon to confirm | | Precise Strike, Foresight (built) |
+| Fenn Signis | hero | | 12, endurance 4 | 4 | black | Infantry Rifle: ranged blue, green | +1 damage; +1 accuracy | Havoc Shot, Lone Wolf (healthy side only) (built) |
+| Gaarkhan | hero | | 14, endurance 4 | 4 | black | Vibro-Ax: melee red, yellow | pierce 1; Cleave 1 | Charge, Rage (built) |
+| Diala Passil | hero | | 12, endurance 5 | 4 | white | Plasteel Staff: melee green, yellow, Reach | stun; +1 damage | Precise Strike, Foresight (built) |
 
-Costs are the deployment cost with the reinforcement cost in brackets; a group of one has no reinforcement cost printed. Wounded sides: Fenn and Gaarkhan endurance 3, speed 3; Diala endurance 4, speed 3.
+Costs are the deployment cost with the reinforcement cost in brackets; a group of one has no reinforcement cost printed. Wounded sides: Fenn and Gaarkhan endurance 3, speed 3; Diala endurance 4, speed 3. The heroes' starting weapons were read from their class cards on cards.boardwars.eu on 12 November 2026.
 
 What the first draft had wrong: the probe droid's speed, dice, surges and Self-Destruct (an end-of-round effect, not an action); the royal guard's health, speed, Reach, surges and abilities; the E-Web's cost, speed, passive accuracy, surges and Assault; the nexu's cost, dice, Mobile and surges; the AT-ST's second defence die, dice, passive accuracy and surges; the officer's focus surge; the elite stormtrooper's accuracy; Squad Training (the attacker must be next to another friendly Trooper, not the target); Gaarkhan's and Diala's health; reinforcement costs on groups of one.
 
 Still open:
-- **Hero attacks.** The starting weapons are in the hero class decks, whose card sheets are not cached; they cache when the class decks are taken out on the table once.
 - **Base sizes** are not printed on the cards. The mod's own script gives the nexu 2 by 2, the AT-ST 2 by 3 and the E-Web 1 by 2, which look like token sizes, not bases; `units.lua` keeps the nexu at 2 by 1 and the AT-ST at 2 by 2.
 - **Recovering damage on a miss** is settled: Recover works even on a miss (Miss, Recover).
 - **Printed block** (`block=1`, the elite E-Web) is read as adding to its defence results when it defends.

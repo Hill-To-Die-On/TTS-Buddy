@@ -3,7 +3,7 @@
 -- on 12 November 2026 (viewed only; nothing copied). A unit with confirmed= matches its card; confirm= says what is
 -- still open. Ability text is our own short summary, never the card's wording. Test: test/ia-units.lua.
 --
--- A unit (one deployment card, or one hero sheet with its starting weapon):
+-- A unit (one deployment card, or one hero sheet with its starting weapon, read from its class card: weapon, weaponFrom):
 --   name, side ('imperial' or 'rebel'), confirmed (where the numbers were checked), confirm (what is still open)
 --   health, speed, defence (list of defence dice colours), block = n added to its defence results (printed passive)
 --   size = {w, h} in squares (left out for small figures)
@@ -14,7 +14,7 @@
 --             surges={...}}
 --     each surge ability costs cost surges (1 if left out) and may give any of:
 --       damage=n, accuracy=n, pierce=n, blast=n, heal=n (the attacker recovers n damage),
---       recover=n (strain, heroes only), cleave=n (not built), stun=true, bleed=true, weaken=true,
+--       recover=n (strain, heroes only), cleave=n, stun=true, bleed=true, weaken=true,
 --       focus=true (the attacker becomes focused)
 --   abilities = { {id=, text=, implemented=false} }    -- keyword and card abilities
 --     an ability with action=true is a special action (repeatable like any action but attack); effect names the rule that runs it
@@ -27,7 +27,7 @@ local T = IATactics
 local CARD = 'deployment card in the mod cache, 12 November 2026'
 local SHEET = 'hero sheet, both sides, in the mod cache, 12 November 2026'
 local BASE = 'base size: not printed on the card'
-local WEAPON = 'starting weapon: its class deck is not cached yet, so the attack is drafted from memory'
+local WEAPON = 'starting weapon: its class card, read on cards.boardwars.eu (a gallery of every card), 12 November 2026'
 
 local squadTraining = {id='squad-training', implemented=true,
   text='While attacking, if this figure is next to another friendly Trooper, it may reroll one attack die.'}
@@ -100,19 +100,19 @@ T.UNITS = {
       {id='awkward', implemented=true, text='Cannot attack figures next to it (attack.awkward).'}}},
 
   -- Heroes, with their starting weapon -------------------------------------------------------------------
-  fenn = {name='Fenn Signis', side='rebel', hero=true, confirmed=SHEET, confirm=WEAPON,
+  fenn = {name='Fenn Signis', side='rebel', hero=true, confirmed=SHEET, weapon='Infantry Rifle', weaponFrom=WEAPON,
     health=12, endurance=4, speed=4, defence={'black'}, wounded={endurance=3, speed=3},
-    attack={type='ranged', dice={'blue','green'}, surges={{cost=1, damage=1}, {cost=1, accuracy=2}}},
+    attack={type='ranged', dice={'blue','green'}, surges={{cost=1, damage=1}, {cost=1, accuracy=1}}},
     abilities={{id='havoc-shot', implemented=true, text='Pay 1 strain while attacking with a ranged weapon: the attack gains Blast 1.'},
       {id='lone-wolf', implemented=true, text='Healthy side only: at the end of its activation, with no friendly figure next to it, recovers 1 strain.'}}},
-  gaarkhan = {name='Gaarkhan', side='rebel', hero=true, confirmed=SHEET, confirm=WEAPON,
+  gaarkhan = {name='Gaarkhan', side='rebel', hero=true, confirmed=SHEET, weapon='Vibro-Ax', weaponFrom=WEAPON,
     health=14, endurance=4, speed=4, defence={'black'}, wounded={endurance=3, speed=3},
-    attack={type='melee', dice={'red','yellow'}, surges={{cost=1, damage=1}, {cost=1, stun=true}}},
+    attack={type='melee', dice={'red','yellow'}, surges={{cost=1, pierce=1}, {cost=1, cleave=1}}},
     abilities={{id='charge', action=true, effect='charge', strain=2, implemented=true, text='Special action, 2 strain: move up to its speed, then may attack with a melee weapon.'},
       {id='rage', implemented=true, text='After an attack on it in which it suffered 3 or more damage, it becomes focused.'}}},
-  diala = {name='Diala Passil', side='rebel', hero=true, confirmed=SHEET, confirm=WEAPON,
+  diala = {name='Diala Passil', side='rebel', hero=true, confirmed=SHEET, weapon='Plasteel Staff', weaponFrom=WEAPON,
     health=12, endurance=5, speed=4, defence={'white'}, wounded={endurance=4, speed=3},
-    attack={type='melee', dice={'green','yellow'}, reach=true, surges={{cost=1, damage=1}, {cost=1, stun=true}}},
+    attack={type='melee', dice={'green','yellow'}, reach=true, surges={{cost=1, stun=true}, {cost=1, damage=1}}},
     abilities={{id='precise-strike', implemented=true,
       text='Pay 2 strain when declaring a melee attack: remove one die from the defence pool. Once an activation.'},
       {id='foresight', implemented=true, text='Pay 1 strain while defending: reroll one defence die.'}}},

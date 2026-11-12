@@ -329,10 +329,10 @@ do -- I2: a hero on the crate's square takes it
   activate(s, 'h'); must(T.act(s, {type='interact', target='crate-5,7'}))
   eq(s.tokens['crate-5,7'].active, false); eq(last(s, 'interact').kind, 'crate')
 end
-do -- I3: the red terminal is used from beside it, and reported. (The yard marks it blocks=true, so no one may stand on
-   -- it there; by the guide terminals never block movement or sight, so that mark is the map's own rule.)
+do -- I3: the red terminal is used from beside it, and reported; by the guide terminals never block movement or sight,
+   -- so the yard's terminal squares can be stood on.
   local s = game(YARD, {fig('h','rebel',9,2,HERO), fig('i','imperial',12,4)})
-  eq(T.reach(s, 'h', 1)['10,2'], nil, 'the yard\'s blocks=true')
+  eq(T.reach(s, 'h', 1)['10,2'].cost, 1, 'the yard\'s red terminal can be stood on')
   local plain = game({rows={'....'}, points={{kind='terminal', id='t', at='2,1'}}}, {fig('h','rebel',1,1,HERO), fig('i','imperial',4,1)})
   eq(T.reach(plain, 'h', 1)['2,1'].cost, 1, 'an ordinary terminal can be stood on (Terminal Tokens)')
   eq(T.sight(plain, 'h', 'i'), true, 'and does not block sight')

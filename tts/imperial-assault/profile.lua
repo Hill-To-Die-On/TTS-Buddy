@@ -151,8 +151,9 @@ IAProfile = {
     flatImage = {tile='6f1cdc', bag='466484', note='a flat image of the map kept as a fallback in the Maps bag; not cached'},
     how = 'story card, map table entry and the Core 3D bag', sure = 'high',
     note = 'the map model is built from tile models with a door, three terminals, three crates and other markers attached; see maps/aftermath-placement.lua',
-    mission = 'missions/aftermath.lua, drafted 12 November from the mission entry in the Learn to Play guide',
-    grid = 'not yet: the map model and its tile models cache only when the Aftermath story card\'s button loads the map',
+    mission = 'missions/aftermath.lua, drafted 12 November from the mission entry in the Learn to Play guide and checked against the Core Campaign Guide',
+    grid = {file='maps/aftermath.lua', from='the mission map in the Core Campaign Guide (page 4), read 12 November', placed=false,
+      note='the grid exists, and the tactics engine plays the mission on it, but it is not placed on the TTS table yet: the mod\'s 3D Aftermath model does not match the guide\'s layout (its markers fit the grid under no turn, mirror or shift, and its tiles differ), so squares cannot be mapped to table positions until a live load is lined up; see the grid file\'s alignment note'},
   },
 
   notebook = {'Notes', 'Author', 'LOTA', 'Cleanup', 'Mission Setup', 'Conditions', 'Color Matters', 'Fog of War', 'Rebel Upgrade Stage', 'Button on cards', 'Tutorial', 'Timer', 'Unwounding', 'Second Activation Token'},

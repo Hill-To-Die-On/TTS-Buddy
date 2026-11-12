@@ -1,6 +1,6 @@
 # Imperial Assault: Buddy's rule sheet for the core game
 
-**Trust: checked.** Written by Buddy on 11 November 2026, in Buddy's own words, and checked on 12 November against The User's copies of the Rules Reference Guide and the official FAQ, with the condition cards printed in the Learn to Play and Return to Hoth books. The books are the authority; the Rules Reference Guide wins over the Learn to Play, the FAQ wins over both, cards can override the guide, and mission rules override cards. The few points the books don't settle are marked *(open)*. [rules-coverage.md](rules-coverage.md) gives each rule a test position and its source.
+**Trust: checked.** Written by Buddy on 11 November 2026, in Buddy's own words, and checked on 12 November against The User's copies of the Rules Reference Guide and the official FAQ, with the condition cards printed in the Learn to Play and Return to Hoth books, and the Hidden and Bleeding cards read on cards.boardwars.eu. The books are the authority; the Rules Reference Guide wins over the Learn to Play, the FAQ wins over both, cards can override the guide, and mission rules override cards. [rules-coverage.md](rules-coverage.md) gives each rule a test position and its source.
 
 ## The game
 
@@ -83,9 +83,9 @@ The dice are four attack colours, red, blue, green and yellow, and two defence c
 ## Conditions
 
 - **Focused:** add a green die to the next attack or attribute test (it must be used then), then discard.
-- **Hidden:** attacks against the figure have 2 less accuracy; its own next attack gains a surge, and then hidden is discarded *(open: the card isn't in the books)*.
+- **Hidden:** attacks against the figure have 2 less accuracy; its own next attack gains a surge, and then hidden is discarded.
 - **Stunned:** the figure can't attack or leave its square of its own accord; it can spend an action to discard the condition.
-- **Bleeding:** after each action the figure suffers 1 strain (damage, for a figure with no endurance left) until it spends an action to discard the condition *(open: the card isn't in the books, but Legends of the Alliance agrees)*.
+- **Bleeding:** during its own activation, after each action other than discarding the condition, the figure suffers 1 strain (damage, for a figure with no endurance left). Discarding it is a special action, so once an activation.
 - **Weakened:** 1 fewer surge when attacking, 1 fewer evade when defending; discarded at the end of the figure's own activation.
 
 A figure never has two of the same condition.

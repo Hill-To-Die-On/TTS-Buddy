@@ -10,18 +10,19 @@
 --   rows   = {'..d.#', '.bx..'}   north row first; '.' floor, 'd' difficult, 'b' blocking, 'x' impassable, '#' none
 --   walls  = {'3,2 E'}            a wall on that side (N, E, S or W) of that square; the map edge needs none
 --   doors  = {{id='door-1', at='5,2 S', colour='red'}}   closed until opened
---   points = {{kind='terminal', id='terminal-red', at='10,2', blocks=true}, {kind='deployment', id='green', at='7,1'}}
--- Two additions the format does not have yet, proposed for FORMAT.md, in the same notation:
+--   points = {{kind='terminal', id='terminal-red', at='10,2'}, {kind='deployment', id='green', at='7,1'}}
+-- Three more from FORMAT.md, in the same notation:
 --   impassable = {'3,2 E'}        impassable edges (a railing or a ledge): they stop movement but not sight
+--   blocked = {'6,3 S'}           blocking edges (a shelf): like a wall, except that Mobile and Massive figures may cross
 --   a door's at may be a list, {'5,2 S', '6,2 S'}, for a door wider than one square
 -- What the rules make of it:
 --   Squares are (x, y), x from 1 at the west, y from 1 at the north. Corners are (x, y) too, from (0, 0) at the
 --   north-west: square (x, y) spans corners (x-1, y-1) to (x, y). Sight lines run between corners.
---   Edges: a wall (or closed door, or the map edge) stops movement, adjacency, counting spaces and sight; an
---   impassable edge stops movement only.
+--   Edges: a wall (or closed door, or the map edge) stops movement, adjacency, counting spaces and sight; a blocking
+--   edge does the same except that Mobile and Massive figures may move across it; an impassable edge stops movement only.
 --   Points: terminals, crates, mission tokens and objectives are things a figure can interact with (from its own
---   square or next to it). A point with blocks=true makes its square one no figure may enter, though sight passes
---   over it (UNSURE). Entrances and deployment points are kept for deploying figures.
+--   square or next to it). They never block; a point with blocks=true (a mission's own rule) makes its square one no
+--   figure may enter, though sight passes over it. Entrances and deployment points are kept for deploying figures.
 -- Figures stand on an anchor square (their top-left square) with a footprint w squares wide and h squares tall:
 --   1 by 1 for small figures, 2 by 1, 1 by 2 or 2 by 2 for large ones. A position key is 'x,y' for small figures and
 --   'x,y:wxh' for any other footprint.
@@ -116,6 +117,7 @@ function T.buildMap(def)
     if kind=='wall' then m.edges[edgeBetween(tonumber(x), tonumber(y), tonumber(x2), tonumber(y2))] = 'wall' end
   end
   for _,at in ipairs(def.impassable or {}) do m.edges[sideEdge(at)] = 'impassable' end
+  for _,at in ipairs(def.blocked or {}) do m.edges[sideEdge(at)] = 'blocking' end
   for _,d in ipairs(def.doors or {}) do
     assert(d.id and not m.doors[d.id], 'each door needs its own id')
     local door = {id=d.id, colour=d.colour, edges={}, open=d.open==true, squares={}}
@@ -152,17 +154,22 @@ function T.point(s, id)
   return nil
 end
 
--- What an edge is now, with doors as they stand in this state: 'wall', 'impassable' or nil.
+-- What an edge is now, with doors as they stand in this state: 'wall', 'blocking', 'impassable' or nil.
 function T.edgeKind(s, id)
   local door = s.map.doorOf[id]
   if door and not s.doors[door].open then return 'wall' end
   if door then return nil end
   return s.map.edges[id]
 end
+-- Does an edge of this kind stop something of this mode? A wall (or closed door, or the map edge) stops everything. A
+-- blocking edge (Blocking Terrain: blocking terrain on one edge of a space) stops movement, sight, counting and
+-- adjacency, but Mobile and Massive figures may cross it. An impassable edge stops movement only.
 local function blocks(kind, mode)
   if kind=='wall' then return true end
+  if kind=='blocking' then return mode~='free' end
   return kind=='impassable' and mode=='move'
 end
+T.edgeBlocks = blocks
 
 function T.square(s, x, y) return s.map.squares[key(x, y)] end
 
@@ -189,7 +196,6 @@ local function hardSquare(sq, mode)
   if sq.terrain=='blocking' then return true end
   return mode=='move' and sq.terrain=='impassable'
 end
-local function edgeMode(mode) return mode=='move' and 'move' or 'sight' end
 
 local function sgn(v) if v>0 then return 1 elseif v<0 then return -1 end return 0 end
 -- The guide's corner rule: a line (or a diagonal step) that passes through corner (cx, cy) in direction (dx, dy) is
@@ -205,7 +211,7 @@ local function obstacleList(s, cx, cy, mode)
   local out = {}
   for _,e in ipairs(cornerEdges(cx, cy)) do
     local kind = T.edgeKind(s, e[1])
-    if blocks(kind, edgeMode(mode)) and (mode~='free' or kind=='wall') then out[#out+1] = {e[2], e[3]} end
+    if blocks(kind, mode) then out[#out+1] = {e[2], e[3]} end
   end
   for _,q in ipairs(QUADRANTS) do
     local k = quadrantKey(cx, cy, q[1], q[2])
@@ -270,7 +276,7 @@ end
 local function rawStep(s, x, y, dx, dy, mode)
   local target = s.map.squares[key(x+dx, y+dy)]
   if not target or (mode=='count' and target.terrain=='blocking') then return false end
-  if dx==0 or dy==0 then return not blocks(T.edgeKind(s, stepEdge(x, y, dx, dy)), edgeMode(mode)) end
+  if dx==0 or dy==0 then return not blocks(T.edgeKind(s, stepEdge(x, y, dx, dy)), mode) end
   local cx, cy = dx>0 and x or x-1, dy>0 and y or y-1
   return not T.squeezed(s, cx, cy, dx, dy, mode)
 end
@@ -325,7 +331,7 @@ function T.prepared(s)
   for id in pairs(ids) do list[#list+1] = id end
   table.sort(list)
   for _,id in ipairs(list) do
-    if T.edgeKind(s, id)=='wall' then
+    if blocks(T.edgeKind(s, id), 'sight') then
       local w = edgeSegment(id)
       c.walls[#c.walls+1] = w; c.wallSet[id] = true
       c.sightCorners[key(w[1], w[2])] = true; c.sightCorners[key(w[3], w[4])] = true
@@ -350,7 +356,12 @@ function T.footprint(x, y, w, h)
   for dy=0,(h or 1)-1 do for dx=0,(w or 1)-1 do out[#out+1] = {x+dx, y+dy} end end
   return out
 end
-function T.squaresOf(f) return T.footprint(f.x, f.y, f.w, f.h) end
+function T.squaresOf(f)
+  if f.squares then local out = {} for i,sq in ipairs(f.squares) do out[i] = sq end return out end
+  return T.footprint(f.x, f.y, f.w, f.h)
+end
+-- A figure or an attackable object (Attacking Objects) by id.
+function T.thing(s, id) return s.figures[id] or (s.objects and s.objects[id]) end
 
 -- Which figure stands on each square: {['x,y']=id}. Defeated figures are off the map.
 function T.occupancy(s)

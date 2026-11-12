@@ -34,6 +34,7 @@ const suites = [
   ['test/ia-tactics-attack.lua', 'Imperial Assault attack tests passed'],
   ['test/ia-tactics-coverage.lua', 'Imperial Assault rules coverage tests passed'],
   ['test/ia-tactics-abilities.lua', 'Imperial Assault ability tests passed'],
+  ['test/ia-tactics-aftermath.lua', 'Imperial Assault Aftermath tests passed'],
   ['test/ia-units.lua', 'Imperial Assault unit card tests passed'],
   ['test/ia-missions.lua', 'Imperial Assault mission tests passed'],
   ['test/ia-campaign.lua', 'Imperial Assault campaign tests passed'],

@@ -70,7 +70,7 @@ Whether a figure may move or see diagonally past the corner of a wall is a rule,
 | `token` | A mission token; `colour` is neutral, red, blue, green or yellow, and `id` names it in the mission script. |
 | `objective` | Any other marked square a mission script names. |
 
-`blocks=true` means the point's object also blocks movement into its square. Whether terminals do is still to confirm against the rules, so mission scripts set it.
+`blocks=true` means the point's object also blocks movement into its square. By the Rules Reference, terminals, crates and tokens never block movement or sight, so the mark is only for an object a mission says blocks.
 
 ## Areas
 

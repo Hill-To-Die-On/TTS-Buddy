@@ -40,4 +40,8 @@ eq(P.units['Stormtrooper'].group, 3); eq(P.units['Stormtrooper'].health, 3)
 for name,h in pairs(P.heroes) do assert(h.health>=10 and h.endurance>=4, name..' health and endurance') end
 eq(P.mapTable.active, P.mapTable.models3d+P.mapTable.images2d, 'the map table adds up')
 assert(P.assetsCached.count>0 and P.assetsCached.count<=P.assetsCached.of, 'the cache count is recorded')
+-- Aftermath's grid exists, from the Campaign Guide, but is not placed on the table: the mod's 3D model differs.
+local grid = P.aftermath.grid
+eq(type(grid), 'table', 'the Aftermath grid entry'); eq(grid.file, 'maps/aftermath.lua'); eq(grid.placed, false, 'placed on the table')
+
 print('Imperial Assault profile tests passed')
