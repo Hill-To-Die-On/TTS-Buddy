@@ -74,7 +74,7 @@ export function parseMonsters(text, known) {
 
 export class MultiSeatSession {
   constructor(client, adapter, {
-    playerFor, log = () => {}, record = () => {}, strain, assign = {}, options = {}, remembered = {}, onLearned = () => {},
+    playerFor, log = () => {}, record = () => {}, strain, assign = {}, options = {}, remembered = {}, onLearned = () => {}, onView = () => {},
     explain = null, readingMs = defaultReadingMs, now = () => Date.now(), maxResends = 3, maxRejections = 3, maxPollFailures = 5,
   }) {
     this.client = client;
@@ -93,6 +93,8 @@ export class MultiSeatSession {
     this.options = options;
     this.remembered = remembered;
     this.onLearned = onLearned;
+    // Each public view, once read (Imperial Assault's campaign hook listens for answers here).
+    this.onView = onView;
     this.maxResends = maxResends;
     this.maxRejections = maxRejections;
     this.maxPollFailures = maxPollFailures;
@@ -387,6 +389,11 @@ export class MultiSeatSession {
     this.unreadable = false;
     this.observe(view);
     this.view = view;
+    try {
+      await this.onView(view);
+    } catch {
+      // A listener's trouble never stops the table loop.
+    }
     return view;
   }
 
@@ -524,9 +531,13 @@ export class MultiSeatSession {
     await this.explainLesson(view);
     if (this.lost) return;
     if (view.phase === 'seating') {
-      if (view.status !== 'tutorial') this.once(`seating:${view.matchId}`, 'Horrified has not started yet. Choose the seats on the table or with seat <colour> <role>, then type start.');
+      if (view.status !== 'tutorial') {
+        this.once(`seating:${view.matchId}`, this.adapter.seatingLine?.(view) ?? 'Horrified has not started yet. Choose the seats on the table or with seat <colour> <role>, then type start.');
+      }
       return;
     }
+    // After a game, a question between missions (Imperial Assault's campaign) waits for a person.
+    if (view.phase === 'finished') for (const wait of view.waitingFor) if (wait.kind === 'campaign') this.tellPerson(view, wait.seat, 'campaign');
     if (!this.canAct(view)) return;
     // Seats that could play a Perk out of turn answer first: each passes once a round, so the seat whose turn it is,
     // which acts every tick, doesn't keep them waiting.
@@ -547,6 +558,7 @@ export class MultiSeatSession {
     const who = this.label(colour);
     if (kind === 'turn') this.once(`turn:${view.matchId}:${view.round}:${colour}`, `It's ${who}'s turn. Play it on the table, then type done.`);
     if (kind === 'consent') this.once(`consent:${view.matchId}:${view.revision}:${colour}`, `Waiting for ${colour} to say yes or no on the table, or type yes ${colour} or no ${colour}.`);
+    if (kind === 'campaign') this.once(`campaign:${view.matchId}:${view.campaign?.id}:${colour}`, `${view.campaign?.prompt ?? 'The campaign asks the Rebels to choose.'} Choose on the table, or type answer ${colour} and the number of the choice.`);
     if (kind === 'decision') this.once(`decision:${view.matchId}:${view.revision}:${colour}`, `Waiting for ${colour} to choose on the table, or type answer ${colour} and the number of the choice.`);
     // Before each of a person's turns; before the Monster Phase steps after it, only the first time in a game.
     if (kind === 'guide') {

@@ -70,9 +70,9 @@ test('on a table no agent knows, each agent is tried once, and the last stays fo
   const checks = recogniser(bridge);
   assert.equal((await checks.recognise()).reason, 'unsupported');
   assert.equal((await checks.recognise()).reason, 'unsupported');
-  assert.equal(bridge.installs, 2);
+  assert.equal(bridge.installs, 3, "one install for each agent Buddy has");
   assert.equal((await checks.recognise()).reason, "unsupported");
-  assert.equal(bridge.installs, 2, "no reinstall while the table stays the same");
+  assert.equal(bridge.installs, 3, "no reinstall while the table stays the same");
 });
 
 test('an unknown table and a mismatched Flamme Rouge table are reported, with no actions', async () => {
@@ -186,6 +186,26 @@ test("a Horrified helper that can't speak version 2, or isn't there yet, is repo
   const mismatch = await recogniser(mismatched).recognise();
   assert.equal(mismatch.reason, 'mismatch');
   assert.match(recognitionMessage(mismatch), /^This looks like Horrified, but the table isn't set up the way Buddy expects: No hero figures found\./);
+});
+
+test('an Imperial Assault table gets its own agent after Flamme Rouge and Horrified say no, and is played on version 2', async () => {
+  const sources = [];
+  const names = { 'tts/imperial-assault/agent-files.json': 'IA', 'tts/horrified/agent-files.json': 'HR' };
+  const bridge = fakeBridge({ agent: { handle: request => request.op === 'hello'
+    ? (sources.at(-1) === 'IA' ? { ok: true, protocol: request.protocol, agent: 'imperial-assault-agent/1', game: 'imperial-assault', protocols: [2], table: { matched: true, problems: {} } }
+      : { ok: true, protocol: 1, agent: 'other', game: 'unknown', table: { matched: false, problems: [] } })
+    : { ok: false, error: 'unexpected' } } });
+  const result = await recogniser(bridge, async manifest => {
+    sources.push(names[manifest] ?? 'FR');
+    return sources.at(-1);
+  }).recognise();
+  assert.deepEqual(sources, ['FR', 'HR', 'IA']);
+  assert.equal(result.game, 'imperial-assault');
+  assert.equal(result.protocol, 2);
+  const mismatched = fakeBridge({ agent: helloAgent({ agent: 'ia 1', game: 'imperial-assault', protocols: [2], table: { matched: false, problems: ['The dice tray (b7da53) is not on the table.'] } }) });
+  const mismatch = await recogniser(mismatched).recognise();
+  assert.match(recognitionMessage(mismatch), /^This looks like Imperial Assault, but the table isn't set up the way Buddy expects: The dice tray/);
+  assert.match(recognitionMessage({ reason: 'unsupported' }), /Imperial Assault 3D/);
 });
 
 test('every request carries the protocol version its game uses', async () => {

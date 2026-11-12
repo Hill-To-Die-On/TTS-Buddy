@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { AgentClient, executeTransport, loadAgentSource } from '../src/agent.js';
+import { AgentClient, agentBundle, executeTransport, loadAgentSource } from '../src/agent.js';
 import { asciiJson, luaString } from '../src/lua.js';
 import { connectedBridge, handledRequest, missingAgentReply } from './mock-tts.js';
 
@@ -188,6 +188,16 @@ test('the agent source is the listed files in order, joined with newlines', asyn
   assert.equal(await loadAgentSource({ root }), 'B = 2\nA = 1\n');
   const wrapped = writeAgent(t, { files: ['tts/a.lua'] }, files);
   assert.equal(await loadAgentSource({ root: wrapped }), 'A = 1\n');
+});
+
+// Lua allows 200 locals in one chunk's main function; a big agent (Imperial Assault's) passes that when its files are
+// joined, so its manifest asks for each file in a block of its own.
+test('a scoped manifest puts each file in a do block of its own', async t => {
+  const files = { 'tts/a.lua': 'local x = 1\r\nA = x\r\n', 'tts/flamme-rouge/b.lua': 'B = 2' };
+  const root = writeAgent(t, { scoped: true, files: ['tts/a.lua', 'tts/flamme-rouge/b.lua'] }, files);
+  assert.equal(await loadAgentSource({ root }), 'do\nlocal x = 1\nA = x\n\nend\ndo\nB = 2\nend');
+  assert.equal(agentBundle(['local y = 2'], true), 'do\nlocal y = 2\nend');
+  assert.equal(agentBundle(['A = 1', 'B = 2'], false), 'A = 1\nB = 2');
 });
 
 test('a missing or unsafe manifest gives a clear error', async t => {
