@@ -6,12 +6,16 @@
 --
 -- Walls: the indoor tiles (the Holocron Chamber 28B, the corridor 27B) are closed wherever no jigsaw connector joins
 -- them to a neighbour, as Aftermath's indoor tiles are; the corridor's long east side against the courtyard is therefore a
--- wall, and the chamber opens only through its door and into the small nook (36B) below it. Seams between outdoor tiles
--- are taken as open. The ruins tile (02A, the courtyard at 6,4 to 9,9) is the same tile as Brushfire's ruins, in the
--- same orientation: the same blocking rocks and dotted red lines.
--- UNSURE: the courtyard's north edge (6,3 to 9,3 S) and the west half of its south edge (6,9 and 7,9 S) meet their
--- neighbours with no jigsaw connector, so on the physical tiles they may be flat, walled edges. They are left open here;
--- check them against the physical tiles or a live load.
+-- wall, and the chamber opens only through its door and into the small nook (36B) below it. The ruins tile (02A, the
+-- courtyard at 6,4 to 9,9) is the same tile as Brushfire's ruins, in the same orientation: the same blocking rocks and
+-- dotted red lines. Outdoor seams follow the same rule as indoor ones: the Rules Reference makes walls the solid black
+-- lines along tile boundaries, so a straight seam (both tiles' black rims, no jigsaw connector) is a wall and a jigsaw
+-- seam is open.
+--
+-- Cross-checked on 12 November 2026: the file drawn over the scan, and the darkness across every internal edge measured.
+-- That settled the first reading's doubt: the courtyard's north edge (6,3 to 9,3 S), the west half of its south edge
+-- (6,9 and 7,9 S) and the seams east of it (9,4, 9,5 and 9,8 to 9,10 E) are straight seams, so walls. Everything else
+-- agreed.
 --
 -- North is the top of the guide's map. The mod's own model of this map has not been lined up with the grid.
 local function block(x1, y1, x2, y2)
@@ -22,8 +26,8 @@ end
 
 IAMap.define{
   id = 'temptation', name = 'Temptation', mission = 'temptation',
-  trust = 'drafted', sure = 'medium',
-  how = 'Campaign Guide mission map (The User\'s copy), gridded and read square by square; tile seams checked by edge darkness and for jigsaw connectors',
+  trust = 'drafted', sure = 'high',
+  how = 'Campaign Guide mission map (The User\'s copy), gridded and read square by square; cross-checked with an overlay on the scan and a darkness measure of every internal edge',
   source = 'Core Campaign Guide, page 7, read 12 November 2026',
   rows = {
     '#########..##',   -- 1: a small forest piece; crate 11,1
@@ -41,6 +45,10 @@ IAMap.define{
   walls = {
     '3,8 E',                                         -- the chamber against the corridor, below the door
     '5,4 E', '5,5 E', '5,6 E', '5,7 E', '5,8 E', '5,9 E',  -- the corridor's long east side against the courtyard
+    '6,3 S', '7,3 S', '8,3 S', '9,3 S',             -- the courtyard's north edge against the north forest (straight seam)
+    '6,9 S', '7,9 S',                               -- the west half of its south edge
+    '9,4 E', '9,5 E',                               -- its east side against the stream tile, north of the jigsaw tab
+    '9,8 E', '9,9 E', '9,10 E',                     -- and south of it, down to the south strip
   },
   impassable = {
     '6,4 S', '7,4 S',    -- dotted red line below the ruined stones on the courtyard's north row
