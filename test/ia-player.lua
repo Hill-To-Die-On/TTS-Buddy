@@ -195,10 +195,10 @@ do -- whole games: every choice legal, the state legal after each, the game ends
       seen = seen+1
       return c
     end
-    m.players.rebel = function(s, tracker, view)
+    m.players.rebel = function(rv)
       local saved = getmetatable(m.secret.rebel)
       setmetatable(m.secret.rebel, nil)
-      local c = rebelChoose(s, tracker, view)
+      local c = rebelChoose(rv)
       setmetatable(m.secret.rebel, saved)
       return c
     end

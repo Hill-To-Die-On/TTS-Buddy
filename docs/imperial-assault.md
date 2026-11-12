@@ -240,6 +240,21 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
   - **Three heroes, rerun on the full roster** (seeds 101 to 160): **the Empire won 51 of 60, 85.0% (73.9 to 91.9%); the Rebels 15.0%.**
   - **Both numbers should drop** once the heroes' class cards come from the tactics session. Rerun them then.
 
+**Keeping the Empire's and the Rebels' players apart, 12 November 2026.** The separation is now structural, not just behavioural.
+- **The Rebel Buddy decides from a copy.** `IARebel.choose(rv)` takes `IAView.rebel(state, tracker, opts)` and is never handed the live state or the tracker.
+  - The copy holds the board, the legal choices, the endings and the revealed events.
+  - From the tracker it reads only the mission's id, name and endings.
+  - Nothing comes from the reserves, the unrevealed events, the hand, the Imperial settings or the Imperial secrets.
+  - Between missions it decides from `IAView.stage`: the campaign layer's Rebel view, with no Imperial part, side deck, random state or influence.
+- **The two players share no caches.** Each keeps its own memo of worked-out dice odds. Neither draws a random number.
+- **`test/ia-separation.lua` checks it:**
+  - no live table reaches a Rebel view;
+  - whole games of Aftermath, Brushfire and Homecoming run with every Imperial secret raising on any read while the Rebels decide;
+  - a game interleaved with each player thinking about another game, then forgetting, gives the same choices as one played straight;
+  - paired states vary the real secrets in the real structures (events, reserves, agenda hand, class cards, settings) and get the same whole output, reasons included;
+  - a real campaign record, through the campaign layer's Rebel view, gives the same stage output whatever its Imperial side holds.
+- **Found on the way:** the offline match plays only some of the 30 missions to the end (Aftermath, Brushfire, Homecoming, Incoming, Indebted, Loose Cannon). It carries out only the mission-format features those need; most others fail at setup or stall.
+
 ## Done means
 
 - The first mission played to its end with Buddy as the Empire and games master and a person as the Rebels, with every trigger firing at the right moment and the right side declared the winner.

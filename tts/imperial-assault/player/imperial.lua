@@ -458,6 +458,7 @@ function P.locked(s, view, legal)
 end
 
 function P.choose(s, tracker, view, settings)
+  E.use('imperial')
   local set = settings or P.DEFAULTS
   local legal = (view and view.legal) or P.locked(s, view, T.legal(s))
   if #legal==0 then return nil end
@@ -664,6 +665,7 @@ local function stageQuestion(c, ask)
 end
 
 function P.question(s, tracker, view, ask, settings)
+  E.use('imperial')
   local c = contextFor(s, view, settings or P.DEFAULTS)
   if ask.kind=='threat' then
     return threatQuestion(c, ask)

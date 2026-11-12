@@ -43,12 +43,30 @@ function E.living(s, side, objects)
 end
 function E.left(f) return T.stat(f, 'health')-f.damage end
 
+-- Each player's own memo ------------------------------------------------------------------------------------------
+-- What IAEval works out once and keeps (dice outcomes, attack odds, die averages) is kept apart for each player, so the
+-- Empire's and the Rebels' players never share a table one writes and the other reads. A player names itself as its
+-- decision starts (IAEval.use('imperial') or IAEval.use('rebel')); anything else uses 'other'.
+local memos = {}
+local current = 'other'
+local function freshMemo() return {outcomes={}, dealt={}, dealtCount=0, means={}} end
+function E.use(who)
+  current = who or 'other'
+  memos[current] = memos[current] or freshMemo()
+  return memos[current]
+end
+local function memo() return memos[current] or E.use(current) end
+function E.memoOf(who) return memos[who] end
+function E.forget(who) memos[who] = nil end
+-- For tests: put a table in place of a player's memo, and give back the one that was there.
+function E.swapMemo(who, t) local was = memos[who]; memos[who] = t; return was end
+
 -- Dice ---------------------------------------------------------------------------------------------------------
-local outcomeCache = {}
 -- Every result a pool can roll, with its chance: attack pools as {d=damage, s=surge, a=accuracy, p=}, defence pools
 -- as {b=block, e=evade, o=dodge, p=}.
 local function outcomes(pool, attack)
   local k = (attack and 'a:' or 'd:')..table.concat(pool, '+')
+  local outcomeCache = memo().outcomes
   if outcomeCache[k] then return outcomeCache[k] end
   local dist = {['0,0,0']={0, 0, 0, 1}}
   for _,colour in ipairs(pool) do
@@ -91,7 +109,6 @@ local function spendings(abilities)
   return out
 end
 
-local dealtCache, dealtCount = {}, 0
 function E.dealt(s, f, t, distance, o)
   o = o or {}
   local w = f.unit.attack
@@ -110,7 +127,8 @@ function E.dealt(s, f, t, distance, o)
   local extraBlock = (t.unit.block or 0)+E.besideBlock(s, t)
   local k = table.concat({f.unit.name, table.concat(pool, '+'), table.concat(def, '+'), extraBlock, melee and 'm' or need,
     f.conditions.weakened and 'w' or '', t.conditions.weakened and 'W' or '', cunning and 'c' or '', f.conditions.hidden and 'h' or ''}, '|')
-  local hit = dealtCache[k]
+  local mm = memo()
+  local hit = mm.dealt[k]
   if hit then return hit end
   local spends = spendings(T.surgeAbilities(f))
   local atk, dfn = outcomes(pool, true), outcomes(def, false)
@@ -136,9 +154,9 @@ function E.dealt(s, f, t, distance, o)
     end
   end
   hit = {ev=ev, p=p}
-  dealtCount = dealtCount+1
-  if dealtCount>4000 then dealtCache, dealtCount = {}, 0 end
-  dealtCache[k] = hit
+  mm.dealtCount = mm.dealtCount+1
+  if mm.dealtCount>4000 then mm.dealt, mm.dealtCount = {}, 0 end
+  mm.dealt[k] = hit
   return hit
 end
 
@@ -327,9 +345,9 @@ local function dieWorth(face, attack)
   if attack then return (face.damage or 0)+0.6*(face.surge or 0)+0.25*(face.accuracy or 0) end
   return (face.block or 0)+0.7*(face.evade or 0)+3*(face.dodge or 0)
 end
-local meanCache = {}
 local function dieMean(colour, attack)
   local k = colour..(attack and 'a' or 'd')
+  local meanCache = memo().means
   if not meanCache[k] then
     local total = 0
     for _,face in ipairs(T.DICE[colour].faces) do total = total+dieWorth(face, attack) end
