@@ -1,0 +1,63 @@
+# Imperial Assault: the first campaign, ready to test
+
+Written 12 November 2026. The User asked to be told when the first campaign is ready to test. This page says what "ready" means, how the work is split between sessions, and the contracts between the parts. The wider plan is in [Imperial Assault](imperial-assault.md).
+
+## Ready to test means
+
+The User can start the Core campaign in Tabletop Simulator on the Imperial Assault 3D table, with Buddy as the Empire and games master and The User as the Rebels, and:
+- play Aftermath to its end, with every event and ending firing as the mission says;
+- go through the stage between missions: rewards, experience, credits, buying items, hero and Imperial upgrades, agenda cards and the side mission deck;
+- go on to the next mission the campaign log names, with the campaign record carried over and kept in game memory;
+- find every Core campaign mission drafted and tested, so play isn't blocked wherever the campaign goes.
+
+Before that, offline: a whole campaign played through in the rules logic with Buddy's Imperial player against a scripted Rebel player, every mission reached on some seed, every state checked.
+
+Not needed for the first test: teaching (stage E), expansion campaigns, skirmish.
+
+## The parts and who owns them
+
+One writer per set of files. A session that needs a change in files it doesn't own says so in its report, and the orchestrating session passes it on.
+
+| Part | Files | Session |
+| --- | --- | --- |
+| Tactical rules: movement, sight, attacks, conditions, abilities, units and heroes | `tts/imperial-assault/tactics/`, `rules-coverage.md`, `rule-sheet.md` and their tests | ia-tactics |
+| Mission format and tracker, map format, story missions, finales and Captured | `missions/mission.lua`, `missions/FORMAT.md`, `maps/map.lua`, `maps/FORMAT.md`, and the story, finale and forced missions' `maps/` and `missions/` files | fr-table-agent |
+| Side missions, red and green | their `maps/` and `missions/` files | ia-missions-a (after the format is extended) |
+| Side missions, grey and agenda | their `maps/` and `missions/` files | ia-missions-b (after the format is extended) |
+| The campaign: record, stage between missions, card data for it | `tts/imperial-assault/campaign/`, `missions/campaign.lua`, `missions/core-campaign.lua`, `src/ia-campaign.js` | ia-campaign |
+| Buddy's Imperial player and a scripted Rebel player | `tts/imperial-assault/player/` | ia-player |
+| The table agent and the Node side: seats, the live table, putting it together | `tts/imperial-assault/agent/`, `tts/imperial-assault/agent-files.json`, `src/imperial-assault.js`, Imperial Assault's entries in `src/app.js` and `src/multi-seat.js` | ia-agent |
+
+Every session may add its own test files and register them in `src/run-lua.js`. The orchestrating session merges those lines.
+
+## Contracts
+
+**Tactics** (`IATactics`, see `tactics/README.md`). The state, `legal(state)`, `chooser(state)`, `deploy`, `reinforce`, `place`, `test`, `endOfRound`, `state.log`. Units and heroes are data in `IATactics.UNITS`. Every Core unit, ally and hero is to be there, confirmed from the cards.
+
+**Missions** (`IAMission`, see `missions/FORMAT.md`). A mission is data. `IAMission.new(mission)` starts a tracker, `IAMission.notify(tracker, fact)` reports a fact from play and returns what fired. The format grows to cover every Core mission. Each new condition or effect is added in `mission.lua` with a test, and listed in FORMAT.md.
+
+**Campaign** (`IACampaign`). `IACampaigns.core` holds the structure. The campaign record is plain data that can be saved as JSON. It holds:
+- the heroes and their experience, items and class cards;
+- credits, the threat level, influence;
+- the Imperial class and its upgrades, the agenda hand;
+- the side mission deck and the active side missions;
+- missions played with winners and facts;
+- what comes next.
+
+Functions start a campaign, apply a mission's result, list the legal choices of the stage between missions, apply one, and say which missions may be played next. The Node side saves the record in game memory for each play group.
+
+**Players.** A player is a function given the state, the mission tracker and the side's view, returning one of `IATactics.legal(state)`. It returns the same for the stage between missions, given the campaign's legal choices. Buddy's Imperial player uses the mission's endings and events to choose what to go for. A desktop assistant can take the bigger choices through the existing assistant route: deployment, reinforcement, agenda cards and upgrades. The scripted Rebel player is only for benchmarks and tests.
+
+**The table.** The agent speaks protocol version 2 ([several people and Buddies at one table](multi-seat.md)). The Imperial seat is a Buddy on Black, the games master colour the mod's controls expect. Rebel seats are people. The rules logic decides; the table shows what happened. Nothing the Imperial seat knows reaches a Rebel seat until the mission reveals it.
+
+## Rules for every session
+
+- Sources are The User's own books in their library, the card database at cards.boardwars.eu, and the mod. Nothing from them goes into Git: only our own words, numbers and coordinates. Rendered pages, crops and extracted text go in the library's `TTS Buddy` folder.
+- Test first. Run `npm test` and `node src/run-lua.js` before finishing. If launcher tests fail in an agent shell, unset `NoDefaultCurrentDirectoryInExePath`.
+- Player-facing text in British English, with no em dashes.
+- Commit on your own branch, don't push, and report the branch tip.
+- Update the Project Memory page your work changes (`project_memory/domain/product-facts.md`) in the same change, per `AGENTS.md`.
+
+## Progress
+
+Started 12 November 2026.
