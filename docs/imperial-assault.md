@@ -106,6 +106,28 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
   - Under these readings line of sight is not always two-way: 4 of 91 sampled pairs on the practice map see one way only. If the game means it to be two-way, a reading will have to change.
 - **Every unit's stats are from memory and marked to confirm** against the cards, which aren't downloaded yet. The dice from memory were wrong on four of the six colours, which shows why confirming matters.
 
+**The first live load, 12 November 2026.** The User loaded the mod once. Full notes are in [the live-load notes](notes/imperial-assault-live-load.md).
+- **Downloaded:** 335 of the 1,555 files. That includes the Learn to Play guide, both unnamed PDFs, the Core Set deployment cards and the hero sheets.
+- **Still missing:**
+  - the Rules Reference Guide, which is another state of the Learn to Play object;
+  - Aftermath's map and tile models;
+  - the heroes' class decks.
+- **Neither unnamed PDF is the Campaign Guide.** One is the mod's controls guide, the other a map sheet for one extra mission.
+- **Aftermath is drafted anyway.** The Learn to Play guide gives Aftermath's mission entry in full. It's now `missions/aftermath.lua` in Buddy's own format and words. That covers:
+  - the setup, the starting and reserved groups, and the terminal and door rules;
+  - the Fortified and Lockdown events;
+  - both sides' endings and rewards.
+
+  A checker and tracker in `missions/mission.lua` say which events and ending fire as facts come in. Positions wait for the grid.
+- **The unit cards were read.** Every Core unit Aftermath uses, plus a few more, is confirmed in `tactics/units.lua`. The draft from memory was well off on the Probe Droid, Royal Guard, E-Web, Nexu, AT-ST and two heroes.
+- **The rule readings:** the Learn to Play guide settled the ones it covers.
+  - **Changed:** line of sight now uses any two corners of the target square and the two lines may not overlap. Also changed: the order of the status phase, the attack limits, and large figures moving diagonally. Reinforcing, doors and two-hero activations changed too.
+  - **Still open, for the Rules Reference Guide:** about a dozen readings, among them whether sight is two-way. Two one-way pairs remain on the practice map.
+- **Still needs The User, once each:**
+  - switch the Learn to Play PDF on the table to its Rules Reference Guide state;
+  - draw the Aftermath story card and press its button, so the map caches and the grid can be read offline;
+  - optionally, take out the heroes' class decks, so their starting weapons cache.
+
 ## Done means
 
 - The first mission played to its end with Buddy as the Empire and games master and a person as the Rebels, with every trigger firing at the right moment and the right side declared the winner.
