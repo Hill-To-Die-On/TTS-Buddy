@@ -2,7 +2,7 @@
 
 The tactical rules for Imperial Assault: movement, line of sight, counting spaces, attacks, conditions, activations and rounds, placing, deploying and reinforcing, and the list of legal choices. Pure Lua with no Tabletop Simulator calls, Lua 5.2 compatible, like the Flamme Rouge and Horrified rules. The rules decide what is legal and what happens; a player (Buddy or a person) only chooses from `IATactics.legal(state)`.
 
-**Trust: drafted.** Written from memory of the Rules Reference Guide, in our own words, against the rules coverage list (`../rules-coverage.md`). The dice faces come from the mod's own dice table. Nothing else has been checked against the cards or the books yet: the guide is not cached on this PC. Every unit stat is marked to confirm.
+**Trust: partly checked.** Written from memory of the Rules Reference Guide, in our own words, against the rules coverage list (`../rules-coverage.md`). The dice faces come from the mod's own dice table. The unit numbers were checked against the cards on 12 November 2026 (below). Readings the Learn to Play settles are marked in the list of readings; the Rules Reference Guide is still not cached on this PC.
 
 Missions are not here. When to deploy, objectives, briefings and win conditions belong to the mission script, which calls `deploy`, `reinforce` and `place`, hooks the end of each round, and reads what happened from `state.log`.
 
@@ -26,6 +26,7 @@ Tests, all Lua suites run with Fengari:
 | `test/ia-tactics-sight.lua` | `Imperial Assault line of sight tests passed` | line of sight and counting, single lines and whole figures |
 | `test/ia-tactics-attack.lua` | `Imperial Assault attack tests passed` | dice, attacks, surges, conditions, damage, wounding |
 | `test/ia-tactics-coverage.lua` | `Imperial Assault rules coverage tests passed` | one test for each rule id in `../rules-coverage.md`, on its own position, mostly on the training yard |
+| `test/ia-units.lua` | `Imperial Assault unit card tests passed` | every unit number against its card; recovering damage, printed accuracy and block, Bleed on every attack, Assault, Awkward |
 | `test/ia-tactics-skirmish.lua` | `10 seeded Imperial Assault skirmishes passed` | ten seeded skirmishes to the end with random legal choices (about 25 seconds) |
 
 ## The grid format
@@ -58,7 +59,7 @@ Choice types: `activate`, `move`, `spend`, `strain`, `attack`, `interact`, `rest
 
 ## Rules covered by passing tests
 
-Every rule id in `../rules-coverage.md` has a test in `test/ia-tactics-coverage.lua`, except R6 (no extra-attack ability is built yet), A9 (rerolls), A11 (attribute tests) and S1 to S4 (the mission layer). Beyond the list, the other suites cover:
+Every rule id in `../rules-coverage.md` has a test in `test/ia-tactics-coverage.lua`, except R6 (Assault is tested in `test/ia-units.lua`), A9 (rerolls), A11 (attribute tests) and S1 to S4 (the mission layer). Beyond the list, the other suites cover:
 - **Movement**: hostile figures costing 1 more to enter and never charging for being next to them; walls, closed doors, impassable edges; Mobile and Massive; large figures sliding, turning, blocked by narrow gaps and figures.
 - **Line of sight**: walls crossed, grazed at their end, or run along; lines starting or ending on a wall; lines along edges and through corners of figures; round the inside corner of an L-shaped room; diagonal neighbours across a wall end; large targets partly in view; the quick wall test checked against the general one in 9,280 cases.
 - **Attacks**: every affordable set of surge abilities, costs over 1, pierce from the weapon and from surges, blast on every other adjacent figure, conditions only with damage, focus gained from a surge, heroes recovering strain with a surge.
@@ -95,7 +96,7 @@ Where the coverage list marks a rule "check", or says nothing, this is what the 
 25. **Deploying (D1, D2, D5)**: figures go on the free squares nearest the point, counted as spaces are, ties north then west. A group deployed in the activation phase waits for the next round; one deployed in the end-of-round effects is ready for it.
 26. **The Imperial Officer's order** is our reading of the card: another friendly figure within 2 spaces moves at once with movement points equal to its speed.
 
-Not covered yet: pushing, Cleave, rerolls (so Squad Training), extra attacks (R6), attribute tests (A11), hero abilities, class and command cards, hazardous terrain, and every card ability marked `implemented=false` in `units.lua`.
+Not covered yet: pushing, Cleave, rerolls (so Squad Training and Targeting Computer), attribute tests (A11), hero abilities, class and command cards, hazardous terrain, and every card ability marked `implemented=false` in `units.lua`.
 
 ## The dice: memory against the mod
 
@@ -110,22 +111,33 @@ The faces in `dice.lua` are the mod's, in its order. Our first draft from memory
 | Yellow | 1 surge; 1 accuracy 2 damage; 2 accuracy 1 damage | 1 damage 1 surge; 1 accuracy 1 surge; 1 accuracy 1 damage | 1 accuracy 1 damage 1 surge; 2 accuracy 1 surge; 1 accuracy 1 damage 2 surges |
 | White | blank, block, evade, block and evade, dodge | a second evade | a second block and evade |
 
-## Unit stats to confirm
+## Unit stats, checked against the cards
 
-All from memory, every one to confirm against the card.
+Read on 12 November 2026 from the deployment cards and hero sheets in the mod's cached card images (viewed only; numbers and our own summaries here, nothing copied). `test/ia-units.lua` holds every number below and checks `units.lua` against it.
 
 | Unit | Group | Cost | Health | Speed | Defence | Attack | Surges | Abilities |
 |---|---|---|---|---|---|---|---|---|
 | Stormtrooper | 3 | 6 (2) | 3 | 4 | black | ranged blue, green | +1 damage; +2 accuracy | Squad Training (not built) |
-| Elite Stormtrooper | 3 | 9 (3) | 5 | 4 | black | ranged blue, green | +2 damage; +2 accuracy | Squad Training (not built) |
-| Imperial Officer | 1 | 2 (2) | 3 | 4 | white | ranged blue, yellow | +1 damage; +2 accuracy | Order (built) |
-| Probe Droid | 1 | 3 (3) | 5 | 4 | black | ranged green, yellow | +1 damage; +2 accuracy | Self-Destruct (not built) |
-| Royal Guard | 2 | 8 (4) | 5 | 4 | black | melee red, yellow | +1 damage; bleed | Guardian (not built) |
-| E-Web Engineer | 1 | 5 (5) | 5 | 3 | black | ranged blue, red, yellow | pierce 2; +1 damage | none listed |
-| Nexu (2 by 1) | 1 | 6 (6) | 6 | 6 | white | melee red, yellow | bleed; +1 damage | none listed |
-| AT-ST (2 by 2, Massive) | 1 | 14 (14) | 15 | 4 | black | ranged red, red, green | blast 2; +2 damage | Massive (built) |
-| Fenn Signis | hero | | 12, endurance 4 | 4 | black | ranged blue, green | +1 damage; +2 accuracy | none listed |
-| Gaarkhan | hero | | 13, endurance 4 | 4 | black | melee red, yellow | +1 damage; stun | none listed |
-| Diala Passil | hero | | 10, endurance 5 | 4 | white | melee green, yellow, Reach | +1 damage; stun | none listed |
+| Elite Stormtrooper | 3 | 9 (3) | 5 | 4 | black | ranged blue, green | +2 damage; +3 accuracy | Squad Training, Last Stand (not built) |
+| Imperial Officer | 1 | 2 | 3 | 4 | white | ranged blue, yellow | focus; +1 damage; +2 accuracy | Order (built), Cower (not built) |
+| Elite Imperial Officer | 1 | 5 | 5 | 4 | white | ranged blue, yellow | focus; stun; +1 damage; +3 accuracy | Executive Order (the move half built), Cower |
+| Probe Droid | 1 | 3 | 5 | 3 | black | ranged blue, yellow, yellow | +1 damage; pierce 1; recover 1 damage | Mobile, Self-Destruct at the end of a round (not built) |
+| Elite Probe Droid | 1 | 5 | 7 | 4 | black | ranged blue, yellow, yellow | +2 damage; pierce 2; recover 2 damage | Mobile, Targeting Computer, Self-Destruct (not built) |
+| Royal Guard | 2 | 8 (4) | 8 | 5 | black | melee red, yellow, Reach | stun; pierce 1 | Sentinel, Vengeance (not built) |
+| E-Web Engineer | 1 | 6 | 5 | 2 | black | ranged blue, red, yellow, +3 accuracy | recover 2 damage; +1 damage | Assault (built), Tripod (not built) |
+| Elite E-Web Engineer | 1 | 8 | 7 | 3 | black, +1 block | ranged blue, red, yellow, +3 accuracy | recover 2 damage; +2 damage | Assault (built), Tripod (not built) |
+| Nexu | 1 | 4 | 6 | 6 | white | melee red, green, always Bleed | Cleave 1 (not built); pierce 2 | Mobile, Pounce, Cunning, Non-Sentient (not built) |
+| AT-ST (elite only) | 1 | 14 | 15 | 4 | black, black | ranged blue, red, red, +3 accuracy | blast 2; pierce 2 | Massive, Awkward (built), Targeting Computer (not built) |
+| Fenn Signis | hero | | 12, endurance 4 | 4 | black | weapon to confirm | | Havoc Shot, Lone Wolf (healthy side only) |
+| Gaarkhan | hero | | 14, endurance 4 | 4 | black | weapon to confirm | | Charge, Rage |
+| Diala Passil | hero | | 12, endurance 5 | 4 | white | weapon to confirm | | Precise Strike, Foresight |
 
-Costs are the deployment cost with the reinforcement cost in brackets. The wounded side is drafted as 1 less endurance and speed 3 for each hero.
+Costs are the deployment cost with the reinforcement cost in brackets; a group of one has no reinforcement cost printed. Wounded sides: Fenn and Gaarkhan endurance 3, speed 3; Diala endurance 4, speed 3.
+
+What the first draft had wrong: the probe droid's speed, dice, surges and Self-Destruct (an end-of-round effect, not an action); the royal guard's health, speed, Reach, surges and abilities; the E-Web's cost, speed, passive accuracy, surges and Assault; the nexu's cost, dice, Mobile and surges; the AT-ST's second defence die, dice, passive accuracy and surges; the officer's focus surge; the elite stormtrooper's accuracy; Squad Training (the attacker must be next to another friendly Trooper, not the target); Gaarkhan's and Diala's health; reinforcement costs on groups of one.
+
+Still open:
+- **Hero attacks.** The starting weapons are in the hero class decks, whose card sheets are not cached; they cache when the class decks are taken out on the table once.
+- **Base sizes** are not printed on the cards. The mod's own script gives the nexu 2 by 2, the AT-ST 2 by 3 and the E-Web 1 by 2, which look like token sizes, not bases; `units.lua` keeps the nexu at 2 by 1 and the AT-ST at 2 by 2.
+- **Recovering damage on a miss.** A recover surge works only on a hit here, like focus and recovering strain (reading 15).
+- **Printed block** (`block=1`, the elite E-Web) is read as adding to its defence results when it defends.

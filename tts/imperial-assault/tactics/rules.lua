@@ -167,6 +167,11 @@ function T.surgeAbilities(f)
   return out
 end
 
+-- May figure f use a second action to attack in the same activation? Only with Assault (keywords.assault).
+function T.attacksAgain(f)
+  return (f.unit.keywords and f.unit.keywords.assault) == true
+end
+
 -- Who figure id may attack: hostile figures in line of sight for a ranged attack; next to it for a melee attack, or
 -- within 2 spaces and in sight with Reach (UNSURE that Reach needs sight). Accuracy is not checked here: a ranged
 -- attack may be declared at any target in sight and misses when its accuracy falls short.
@@ -185,6 +190,7 @@ function T.targets(s, id)
       else
         ok = T.sight(s, id, tid)
       end
+      if ok and w.awkward and T.adjacent(s, id, tid) then ok = false end -- Awkward: no adjacent targets
       if ok then out[#out+1] = tid end
     end
   end
@@ -228,12 +234,12 @@ local function resolveAttack(s, spend)
   local w = f.unit.attack
   local abilities = T.surgeAbilities(f)
   local r = p.result
-  local damage, accuracy, pierce = r.damage, r.accuracy, w.pierce or 0
-  local fx = {recover=0, blast=0}
+  local damage, accuracy, pierce = r.damage, r.accuracy+(w.accuracy or 0), w.pierce or 0
+  local fx = {recover=0, heal=0, blast=0, bleed=w.bleed}
   for _,i in ipairs(spend) do
     local ab = abilities[i]
     damage = damage+(ab.damage or 0); accuracy = accuracy+(ab.accuracy or 0); pierce = pierce+(ab.pierce or 0)
-    fx.recover = fx.recover+(ab.recover or 0); fx.blast = math.max(fx.blast, ab.blast or 0)
+    fx.recover = fx.recover+(ab.recover or 0); fx.heal = fx.heal+(ab.heal or 0); fx.blast = math.max(fx.blast, ab.blast or 0)
     for _,c in ipairs({'stun', 'bleed', 'weaken', 'focus'}) do if ab[c] then fx[c] = true end end
   end
   local needed = p.melee and 0 or (p.distance or math.huge)+(p.hidden and 2 or 0)
@@ -260,6 +266,7 @@ local function resolveAttack(s, spend)
     end
     if fx.focus and f.alive then f.conditions.focused = true end
     if fx.recover>0 and isHero(f) then f.strain = math.max(0, f.strain-fx.recover) end
+    if fx.heal>0 and f.alive then f.damage = math.max(0, f.damage-fx.heal) end
   end
   f.conditions.hidden = nil
   return f
@@ -273,7 +280,7 @@ local function declareAttack(s, f, t, random)
   local attackRoll = T.rollPool(pool, random)
   local defenceRoll = T.rollPool(t.unit.defence, random)
   local atk, def = T.totals(attackRoll), T.totals(defenceRoll)
-  local r = {damage=atk.damage, surge=atk.surge, accuracy=atk.accuracy, block=def.block, evade=def.evade, dodge=def.dodge}
+  local r = {damage=atk.damage, surge=atk.surge, accuracy=atk.accuracy, block=def.block+(t.unit.block or 0), evade=def.evade, dodge=def.dodge}
   if f.conditions.hidden then r.surge = r.surge+1 end
   if f.conditions.weakened then r.surge = math.max(0, r.surge-1) end
   if t.conditions.weakened then r.block = math.max(0, r.block-1) end
@@ -416,7 +423,7 @@ function T.options(s, want)
     if wants('move') and not stunned then
       for _,d in ipairs(T.reachList(s, f.id, a.mp+stat(f, 'speed'))) do add({type='move', to=d.key}) end
     end
-    if wants('attack') and not stunned and not a.did.attack then
+    if wants('attack') and not stunned and (not a.did.attack or T.attacksAgain(f)) then
       for _,tid in ipairs(T.targets(s, f.id)) do add({type='attack', target=tid}) end
     end
     if wants('interact') then

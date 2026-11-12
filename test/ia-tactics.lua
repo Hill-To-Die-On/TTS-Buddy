@@ -140,7 +140,7 @@ end
 do
   for id,u in pairs(T.UNITS) do
     yes(u.name and u.side and u.health and u.speed and u.defence and u.attack, 'unit '..id..' has its stats')
-    yes(u.confirm, 'unit '..id..' is marked to confirm against the card')
+    yes(u.confirmed or u.confirm, 'unit '..id..' says whether it was checked against its card (test/ia-units.lua)')
     yes(u.attack.type=='melee' or u.attack.type=='ranged', id..' attack type')
     for _,c in ipairs(u.attack.dice) do eq(T.DICE[c].kind, 'attack', id..' attack die '..c) end
     for _,c in ipairs(u.defence) do eq(T.DICE[c].kind, 'defence', id..' defence die '..c) end
