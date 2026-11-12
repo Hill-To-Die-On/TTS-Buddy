@@ -54,6 +54,7 @@ Functions start a campaign, apply a mission's result, list the legal choices of 
 
 - Sources are The User's own books in their library, the card database at cards.boardwars.eu, and the mod. Nothing from them goes into Git: only our own words, numbers and coordinates. Rendered pages, crops and extracted text go in the library's `TTS Buddy` folder.
 - Test first. Run `npm test` and `node src/run-lua.js` before finishing. If launcher tests fail in an agent shell, unset `NoDefaultCurrentDirectoryInExePath`.
+- Share the PC. Several sessions and The User use it at once, and a live check in the test VM needs the host processor under 70%. Benchmarks and parallel test runs use at most 4 workers.
 - Player-facing text in British English, with no em dashes.
 - Commit on your own branch, don't push, and report the branch tip.
 - Update the Project Memory page your work changes (`project_memory/domain/product-facts.md`) in the same change, per `AGENTS.md`.
