@@ -127,6 +127,8 @@ eq(P.label(p, hit), 'Fenn Signis attacks the terminal 3')
 act(p, function(c) return c.key==hit.key end)
 while s.pending do act(p, function(c) return c.type=='surges' or c.type=='reroll' end, 'the attack steps') end
 eq(s.objects['terminal-3'].damage, 3, 'four damage less the fixed block of 1')
+-- No defence dice, so the line says so and gives the fixed block (seen live as "Defence: .").
+assert(any(p.news, 'Defence: no dice, 1 block. Result: 3 damage.'), table.concat(p.news, ' | '))
 act(p, function(c) return c.type=='attack' and c.target=='terminal-3' end, 'a hero attacks twice')
 while s.pending do act(p, function(c) return c.type=='surges' or c.type=='reroll' end) end
 eq(s.objects['terminal-3'].alive, false)
@@ -139,6 +141,7 @@ act(g, function(c) return c.type=='activate' and c.figure=='fenn' end)
 act(g, function(c) return c.type=='attack' and c.target=='terminal-3' end)
 while g.s.pending do act(g, function(c) return c.type=='surges' or c.type=='reroll' end) end
 eq(g.s.objects['terminal-3'].damage, 2, 'one more block with the Probe Droid next to it')
+assert(any(g.news, 'Defence: no dice, 2 block.'), table.concat(g.news, ' | '))
 -- The others by report, then the win.
 for _,t in ipairs({'terminal-1', 'terminal-2'}) do P.fact(p, {on='destroyed', object=t}) end
 eq(p.over, nil)
