@@ -64,7 +64,7 @@ function C.next(c, id, winner, facts)
 end
 
 function C.storyPaths(c)
-  local start
+  local start = nil
   for id,m in pairs(c.missions) do if m.kind=='introduction' then start = id end end
   local paths = {}
   local function walk(id, path)

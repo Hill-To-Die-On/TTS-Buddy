@@ -571,7 +571,7 @@ local function planPerk(s, seat, index, a)
   if not card then return false, 'no such Perk' end
   local key = H.perkOf(card)
   local rule = perk[key]
-  local ok, apply, touched
+  local ok, apply, touched = nil, nil, nil
   if rule then ok, apply, touched = rule(s, seat, a) elseif data().perks[key] then ok, apply = placeOrMove(s, seat, a, key) else return false, 'unknown Perk' end
   if not ok then return false, apply end
   local others = {}

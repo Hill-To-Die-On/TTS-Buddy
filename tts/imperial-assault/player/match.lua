@@ -71,7 +71,7 @@ function M.new(o)
   end
   m.s = T.new{map=grid, mode='campaign', threat=setup.threat, threatLevel=setup.threatLevel, round=setup.round, groups=groups}
   local s = m.s
-  local entrance
+  local entrance = nil
   for _,p in ipairs(grid.points or {}) do if p.kind=='entrance' then entrance = p end end
   local ex, ey = xy(entrance and entrance.at or '1,1')
   local heroes = o.heroes or {'fenn', 'gaarkhan', 'diala'}
@@ -145,7 +145,7 @@ function M.view(m, side)
   return IAView.of(m, side)
 end
 
-local apply
+local apply = nil
 
 -- Put a question to a side: its rules-based answer unless the hook gives a letter.
 function M.ask(m, side, ask)
@@ -224,7 +224,7 @@ end
 -- Three heroes: the second activation token moves on to another hero at the end of the round.
 local function passToken(m)
   local s = m.s
-  local held
+  local held = nil
   local choices = {}
   for _,h in ipairs(m.heroes) do
     local g, f = s.groups[h], s.figures[h]
@@ -352,7 +352,7 @@ function M.step(m)
   if #legal==0 then m.over, m.stalled = true, true; return false end
   m.currentLegal = legal
   local t0 = clock()
-  local c
+  local c = nil
   if side=='rebel' then c = M.rebelChoice(m, legal)
   else c = m.players[side](s, m.tracker, IAView.of(m, side)) end
   local dt = clock()-t0
