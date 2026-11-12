@@ -128,6 +128,36 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
   - draw the Aftermath story card and press its button, so the map caches and the grid can be read offline;
   - optionally, take out the heroes' class decks, so their starting weapons cache.
 
+**The official books, 12 November 2026.** The User added the Core Campaign Guide, the Rules Reference Guide, the FAQ and the expansion rulebooks and guides to their own library. That settled most of what the live load couldn't. Extracted text and page scans stay in the library; Git holds only Buddy's own words and numbers.
+- **Aftermath's grid** is in `maps/aftermath.lua`, read from the Campaign Guide's map. It holds:
+  - 69 squares and twelve walls;
+  - the Storage Room shelf as blocking edges;
+  - a two-square door, the only way indoors;
+  - a pool of difficult terrain;
+  - the entrance, four deployment points, four terminals and three crates;
+  - the Storage Room and the Atrium.
+
+  The map format gained blocking edges and named areas.
+- **The mission matches the guide.** It now has four terminals, not the three read from the mod's markers. Every object, point and starting figure has its square, and the checker cross-checks a mission against its grid.
+- **The Core campaign's structure** is data in `missions/core-campaign.lua`:
+  - the log's 11 stages, with threat levels 2 to 6;
+  - all 30 missions;
+  - which story mission follows each side's win, through to the two finales;
+  - the forced mission and the side-mission decks.
+
+  Each mission's own script is still to draft.
+- **Every open rule reading is settled** against the Rules Reference Guide and the FAQ. The rulings are listed in `tactics/README.md`.
+  - Sight lines go to two corners of the target square that share an edge. That reverses the Learn to Play reading.
+  - Sight is not always two-way, and the book's own examples show it.
+  - A diagonal step is refused only where obstacles meet from both sides.
+  - Counting spaces, adjacency, Massive, Stunned, Weakened, deploying and threat changed to match the guide.
+- **Abilities built:** rerolls, Cleave, attribute tests, Sentinel, Self-Destruct, Charge, Pounce, Executive Order and more, each test-first.
+- **Still open:**
+  - Hidden and Bleeding, whose cards aren't in the books.
+  - The heroes' weapons, which are in the class decks.
+  - Command, class and agenda cards.
+  - Placing the grid on the TTS table. The mod's 3D Aftermath doesn't match the guide's layout under any rotation or offset, so the map has to be loaded once in TTS to find its door, terminals and crates.
+
 ## Done means
 
 - The first mission played to its end with Buddy as the Empire and games master and a person as the Rebels, with every trigger firing at the right moment and the right side declared the winner.
