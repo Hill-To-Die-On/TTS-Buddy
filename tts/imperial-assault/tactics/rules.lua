@@ -352,7 +352,7 @@ function T.attackChoices(s, id, weapon)
       end
       for _,space in ipairs(spaces) do
         local sp = space or nil
-        local ok
+        local ok = nil
         if w.type=='melee' then
           ok = T.adjacent(s, id, tid, sp)
           if not ok and w.reach then local d = T.distance(s, id, tid, sp); ok = d~=nil and d<=2 and T.sight(s, id, tid, sp) end
@@ -374,7 +374,7 @@ function T.attackChoices(s, id, weapon)
       for _,sq in ipairs(T.squaresOf(o)) do
         local k = key(sq[1], sq[2])
         local sp = (#T.squaresOf(o)>1) and k or nil
-        local ok
+        local ok = nil
         if w.type=='melee' then
           if o.door then ok = mine[k] or (w.reach and T.adjacent(s, id, oid, k))
           else
@@ -538,7 +538,7 @@ local function modifiers(s, p)
   return r
 end
 
-local continueAttack
+local continueAttack = nil
 
 -- Declare an attack. ctx.after says what follows it: 'action' (an attack action, then bleeding and perhaps the end of
 -- the activation), 'special' (part of a special action, the same), 'order' (an Executive Order: back to the officer),
@@ -547,7 +547,7 @@ local continueAttack
 -- ctx.weapon names a weapon other than the unit's attack (Saber Strike), ctx.pool the dice chosen (Arsenal), ctx.pierce
 -- extra Pierce (Ambush), and ctx.left the attacks still to make in a Brutality (with ctx.exclude, the targets used).
 -- Relentless: declaring an attack at a figure within 3 spaces, that figure suffers 1 strain.
-local finishAttack
+local finishAttack = nil
 local function beginAttack(s, f, t, space, random, ctx)
   local w = ctx.weapon or f.unit.attack
   local pool, defence = {}, {}
@@ -574,7 +574,7 @@ end
 -- After the attack: what started it carries on.
 -- Return Fire: a figure that suffered no damage from an attack at it may interrupt to attack the attacker (once a round).
 -- Opportunist: after its attack deals damage, the attacker may move 1 space. Brutality: its second attack comes next.
-local afterAction
+local afterAction = nil
 local function hasWeaponTrait(f, trait)
   for _,x in ipairs((f.unit.attack and f.unit.attack.traits) or {}) do if x==trait then return true end end
   return false
@@ -690,7 +690,7 @@ end
 
 
 -- Activations ------------------------------------------------------------------------------------------------------
-local endFigure
+local endFigure = nil
 
 -- The status phase (R7), in the guide's order for a campaign: threat rises by the threat level, every card is
 -- readied, the mission script's opts.endOfRound runs for the deploy-and-reinforce step and the mission's end-of-round
@@ -1355,7 +1355,7 @@ function T.act(s, choice, opts)
   if type(choice)~='table' or type(choice.type)~='string' then return false, 'no choice given' end
   if not APPLY[choice.type] then return false, 'unknown choice '..choice.type end
   local k = T.actionKey(choice)
-  local chosen
+  local chosen = nil
   for _,o in ipairs(T.options(s, choice.type)) do if o.key==k then chosen = o break end end
   if not chosen then return false, 'not a legal choice now: '..k end
   currentOpts = opts or {}
@@ -1502,7 +1502,7 @@ function T.reinforce(s, gid, opts)
   opts = opts or {}
   local g = s.groups[gid]
   if not g then return nil, 'no such group' end
-  local back
+  local back = nil
   for _,id in ipairs(g.figures) do if not s.figures[id].alive then back = s.figures[id] break end end
   if not back then return nil, 'the group is at full strength' end
   if #livingIn(s, gid)==0 then return nil, 'nobody is left in the group: its card is back in the hand (deploy it again)' end

@@ -56,7 +56,7 @@ local function outcomes(pool, attack)
     local nextDist = {}
     for _,v in pairs(dist) do
       for _,face in ipairs(faces) do
-        local x, y, z
+        local x, y, z = nil, nil, nil
         if attack then x, y, z = v[1]+(face.damage or 0), v[2]+(face.surge or 0), v[3]+(face.accuracy or 0)
         else x, y, z = v[1]+(face.block or 0), v[2]+(face.evade or 0), v[3]+(face.dodge or 0) end
         local nk = x..','..y..','..z
