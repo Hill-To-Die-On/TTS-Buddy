@@ -207,7 +207,9 @@ local function rebelResult(st, colour, actions)
     local choices = {}
     for i,a in ipairs(actions) do choices[i] = a.stage end
     if IARebel and IARebel.stage then
-      ok, r, why = pcall(IARebel.stage, IACampaignCards.core, {record=S.publicRecord(st.campaign), own={s0.hero}, declined=declinedNow(st)}, choices)
+      -- The redacted stage view (IAView.stage): the Rebels' side of the record and copies of the choices, nothing else.
+      ok, r, why = pcall(IARebel.stage, IACampaignCards.core,
+        IAView.stage(IACampaigns.core, IACampaignCards.core, st.campaign.record, {own={s0.hero}, declined=declinedNow(st), choices=choices}))
     else
       ok, r, why = pcall(S.buddyPick, st.campaign, choices, s0.hero)
     end
@@ -215,11 +217,12 @@ local function rebelResult(st, colour, actions)
     local p = st.play
     local raw = {}
     for i,a in ipairs(actions) do raw[i] = a.rules end
-    local view = IAView.of(p, 'rebel')
-    view.legal, view.own, view.partners, view.declined = raw, {s0.hero}, others(st, colour), declinedNow(st)
+    -- The redacted Rebel view (IAView.rebel): copies of what the Rebels may know, never the live state or tracker.
     local ready = P.readySeats(p)
-    view.mustAct = not (#ready>1 or (#ready==1 and ready[1]~=colour))
-    ok, r, why = pcall(IARebel and IARebel.choose or IARebelBot.choose, p.s, P.publicTracker(p), view)
+    local pub = P.publicTracker(p)
+    local rv = IAView.rebel(p.s, pub, {legal=raw, own={s0.hero}, partners=others(st, colour), declined=declinedNow(st),
+      mustAct=not (#ready>1 or (#ready==1 and ready[1]~=colour)), revealed=pub.mission.events})
+    ok, r, why = pcall(IARebel and IARebel.choose or IARebelBot.choose, rv)
   end
   if not ok or type(r)~='table' then
     -- No pick (or a player error): its own choices go to the first legal one; it never waits forever.
@@ -311,8 +314,15 @@ local function missionView(st)
   local p = st.play
   local m = IAMissions[st.mission]
   if not m then return J.null end
-  local rules = J.array({}) for i,r in ipairs(m.rules or {}) do rules[i] = r.text end
-  local goals = J.array({}) for i,e in ipairs(m.endings or {}) do goals[i] = e.text end
+  -- Only what the Rebels may know: rules switched on and endings revealed (before play, those the mission starts with).
+  local rules, goals = J.array({}), J.array({})
+  if p then
+    for i,t in ipairs(P.publicRules(p)) do rules[i] = t end
+    for i,t in ipairs(P.publicEndings(p)) do goals[i] = t end
+  else
+    for _,r in ipairs(m.rules or {}) do if r.active~=false then rules[#rules+1] = r.text end end
+    for _,e in ipairs(m.endings or {}) do if e.hidden~=true then goals[#goals+1] = e.text end end
+  end
   local fired = J.array({})
   if p then for _,id in ipairs(p.fired) do for _,e in ipairs(m.events) do if e.id==id then fired[#fired+1] = e.text end end end end
   return {id=m.id, name=m.name, intro=m.story and m.story.intro or '', rules=rules, goals=goals, fired=fired}
@@ -324,7 +334,10 @@ local function stateView(st)
   local objects = J.array({})
   for i,o in ipairs(P.objectsView(p)) do objects[i] = o end
   local points = J.array({})
-  for _,pt in ipairs(p.mission.map.points or {}) do points[#points+1] = {id=pt.id, kind=pt.kind, colour=pt.colour or J.null, at=pt.at, active=pt.kind~='deployment' or p.activePoints[pt.id]==true} end
+  -- Closed deployment points stay off the board and out of every view until the mission opens them.
+  for _,pt in ipairs(p.mission.map.points or {}) do
+    if pt.kind~='deployment' or p.activePoints[pt.id]==true then points[#points+1] = {id=pt.id, kind=pt.kind, colour=pt.colour or J.null, at=pt.at, active=true} end
+  end
   local roll = J.null
   if p.lastRoll then roll = {attack=P.rollText(p.lastRoll.attack), defence=P.rollText(p.lastRoll.defence)} end
   local active = J.null
@@ -364,7 +377,10 @@ local function campaignView(st)
   local played = J.array({})
   for i,x in ipairs(r.played) do played[i] = {mission=x.mission, winner=x.winner} end
   local active = J.array({}) for i,id in ipairs(r.activeSide or {}) do active[i] = id end
-  return {group=cs.group or J.null, stage=r.stage, step=r.step, credits=r.credits, influence=r.influence, heroes=heroes, played=played,
+  -- Open information about the Empire: its class, XP, class cards and rewards (never its agenda cards or decks).
+  local im = r.imperial or {}
+  local imperial = {class=im.class or J.null, xp=im.xp or 0, classCards=arr(im.classCards), rewards=arr(im.rewards)}
+  return {group=cs.group or J.null, imperial=imperial, stage=r.stage, step=r.step, credits=r.credits, influence=r.influence, heroes=heroes, played=played,
     activeSide=active, current=r.current and r.current.mission or J.null, need=cs.need or J.null, needGrid=cs.needGrid or J.null,
     winner=r.winner or J.null, summary=S.summary(cs)}
 end
@@ -397,6 +413,11 @@ local function secrets(st)
     local events = J.array({})
     for _,e in ipairs(p.mission.events) do events[#events+1] = {id=e.id, text=e.text, fired=p.tracker.fired[e.id]~=nil} end
     out.reserved, out.events = reserved, events
+    -- What the mission keeps back from the Rebels: rules switched off and endings an event has yet to reveal.
+    local keptRules, keptEndings = J.array({}), J.array({})
+    for _,r in ipairs(p.mission.rules or {}) do if p.tracker.rules[r.id]==false then keptRules[#keptRules+1] = {id=r.id, text=r.text} end end
+    for _,e in ipairs(p.mission.endings or {}) do if not P.endingShown(p, e) then keptEndings[#keptEndings+1] = {id=e.id, text=e.text} end end
+    out.keptRules, out.keptEndings = keptRules, keptEndings
   end
   if st.campaign then out.record = IACampaign.toJSON(st.campaign.record) end
   return out
@@ -588,8 +609,9 @@ local function beginMission(st, T, mission, threatLevel)
   for i,h in ipairs(heroes) do names[i] = heroName(h.unit)..' ('..h.seat..')' end
   say(st, T, m.name..' begins: '..P.names(names)..' against the Empire. Buddy is the games master.', true)
   if m.story and m.story.intro then say(st, T, m.story.intro) end
-  for _,r in ipairs(m.rules or {}) do say(st, T, 'Mission rule: '..r.text) end
-  for _,e in ipairs(m.endings or {}) do say(st, T, 'To win: '..e.text) end
+  -- Rules switched off and endings an event reveals are said only when the mission brings them in (IAPlay's news).
+  for _,t in ipairs(P.publicRules(p)) do say(st, T, 'Mission rule: '..t) end
+  for _,t in ipairs(P.publicEndings(p)) do say(st, T, 'To win: '..t) end
   say(st, T, 'Round 1. Threat '..(p.s.threat or 0)..', threat level '..(p.s.threatLevel or 0)..'. The Rebels activate first.')
   IT.sync(st, T, p)
   IT.syncTrackers(st, T, p)
@@ -659,7 +681,7 @@ enterStage = function(st, T)
     local only = choices[1]
     local ok = S.choose(cs, only)
     if ok then
-      say(st, T, only.kind=='done' and (only.side=='imperial' and 'The Empire has nothing to buy.' or 'The Rebels have nothing to buy.') or (only.label..'.'))
+      say(st, T, only.kind=='done' and (only.side=='imperial' and 'The Empire is done with its upgrades.' or 'The Rebels are done with their upgrades.') or (only.label..'.'))
       return enterStage(st, T)
     end
   end
@@ -692,8 +714,14 @@ local function applyStage(st, T, colour, a)
   -- A Rebel Buddy says what it chose for its own hero, and why: IARebel's reason is a sentence of its own.
   if a.reason and string.find(a.reason, '^%u') then line = seatLabel(st, colour)..': '..a.reason
   elseif a.reason then line = seatLabel(st, colour)..': '..a.label..', because '..a.reason..'.' end
-  -- The Imperial player's purchases stay secret: the Rebels hear only that it chose.
-  if seat(st, colour).side=='imperial' then line = (a.stage.kind=='done') and 'The Empire is done with its upgrades.' or 'The Empire makes an upgrade.' end
+  -- Imperial class cards are open information (Rules Reference Guide: faceup in the play area), so they are said; an
+  -- agenda card stays secret until it is played, so the Rebels hear only that the Empire chose, and its last step reads
+  -- the same whether or not it had anything to buy.
+  if seat(st, colour).side=='imperial' then
+    if a.stage.kind=='classCard' then line = 'The Empire: '..a.label..'.'
+    elseif a.stage.kind=='done' then line = 'The Empire is done with its upgrades.'
+    else line = 'The Empire makes an upgrade.' end
+  end
   say(st, T, line)
   st.declined = {}
   bump(st)
@@ -813,7 +841,7 @@ function A.start(st, T, req)
   local cs = nil
   if camp then
     local why = nil
-    cs, why = S.begin({record=camp.record, group=camp.group, heroes=heroIds, seed=req.seed or math.random(1, 100000)})
+    cs, why = S.begin({record=camp.record, group=camp.group, heroes=heroIds, seed=req.seed or math.random(1, 2147483646)})
     if not cs then return false, 'The campaign could not start: '..tostring(why) end
   end
   for _,c in ipairs(A.REBELS) do seat(st, c).hero = chosen[c] end

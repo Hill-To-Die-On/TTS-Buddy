@@ -82,7 +82,9 @@ When Buddy ends up with the rules-based player, a second line says how to connec
 
 **When an assistant goes quiet or answers wrongly.** After 60 seconds without an answer, or an answer that wasn't one of the letters, Buddy pauses and says so. Type `resume` to ask again, or `baseline` to finish the game with the rules-based player.
 
-**The assistant's reason.** If the assistant gives a one-line reason for its move, Buddy prints it as "Buddy says: ...".
+**The assistant's reason.** If the assistant gives a one-line reason for its move, Buddy prints it as "Buddy says: ...". In Imperial Assault it doesn't: Buddy plays the Empire there, and a reason could give away the Empire's secrets to the Rebels at the table.
+
+**The question page's address.** Buddy prints it once it knows the game. In Imperial Assault it doesn't print the address, whose key opens the Empire's questions. It says which connection file holds the address and key instead, and asks you to keep the assistant's window and the page out of the Rebels' sight.
 
 **Not built.** The assistant doesn't explain tutorial steps yet.
 

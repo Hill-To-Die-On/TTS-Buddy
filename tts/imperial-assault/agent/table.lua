@@ -205,9 +205,8 @@ function IT.sync(st, T, p)
   -- Terminals and crates from the mission's own list (IAPlay.objectsView); a resealed door is a marker on its square.
   for _,ob in ipairs(IAPlay.objectsView(p)) do
     local k = 'object:'..ob.id
-    local doorObject = ob.kind=='door' and s.figures[ob.id] and s.figures[ob.id].alive
-    if (ob.kind=='door' and not doorObject) or not ob.at then
-      -- An ordinary door is drawn as a line; it has no block of its own.
+    if ob.kind=='door' or not ob.at then
+      -- A door, attackable or not, is drawn as a line (it covers the squares on both sides); it has no block of its own.
     elseif ob.destroyed or L.markers==false then drop(k)
     else
       local x, y = string.match(ob.at, '^(%d+),(%d+)$')

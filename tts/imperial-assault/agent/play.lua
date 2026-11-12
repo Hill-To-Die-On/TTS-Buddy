@@ -4,7 +4,7 @@
 --
 -- A play is shaped like an IAMatch, so IAView.of(p, side) gives each side its view and Buddy's players
 -- (IAImperial, and IARebel or IARebelBot) read it as they do offline:
---   p.s (the tactics state), p.mission, p.tracker, p.objects (attackable objects, standing as object figures),
+--   p.s (the tactics state), p.mission, p.tracker, p.objects (attackable objects, in the tactics' s.objects),
 --   p.activePoints, p.lockedToImperial, p.reserve (units not yet deployed), p.hand(), p.secret, p.legalFor(side).
 --
 -- IAPlay.new{mission=, heroes={{unit='fenn', seat='Blue'}, ...}, random=, threatLevel=} sets the mission up.
@@ -36,7 +36,8 @@ local function names(list)
   return table.concat(list, ', ', 1, #list-1)..' and '..list[#list]
 end
 P.names = names
-local function isObject(f) return f and f.unit and f.unit.object==true end
+-- An attackable object (IATactics.addObject): a terminal or a door, in s.objects, not a figure.
+local function isObject(f) return f~=nil and f.object==true end
 P.isObject = isObject
 -- A mission number for this play: plain, or {threatLevel=k, plus=c} and the like (IAMission.amount).
 function P.amount(p, v)
@@ -57,9 +58,9 @@ end
 P.objectName = objectName
 function P.figureName(p, fid)
   local s = p.s
+  if s.objects[fid] then return objectName(p, fid) end
   local f = s.figures[fid]
   if not f then return tostring(fid) end
-  if isObject(f) then return objectName(p, fid) end
   local g = s.groups[f.group]
   local n = f.unit.name or fid
   if #g.figures>1 then
@@ -75,15 +76,16 @@ end
 P.squareName = squareName
 
 -- Setting up -------------------------------------------------------------------------------------------------------
--- An object the Rebels may attack, standing on its square on the Imperial side and never activating (as IAMatch).
-local function addObject(p, id, kind, x, y, rule, extra)
-  local u = {name=kind=='door' and 'Door' or 'Terminal', side='imperial', object=true, health=rule.health, speed=0,
-    defence={}, traits={'object'}, abilities={}, figures=1, door=kind=='door' or nil}
-  for i,c in ipairs(rule.defence or {'black'}) do u.defence[i] = c end
-  u.block = rule.block  -- a fixed block, printed as a block with no die (Aftermath's terminals)
-  T.addGroup(p.s, {id=id, side='imperial', unit=u, activations=0, figures={{id=id, at={x, y}}}})
-  p.objects[id] = {kind=kind, blockNext=rule.blockNextToImperial or 0, fixed=rule.block or 0}
-  for k,v in pairs(extra or {}) do p.objects[id][k] = v end
+-- An object figures may attack, through the tactics' own objects (IATactics.addObject, as IAMatch does): its defence
+-- is the mission rule's as written, dice (defence, none when empty), a fixed block, and block added while a figure of a
+-- side is next to it. A door covers every square beside it.
+local function addObject(p, spec, rule)
+  spec.health = P.amount(p, rule.health)
+  spec.defence, spec.block, spec.by = rule.defence or {}, rule.block, rule.by or 'rebel'
+  if rule.blockNextToImperial then spec.blockBeside = {side='imperial', amount=rule.blockNextToImperial} end
+  local o = T.addObject(p.s, spec)
+  p.objects[spec.id] = {kind=spec.kind, door=spec.door}
+  return o
 end
 
 local function newGroupId(p, unit)
@@ -144,23 +146,26 @@ function P.new(o)
   p.extraToken = #o.heroes==3
   for _,rule in ipairs(m.rules or {}) do
     if rule.target and rule.health then
-      rule = setmetatable({health=amount(rule.health)}, {__index=rule})
       for _,obj in ipairs(m.map.objects or {}) do
         if obj.kind==rule.target then
           local x, y = xy(obj.at)
-          -- A door lies on edges, not a square: it stands on a doorway square, as a resealed door does.
-          if x then addObject(p, obj.id, obj.kind, x, y, rule)
-          elseif obj.kind=='door' then p.pendingDoors = p.pendingDoors or {}; p.pendingDoors[#p.pendingDoors+1] = {target=obj.id, health=rule.health, defence=rule.defence} end
+          if obj.kind=='door' or not x then addObject(p, {id=obj.id, kind=obj.kind, door=obj.id}, rule)
+          else addObject(p, {id=obj.id, kind=obj.kind, at={x, y}}, rule) end
         end
       end
     end
-    if rule.allow and rule.side=='imperial' then
-      for id,v in pairs(rule.allow) do if v==false then p.lockedToImperial[id] = true end end
+    -- A door locked to one side goes to the tactics as that side's lock (IATactics reads s.allow[id][side]).
+    if rule.allow then
+      for id,v in pairs(rule.allow) do
+        if rule.side then
+          s.allow[id] = type(s.allow[id])=='table' and s.allow[id] or {}
+          s.allow[id][rule.side] = v
+          if rule.side=='imperial' and v==false then p.lockedToImperial[id] = true end
+        else s.allow[id] = v end
+      end
     end
   end
   for _,pt in ipairs(m.map.points or {}) do if pt.kind=='deployment' then p.activePoints[pt.id] = pt.active~=false end end
-  for _,d in ipairs(p.pendingDoors or {}) do P.placeDoor(p, d) end
-  p.pendingDoors = nil
   s.turn = 'rebel'
   if not T.hasReady(s, 'rebel') then s.turn = 'imperial' end
   p.hand = function()
@@ -194,21 +199,6 @@ function P.check(p)
   return err
 end
 
--- A terminal next to an Imperial figure gets the mission's extra block, on top of any fixed block.
-local function updateObjects(p)
-  local s = p.s
-  for id,o in pairs(p.objects) do
-    local f = s.figures[id]
-    if f and f.alive and o.blockNext>0 then
-      local guarded = false
-      for _,gid in ipairs(s.order) do
-        local g = s.figures[gid]
-        if g.alive and g.side=='imperial' and not isObject(g) and T.adjacent(s, gid, id) then guarded = true break end
-      end
-      f.unit.block = (o.fixed or 0)+(guarded and o.blockNext or 0)
-    end
-  end
-end
 
 -- Seats and sides ---------------------------------------------------------------------------------------------------
 function P.chooser(p)
@@ -255,15 +245,41 @@ end
 
 -- Decisions ------------------------------------------------------------------------------------------------------------
 -- The tracker as a Rebel player may see it: the mission without its unrevealed events, and what has happened.
+-- What the Rebels may know of the mission: the rules switched on, the endings revealed, the open points, and the events
+-- that have fired. Everything else (rules switched off, endings an event reveals, closed points, the reserves, tokens
+-- dealt in secret, events to come) stays out.
+local function ruleOn(p, r) local on = p.tracker.rules and p.tracker.rules[r.id]; if on==nil then return r.active~=false end return on end
+-- An ending is known unless the mission marks it hidden (an event reveals it, with revealEnding): IAMission.endings.
+local function endingShown(p, e) return e.hidden~=true or (p.tracker.revealed or {})[e.id]==true end
+P.endingShown = endingShown
+function P.publicRules(p)
+  local out = {}
+  for _,r in ipairs(p.mission.rules or {}) do if ruleOn(p, r) and r.text then out[#out+1] = r.text end end
+  return out
+end
+function P.publicEndings(p)
+  local out = {}
+  for _,e in ipairs(p.mission.endings or {}) do if endingShown(p, e) and e.text then out[#out+1] = e.text end end
+  return out
+end
+function P.openPoints(p)
+  local out = {}
+  for _,pt in ipairs(p.mission.map.points or {}) do
+    if pt.kind~='deployment' or p.activePoints[pt.id] then out[#out+1] = pt.id end
+  end
+  return out
+end
 function P.publicTracker(p)
   local m = p.mission
-  local pub = {}
-  for k,v in pairs(m) do if k~='events' then pub[k] = v end end
-  pub.events = {}
-  for _,e in ipairs(m.events or {}) do if p.tracker.fired[e.id] then pub.events[#pub.events+1] = e end end
-  local setup = {}
-  for k,v in pairs(m.setup or {}) do if k~='reserved' then setup[k] = v end end
-  pub.setup = setup
+  local pub = {id=m.id, name=m.name, campaign=m.campaign, kind=m.kind, story={intro=m.story and m.story.intro}}
+  pub.rules, pub.endings, pub.events = {}, {}, {}
+  for _,r in ipairs(m.rules or {}) do if ruleOn(p, r) then pub.rules[#pub.rules+1] = r end end
+  for _,e in ipairs(m.endings or {}) do if endingShown(p, e) then pub.endings[#pub.endings+1] = e end end
+  for _,e in ipairs(m.events or {}) do if (p.tracker.fired[e.id] or 0)~=0 then pub.events[#pub.events+1] = e end end
+  local map = {grid=m.map.grid, areas=m.map.areas, objects=m.map.objects, points={}}
+  for _,pt in ipairs(m.map.points or {}) do if pt.kind~='deployment' or p.activePoints[pt.id] then map.points[#map.points+1] = pt end end
+  pub.map = map
+  pub.setup = {threat=m.setup.threat, round=m.setup.round, threatLevel=m.setup.threatLevel, heroes=m.setup.heroes, initial=m.setup.initial, positions=m.setup.positions}
   return {mission=pub, history=p.tracker.history, fired=p.tracker.fired, over=p.tracker.over}
 end
 
@@ -302,7 +318,7 @@ local function keep(p, c, side)
   local t = s.tokens[c.target]
   if t and t.kind=='terminal' then
     for id,o in pairs(p.objects) do
-      local f = s.figures[id]
+      local f = s.objects[id]
       if o.kind=='terminal' and f and f.x==t.x and f.y==t.y then return false end
     end
   end
@@ -317,7 +333,6 @@ function P.legal(p)
     for i,o in ipairs(q.options or {}) do out[#out+1] = {type='decide', option=i, letter=o.letter, label=o.text, key='decide|'..i} end
     return out
   end
-  updateObjects(p)
   local side = T.chooser(p.s)
   for _,c in ipairs(T.legal(p.s)) do if keep(p, c, side) then out[#out+1] = c end end
   return out
@@ -422,10 +437,8 @@ local function entryText(p, e)
   end
   if ev=='wounded' then return n(e.figure)..' is wounded.' end
   if ev=='withdrawn' then return n(e.figure)..' withdraws from the mission.' end
-  if ev=='defeated' then
-    if p.objects[e.figure] then return string.gsub(n(e.figure), '^%l', string.upper)..' is destroyed.' end
-    return n(e.figure)..' is defeated.'
-  end
+  if ev=='defeated' then return n(e.figure)..' is defeated.' end
+  if ev=='destroyed' then return (string.gsub(n(e.object), '^%l', string.upper))..' is destroyed.' end
   if ev=='doorOpened' then return n(e.figure)..' opens '..objectName(p, e.door)..'.' end
   if ev=='interact' then
     if e.kind=='crate' then return n(e.figure)..' takes a crate.' end
@@ -445,6 +458,8 @@ local function entryText(p, e)
 end
 
 -- Mission effects -------------------------------------------------------------------------------------------------
+-- The effects the campaign applies after the mission (IACampaign.applyResult): the only ones a result carries.
+P.CAMPAIGN_EFFECTS = {xp=true, credits=true, influence=true, missionCard=true, reward=true, ally=true, villain=true, forced=true}
 local apply = nil
 local function unitName(unit) return T.UNITS[unit] and T.UNITS[unit].name or unit end
 local function deployGroup(p, e, spec, news)
@@ -460,27 +475,14 @@ local function deployGroup(p, e, spec, news)
   news[#news+1] = 'The Empire deploys '..unitName(e.group)..(#g.figures>1 and ' ('..#g.figures..' figures)' or '')..' at '..where..(e.focused and ', focused' or '')..'.'
 end
 
--- A resealed door stands as an object on the free doorway square the most heroes can walk to (as IAMatch).
+-- A door the mission makes attackable (Lockdown's resealed door): an object covering the squares beside it.
 local function placeDoor(p, e)
   local s = p.s
-  local door = s.map.doors[e.target]
-  if not door or s.figures[e.target] then return end
-  local occ = T.occupancy(s)
-  local squares = {}
-  for k in pairs(door.squares) do squares[#squares+1] = k end
-  table.sort(squares)
-  local best, bestN = nil, nil
-  local heroes = IAEval and IAEval.living(s, 'rebel') or {}
-  for _,k in ipairs(squares) do
-    if not occ[k] then
-      local n = 0
-      for _,h in ipairs(heroes) do if IAEval.walk(s, T.squaresOf(h), false)[k] then n = n+1 end end
-      if not best or n>bestN then best, bestN = k, n end
-    end
-  end
-  if best then
-    local x, y = xy(best)
-    addObject(p, e.target, 'door', x, y, {health=P.amount(p, e.health), defence=e.defence}, {door=e.target})
+  if not s.map.doors[e.target] or s.objects[e.target] then return end
+  addObject(p, {id=e.target, kind='door', door=e.target}, {health=e.health, defence=e.defence, block=e.block, by=e.by})
+  if p.lockedToRebel[e.target] then
+    -- Still locked to the Rebels for opening, but open to their attacks.
+    s.allow[e.target] = {rebel=false, imperial=false}
   end
 end
 P.placeDoor = placeDoor
@@ -502,11 +504,11 @@ apply = function(p, list, news)
         decision(p, {by='imperial', kind='deployArea', effect=e, ask={kind='deployArea', squares=squares, unit=e.group, area=to.area}})
       end
     elseif k=='setHealth' then
-      for id,o in pairs(p.objects) do if o.kind==e.target or id==e.target then s.figures[id].unit.health = P.amount(p, e.health) end end
+      for id,o in pairs(p.objects) do if (o.kind==e.target or id==e.target) and s.objects[id] then s.objects[id].unit.health = P.amount(p, e.health) end end
       news[#news+1] = 'Every '..e.target..' now has '..P.amount(p, e.health)..' health.'
     elseif k=='closeDoor' then
       if s.doors[e.door] then s.doors[e.door].open = false end
-      if e.locked then p.lockedToRebel[e.door] = true; p.lockedToImperial[e.door] = true end
+      if e.locked then p.lockedToRebel[e.door] = true; p.lockedToImperial[e.door] = true; s.allow[e.door] = false end
       news[#news+1] = string.gsub(objectName(p, e.door), '^%l', string.upper)..' shuts'..(e.locked and ' and locks' or '')..'.'
     elseif k=='attackable' then
       placeDoor(p, e)
@@ -514,11 +516,74 @@ apply = function(p, list, news)
     elseif k=='activatePoint' then
       p.activePoints[e.point] = true
       news[#news+1] = string.gsub(pointName(e.point), '^%l', string.upper)..' is open to the Empire now.'
+    elseif k=='deactivatePoint' then
+      p.activePoints[e.point] = false
+      news[#news+1] = string.gsub(pointName(e.point), '^%l', string.upper)..' is closed to the Empire now.'
+    elseif k=='enableRule' then
+      -- A rule the mission kept back until now: said as it comes into play.
+      local r = IAMission.rule(p.mission, e.rule)
+      if r and r.text then news[#news+1] = 'A new mission rule: '..r.text end
+    elseif k=='disableRule' then
+      local r = IAMission.rule(p.mission, e.rule)
+      if r and r.text then news[#news+1] = 'This mission rule no longer applies: '..r.text end
+    elseif k=='openDoor' or k=='removeDoor' then
+      if s.doors[e.door] then s.doors[e.door].open = true end
+      p.lockedToRebel[e.door] = nil; p.lockedToImperial[e.door] = nil; s.allow[e.door] = nil
+      news[#news+1] = string.gsub(objectName(p, e.door), '^%l', string.upper)..' opens.'
+    elseif k=='unlockDoor' then
+      p.lockedToRebel[e.door] = nil; p.lockedToImperial[e.door] = nil; s.allow[e.door] = nil
     elseif k=='choose' then
-      decision(p, {by=e.by, kind='choose', effect=e, ask={kind='choose', effect=e}})
-    else
+      -- The tracker hands the choice back separately (with its reference); the play asks it from there.
+    elseif P.CAMPAIGN_EFFECTS[k] then
       p.rewards[#p.rewards+1] = e -- missionCard, credits, influence, xp and the rest: the campaign's business
+    elseif IAMission.EFFECTS[k] and IAMission.EFFECTS[k].state then
+      -- the tracker's own state (counters, flags, tokens and the rest): nothing to do on the table
+    elseif e.text then
+      news[#news+1] = e.text -- a table effect the play can't carry out itself: said for the players to do
     end
+  end
+end
+
+-- What the tracker handed back (from notify, choose or endWith): events said and carried out, endings an event reveals
+-- said, the mission's choices asked through the tracker, a tie put to the side that breaks it, and the ending.
+local function process(p, out, news, fact)
+  if not out then return end
+  if out.effects then apply(p, out.effects, news) end
+  for _,ev in ipairs(out.events or {}) do
+    p.fired[#p.fired+1] = ev.id
+    if ev.text then news[#news+1] = ev.text end
+    apply(p, ev.effects, news)
+  end
+  -- Endings an event revealed (revealEnding): said as they become known.
+  for _,en in ipairs(out.revealed or {}) do
+    if en.text then news[#news+1] = 'A new way to end the mission: '..en.text end
+  end
+  for _,c in ipairs(out.choices or {}) do
+    local effect = {kind='choose', by=c.by, text=c.text, options=c.options}
+    decision(p, {by=c.by or 'imperial', kind='choose', ref=c.ref, effect=effect, ask={kind='choose', effect=effect}})
+  end
+  if out.tie then
+    local options = {}
+    for _,id in ipairs(out.tie.endings) do
+      for _,en in ipairs(p.mission.endings or {}) do if en.id==id then options[#options+1] = {id=id, text=en.text or id, effects={}} end end
+    end
+    local effect = {kind='choose', by=out.tie.by, text='Two endings hold at once. Which ends the mission?', options=options}
+    decision(p, {by=out.tie.by, kind='ending', effect=effect, ask={kind='choose', effect=effect}})
+  end
+  if out.ending then
+    local en = out.ending
+    local round = (fact and fact.round) or p.s.round
+    p.over = {winner=en.winner, id=en.id, text=en.text}
+    p.decisions = {}
+    if en.text then news[#news+1] = en.text end
+    -- Only the campaign's effects go on: the tracker's own state and the table's are done with.
+    local effects = {}
+    local function add(list) for _,e in ipairs(list or {}) do if P.CAMPAIGN_EFFECTS[e.kind] then effects[#effects+1] = e end end end
+    add(en.effects); add(en.rewards); add(p.rewards)
+    local facts = {roundsPlayed=round, ending=en.id}
+    for i,id in ipairs(p.chosen) do facts['chosen'..i] = id end
+    p.result = {mission=p.mission.id, winner=en.winner, ending=en.id, round=round, effects=effects,
+      heroes=p.heroes, crates=p.crates, facts=facts}
   end
 end
 
@@ -526,26 +591,7 @@ local function report(p, fact, news)
   if p.over then return end
   fact.round = fact.round or p.s.round
   p.facts[#p.facts+1] = fact
-  local fired = IAMission.notify(p.tracker, fact)
-  for _,ev in ipairs(fired.events) do
-    p.fired[#p.fired+1] = ev.id
-    news[#news+1] = ev.text
-    apply(p, ev.effects, news)
-  end
-  if fired.ending then
-    local en = fired.ending
-    p.over = {winner=en.winner, id=en.id, text=en.text}
-    p.decisions = {}
-    news[#news+1] = en.text
-    local effects = {}
-    for _,e in ipairs(en.effects or {}) do effects[#effects+1] = e end
-    for _,e in ipairs(p.mission.rewards or {}) do effects[#effects+1] = e end
-    for _,e in ipairs(p.rewards) do effects[#effects+1] = e end
-    local facts = {roundsPlayed=fact.round or p.s.round, ending=en.id}
-    for i,id in ipairs(p.chosen) do facts['chosen'..i] = id end
-    p.result = {mission=p.mission.id, winner=en.winner, ending=en.id, round=fact.round or p.s.round, effects=effects,
-      heroes=p.heroes, crates=p.crates, facts=facts}
-  end
+  process(p, IAMission.notify(p.tracker, fact), news, fact)
 end
 P.report = report
 
@@ -568,10 +614,11 @@ local function digest(p, news)
     local text = entryText(p, e)
     if text then news[#news+1] = text end
     if e.event=='doorOpened' then report(p, {on='doorOpened', door=e.door, round=e.round}, news)
-    elseif e.event=='defeated' and p.objects[e.figure] then
-      local o = p.objects[e.figure]
-      if o.door and s.doors[o.door] then s.doors[o.door].open = true; p.lockedToRebel[o.door] = nil end
-      report(p, {on='destroyed', object=e.figure, round=e.round}, news)
+    elseif e.event=='destroyed' then
+      -- The tactics opens a destroyed door itself (and logs it, which the doorOpened line above reports).
+      local o = p.objects[e.object]
+      if o and o.door then p.lockedToRebel[o.door] = nil; p.lockedToImperial[o.door] = nil; s.allow[o.door] = nil end
+      report(p, {on='destroyed', object=e.object, round=e.round}, news)
     elseif (e.event=='wounded' or e.event=='withdrawn') and not p.heroesDown and T.heroesDown(s) then
       p.heroesDown = true
       report(p, {on='heroesWounded', round=e.round}, news)
@@ -608,7 +655,16 @@ local function decide(p, option, news)
   if d.kind=='choose' then
     news[#news+1] = 'The '..(d.by=='imperial' and 'Empire' or 'Rebels')..' choose: '..o.text
     p.chosen[#p.chosen+1] = o.id
-    apply(p, o.effects, news)
+    if d.ref then
+      local out, why = IAMission.choose(p.tracker, d.ref, o.id)
+      if not out then error('the mission would not take that choice: '..tostring(why), 0) end
+      process(p, out, news)
+    else
+      apply(p, o.effects, news)
+    end
+  elseif d.kind=='ending' then
+    news[#news+1] = 'The '..(d.by=='imperial' and 'Empire' or 'Rebels')..' choose how the mission ends.'
+    process(p, IAMission.endWith(p.tracker, o.id), news)
   elseif d.kind=='deployPoint' then deployGroup(p, d.effect, {point=o.point}, news)
   elseif d.kind=='deployArea' then local x, y = xy(o.square); deployGroup(p, d.effect, {at={x, y}}, news)
   elseif d.kind=='threat' then
@@ -669,9 +725,9 @@ end
 -- A fact the table can't read for itself, reported by the host (the Buddy window's fact command).
 function P.fact(p, fact)
   local news = {}
-  if fact.on=='destroyed' and p.s.figures[fact.object] and p.objects[fact.object] then
-    local f = p.s.figures[fact.object]
-    if f.alive then T.harm(p.s, f, T.stat(f, 'health')-f.damage, 'reported') end
+  if fact.on=='destroyed' and p.s.objects[fact.object] then
+    local o = p.s.objects[fact.object]
+    if o.alive then T.harm(p.s, o, o.unit.health-o.damage, 'reported') end
     digest(p, news)
   else
     report(p, fact, news)
@@ -687,10 +743,10 @@ function P.objectsView(p)
   for _,mo in ipairs(p.mission.map.objects or {}) do
     local x, y = xy(mo.at)
     local v = {id=mo.id, kind=mo.kind, at=x and key(x, y) or nil, destroyed=false}
-    local f = s.figures[mo.id]
-    if f and isObject(f) then
-      v.health, v.damage, v.destroyed = T.stat(f, 'health'), f.damage, not f.alive
-      v.at = key(f.x, f.y)
+    local o = s.objects[mo.id]
+    if o then
+      v.health, v.damage, v.destroyed = o.unit.health, o.damage, not o.alive
+      if not o.door then v.at = key(o.x, o.y) end
     end
     if mo.kind=='door' then v.open = s.doors[mo.id] and s.doors[mo.id].open==true end
     if mo.kind=='crate' and x then v.destroyed = p.crateSquares[key(x, y)]==true end

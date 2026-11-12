@@ -107,7 +107,7 @@ function validateResult(result) {
 }
 
 // The campaign as everyone may see it (the agent's campaignView, from IACampaign.rebelView): never the agenda cards
-// or the side mission deck.
+// or the side mission deck. The Empire's class, XP, class cards and rewards are open information (Rules Reference Guide).
 function validateCampaign(c) {
   if (c === undefined || c === null) return null;
   if (typeof c !== 'object' || Array.isArray(c)) invalid();
@@ -115,6 +115,10 @@ function validateCampaign(c) {
     group: orNull(c.group, value => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(value) ? value : invalid()),
     stage: int(c.stage, 1, 100) ? c.stage : invalid(), step: asKey(c.step), credits: count(c.credits), influence: count(c.influence),
     heroes: list(c.heroes, 4).map(h => ({ hero: asKey(h?.hero), xp: count(h.xp, 1000), items: list(h.items, 40).map(asId), classCards: list(h.classCards, 40).map(asId) })),
+    imperial: c.imperial === undefined || c.imperial === null ? null : {
+      class: orNull(c.imperial.class, asKey), xp: count(c.imperial.xp, 1000),
+      classCards: list(c.imperial.classCards, 40).map(asId), rewards: list(c.imperial.rewards, 40).map(asId),
+    },
     played: list(c.played, 60).map(x => ({ mission: asKey(x?.mission), winner: x.winner === 'rebel' || x.winner === 'imperial' ? x.winner : invalid() })),
     activeSide: list(c.activeSide, 20).map(asKey), current: orNull(c.current, asKey), need: orNull(c.need, asKey),
     winner: orNull(c.winner, value => value === 'rebel' || value === 'imperial' ? value : invalid()), summary: line(c.summary, 300),
@@ -195,6 +199,9 @@ export function validateImperialAssaultSeatView(view, seat) {
       you = {
         reserved: list(view.you.reserved, 20).map(r => ({ unit: asKey(r?.unit), name: line(r.name, 60) })),
         events: list(view.you.events, 30).map(e => ({ id: asKey(e?.id), text: line(e.text, 300), fired: e.fired === true })),
+        // Rules switched off and endings not yet revealed: the Empire knows them, the Rebels don't.
+        keptRules: list(view.you.keptRules, 30).map(r => ({ id: asKey(r?.id), text: line(r.text, 300) })),
+        keptEndings: list(view.you.keptEndings, 30).map(e => ({ id: asKey(e?.id), text: line(e.text, 300) })),
         record: typeof view.you.record === 'string' && view.you.record.length < 400000 ? view.you.record : null,
       };
     }
@@ -224,11 +231,34 @@ export function chooseRebelScripted(view) {
 
 // Black's bigger choice as a question for a stronger model or a desktop assistant (the route Horrified's lettered
 // questions take): the table's own options, with Buddy's Imperial player's answer named. Built only from Black's view.
+// Said instead of the usual assistant privacy line: Black's player sees what the Rebels must not.
+export const imperialPrivacyLine = "Buddy's Imperial player sees the Empire's secrets: its reserves, mission rules and endings not yet in play, " +
+  "and its agenda cards. Keep the desktop assistant's window and the question page out of the Rebels' sight. Buddy does not print " +
+  "the assistant's reasons or the question page's address here while it plays Imperial Assault.";
+
+// The start-up line about the assistant port, without the question page's address (its key opens Black's questions).
+export const imperialBrainLine = brain =>
+  `Buddy is listening for a desktop assistant on ${brain.url}. The question page's address and key are in ${brain.file}; ` +
+  "open it only where the Rebels can't see it.";
+
+// A Rebel seat plays Buddy's rules-based Rebel teammate only. The one model or desktop assistant Buddy has also plays
+// the Empire, so sending it a Rebel seat's questions would mix the two sides. Returns the reason, or null.
+export function rebelSeatProblem(seats) {
+  for (const [colour, kind] of Object.entries(seats?.players ?? {})) {
+    if (colour !== 'Black' && (kind === 'model' || kind === 'assistant')) {
+      return `${colour}=buddy:${kind} can't be used in Imperial Assault: the model or desktop assistant also plays the Empire and sees ` +
+        `its secrets, so a Rebel Buddy plays with its own rules-based teammate. Write ${colour}=buddy or ${colour}=buddy:rules.`;
+    }
+  }
+  return null;
+}
+
 export function imperialQuestion(view) {
   const q = view.question;
   if (!q) return null;
   const facts = [
     'You are Buddy, playing the Galactic Empire and running the mission as games master in Imperial Assault, a tactical board game against the Rebel heroes.',
+    "Keep the Empire's secrets: this question may show reserves, hidden rules or agenda cards the Rebels must not learn. Don't repeat them in a reason or anywhere the Rebels may read; give no reason at all if it would give one away.",
     `Mission: ${view.missionInfo?.name ?? view.mission}, round ${view.round}${view.state ? `, threat ${view.state.threat}` : ''}.`,
     ...(view.missionInfo?.goals ?? []).map(goal => `Goal: ${goal}`),
     `${q.text} Buddy's rules-based player would choose ${q.answer}.`,
@@ -270,8 +300,11 @@ const verbs = new Set(['Move', 'Deploy', 'Reinforce', 'End', 'Spend', 'Surges', 
 export function describeImperialAssaultAction(view, action) {
   const label = action.label || action.type;
   if (action.type === 'activate') return `activates ${label.replace(/^Activate /, '')}`;
-  // The Empire's choices between missions stay secret: the Buddy window says only that it chose.
-  if (action.type === 'campaign' && view.seat === imperialSeat) return 'makes its choice between missions';
+  // Between missions the Empire's class cards are open information and are named; an agenda card stays secret, so for
+  // the rest the Buddy window says only that it chose.
+  if (action.type === 'campaign' && view.seat === imperialSeat) {
+    return action.kind === 'classCard' && /^Take the class card /.test(label) ? `chooses: ${lowerFirst(label)}` : 'makes its choice between missions';
+  }
   if (verbs.has(label.split(' ')[0])) return `chooses: ${lowerFirst(label)}`;
   return `chooses: ${label}`;
 }

@@ -46,9 +46,12 @@ eq(s.figures['stormtrooper-1'].x, 2); eq(s.figures['stormtrooper-1'].y, 4)
 eq(s.figures['probeDroid-1'].x, 3); eq(s.figures['officer-1'].y, 7)
 eq(s.groups.fenn.activations, 2, 'two heroes activate twice')
 assert(math.abs(s.figures.fenn.x-3)+math.abs(s.figures.fenn.y-1)<=2, 'heroes start at the entrance')
--- Terminals stand as object figures, as in the offline games master.
-local t1 = s.figures['terminal-1']
-assert(P.isObject(t1), 'terminal 1 is an object figure'); eq(t1.unit.health, 4); eq(t1.side, 'imperial'); eq(t1.x, 7); eq(t1.y, 2)
+-- Terminals are the tactics' attackable objects, as in the offline games master, with the mission rule's defence:
+-- a fixed block of 1, no defence die, and 1 more block while an Imperial figure is next to one.
+local t1 = s.objects['terminal-1']
+assert(P.isObject(t1), 'terminal 1 is an object'); eq(s.figures['terminal-1'], nil, 'not a figure')
+eq(t1.unit.health, 4); eq(t1.x, 7); eq(t1.y, 2); eq(t1.unit.block, 1); eq(#t1.unit.defence, 0, 'no defence die')
+eq(t1.blockBeside.side, 'imperial'); eq(t1.blockBeside.amount, 1); eq(t1.by, 'rebel')
 eq(#p.reserve, 3); eq(p.activePoints.red, false); eq(p.activePoints.green, true)
 eq(P.chooser(p), 'rebel'); eq(P.chooserSeat(p), nil, 'any Rebel seat may start'); eq(#P.readySeats(p), 2)
 eq(fresh(THREE).s.groups.fenn.activations, 1, 'three heroes activate once')
@@ -71,7 +74,7 @@ s.turn = 'imperial'
 put(p, 'officer-1', 6, 7)
 act(p, function(c) return c.type=='activate' and c.figure=='officer-1' end)
 assert(not find(P.legal(p), function(c) return c.type=='interact' and c.target=='atrium-door' end), 'Imperial figures may not open the door')
-assert(find(T.legal(s), function(c) return c.type=='interact' and c.target=='atrium-door' end), 'the tactics alone would let it')
+assert(not find(T.legal(s), function(c) return c.type=='interact' and c.target=='atrium-door' end), 'the lock reaches the tactics, for the Empire only')
 p = fresh(); s = p.s
 put(p, 'fenn', 6, 6); put(p, 'gaarkhan', 4, 6)
 act(p, function(c) return c.type=='activate' and c.figure=='fenn' end)
@@ -106,8 +109,8 @@ assert(reseal, 'the reseal option: '..P.legal(p)[1].label)
 news = act(p, function(c) return c.key==reseal.key end)
 assert(any(news, 'The Empire choose'), table.concat(news, ' | '))
 eq(s.doors['atrium-door'].open, false); eq(p.activePoints.red, true); eq(p.lockedToRebel['atrium-door'], true)
-local door = s.figures['atrium-door']
-if door then assert(P.isObject(door) and door.unit.health==8, 'the resealed door stands as an object to attack') end
+local door = s.objects['atrium-door']
+assert(door and door.door=='atrium-door' and door.unit.health==8 and #door.unit.defence==1, 'the resealed door is an object to attack')
 eq(p.chosen[1], 'reseal-door', 'the result records the choice')
 print('Imperial Assault play event tests passed')
 
@@ -123,20 +126,19 @@ assert(hit, 'Fenn may attack the terminal at 3,7')
 eq(P.label(p, hit), 'Fenn Signis attacks the terminal 3')
 act(p, function(c) return c.key==hit.key end)
 while s.pending do act(p, function(c) return c.type=='surges' or c.type=='reroll' end, 'the attack steps') end
-eq(s.figures['terminal-3'].damage, 3)
+eq(s.objects['terminal-3'].damage, 3, 'four damage less the fixed block of 1')
 act(p, function(c) return c.type=='attack' and c.target=='terminal-3' end, 'a hero attacks twice')
 while s.pending do act(p, function(c) return c.type=='surges' or c.type=='reroll' end) end
-eq(s.figures['terminal-3'].alive, false)
+eq(s.objects['terminal-3'].alive, false)
 assert(any(p.news, 'The terminal 3 is destroyed.'), table.concat(p.news, ' | '))
 eq(p.tracker.history[#p.tracker.history].on, 'destroyed')
 -- Next to an Imperial figure a terminal blocks one more.
 local g = fresh(nil, function() return 3 end)
 put(g, 'fenn', 4, 6); put(g, 'probeDroid-1', 2, 6)
 act(g, function(c) return c.type=='activate' and c.figure=='fenn' end)
-eq(g.s.figures['terminal-3'].unit.block, 2, 'its fixed block and 1 more, guarded')
 act(g, function(c) return c.type=='attack' and c.target=='terminal-3' end)
 while g.s.pending do act(g, function(c) return c.type=='surges' or c.type=='reroll' end) end
-eq(g.s.figures['terminal-3'].damage, 2)
+eq(g.s.objects['terminal-3'].damage, 2, 'one more block with the Probe Droid next to it')
 -- The others by report, then the win.
 for _,t in ipairs({'terminal-1', 'terminal-2'}) do P.fact(p, {on='destroyed', object=t}) end
 eq(p.over, nil)
@@ -182,6 +184,73 @@ local holders = 0
 for _,h in ipairs({'fenn', 'gaarkhan', 'diala'}) do if s.groups[h].activations==2 then holders = holders+1 end end
 eq(holders, 1, 'one hero holds the second token')
 print('Imperial Assault play status phase tests passed')
+
+-- What the mission keeps back: rules switched off, endings an event reveals, points not yet open --------------------------
+-- A copy of Aftermath with one of each (the ending hidden=true, as the format marks one), and the Fortified event
+-- switching the rule on, revealing the ending (revealEnding) and closing a yellow point.
+local function deep(v) if type(v)~='table' then return v end local out = {} for k,x in pairs(v) do out[k] = deep(x) end return out end
+local function secretive()
+  local m = deep(IAMissions.aftermath)
+  m.id = 'secretive'
+  m.rules[#m.rules+1] = {id='hidden-rule', active=false, text='SECRET-RULE: the reserves fight twice as hard.'}
+  m.map.points[#m.map.points+1] = {id='hidden-point', kind='deployment', colour='blue', at='11,7', active=false}
+  m.endings[#m.endings+1] = {id='secret-win', winner='imperial', hidden=true, when={on='endOfRound', round=99},
+    text='SECRET-ENDING: the Empire also wins if the base stands at round 99.', effects={}}
+  local fortified = m.events[1]
+  fortified.effects[#fortified.effects+1] = {kind='enableRule', rule='hidden-rule'}
+  fortified.effects[#fortified.effects+1] = {kind='deactivatePoint', point='yellow-1'}
+  fortified.effects[#fortified.effects+1] = {kind='revealEnding', ending='secret-win'}
+  fortified.effects[#fortified.effects+1] = {kind='setFlag', flag='alarm', value=true}
+  return m
+end
+IAMissions.secretive = secretive()
+p = P.new{mission=IAMissions.secretive, heroes=TWO}; s = p.s
+local rulesNow = table.concat(P.publicRules(p), ' | ')
+assert(not string.find(rulesNow, 'SECRET-RULE', 1, true), 'a rule switched off is not shown: '..rulesNow)
+has(rulesNow, 'Rebel figures may attack the terminals')
+local endingsNow = table.concat(P.publicEndings(p), ' | ')
+assert(not string.find(endingsNow, 'SECRET-ENDING', 1, true), 'an ending an event reveals is not shown before it')
+has(endingsNow, 'Every terminal is destroyed')
+local pointsNow = {} for _,id in ipairs(P.openPoints(p)) do pointsNow[id] = true end
+assert(pointsNow.green and pointsNow['yellow-1'] and not pointsNow.red and not pointsNow['hidden-point'], 'only open points')
+-- The Rebels' tracker is a whitelist: nothing switched off, unrevealed, closed or dealt in secret.
+local pub = P.publicTracker(p)
+for _,r in ipairs(pub.mission.rules) do assert(r.id~='hidden-rule', 'no rule switched off in the Rebels\' tracker') end
+for _,e in ipairs(pub.mission.endings) do assert(e.id~='secret-win', 'no unrevealed ending in the Rebels\' tracker') end
+for _,pt in ipairs(pub.mission.map.points) do assert(pt.active~=false, 'no closed point in the Rebels\' tracker') end
+eq(pub.mission.setup.reserved, nil); eq(pub.mission.setup.deal, nil); eq(#pub.mission.events, 0)
+-- Fortified switches the rule on (said then), reveals the ending and closes a point; none of it is a reward.
+put(p, 'fenn', 6, 6); put(p, 'gaarkhan', 4, 6)
+act(p, function(c) return c.type=='activate' and c.figure=='fenn' end)
+news = act(p, function(c) return c.type=='interact' and c.target=='atrium-door' end)
+assert(any(news, 'SECRET-RULE'), 'the rule is announced when it is switched on: '..table.concat(news, ' | '))
+assert(any(news, 'SECRET-ENDING'), 'and the ending when it is revealed')
+has(table.concat(P.publicRules(p), ' | '), 'SECRET-RULE')
+has(table.concat(P.publicEndings(p), ' | '), 'SECRET-ENDING')
+eq(p.activePoints['yellow-1'], false, 'the point closes')
+eq(p.tracker.flags.alarm, true, 'the tracker keeps its own state')
+for _,e in ipairs(p.rewards) do assert(e.kind~='enableRule' and e.kind~='deactivatePoint' and e.kind~='setFlag', 'not a reward: '..e.kind) end
+while p.decisions[1] do act(p, function(c) return c.type=='decide' end) end
+-- The result carries only campaign effects.
+P.fact(p, {on='heroesWounded'})
+for _,e in ipairs(p.result.effects) do
+  assert(({xp=1, credits=1, influence=1, missionCard=1, reward=1, ally=1, villain=1, forced=1})[e.kind], 'a campaign effect: '..tostring(e.kind))
+end
+print('Imperial Assault play hidden mission text tests passed')
+
+-- A mission's choice goes back to the tracker (IAMission.choose), which keeps its own state and its once-only options.
+p = fresh(); s = p.s
+put(p, 'fenn', 6, 6); put(p, 'gaarkhan', 4, 6)
+act(p, function(c) return c.type=='activate' and c.figure=='fenn' end)
+act(p, function(c) return c.type=='interact' and c.target=='atrium-door' end)
+assert(until_(p, function() return p.decisions[1] and P.question(p).kind=='choose' end), 'Lockdown')
+local d = p.decisions[1]
+assert(d.ref, 'the decision carries the tracker\'s choice reference')
+eq(next(p.tracker.pending)~=nil, true, 'the tracker holds the choice open')
+act(p, function(c) return c.type=='decide' and string.find(c.label, 'shuts', 1, true) end)
+eq(next(p.tracker.pending), nil, 'answered through the tracker')
+eq(s.doors['atrium-door'].open, false)
+print('Imperial Assault play tracker choice tests passed')
 
 -- Every Core campaign mission sets up at the table: per-group positions, attackable doors on a doorway square, health
 -- in threat levels, heroes with no entrance.

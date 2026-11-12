@@ -14,7 +14,8 @@ import {
   agreeHorrifiedRules, chooseHorrifiedModel, chooseHorrifiedRules, consentQuestion, defaultHorrifiedSettings, horrifiedAdapter, horrifiedResources,
 } from './horrified.js';
 import {
-  campaignKeeper, chooseImperial, chooseSuggested, imperialAssaultAdapter, imperialAssaultResources, parseFact, parseHeroes,
+  campaignKeeper, chooseImperial, chooseSuggested, imperialAssaultAdapter, imperialAssaultResources, imperialBrainLine, imperialPrivacyLine,
+  parseFact, parseHeroes, rebelSeatProblem,
 } from './imperial-assault.js';
 import { isPlayGroup, loadCampaign as loadCampaignRecord } from './ia-campaign.js';
 import { MultiSeatSession, multiSeatCommands, parseMonsters, parseSeats } from './multi-seat.js';
@@ -104,6 +105,10 @@ export async function runBuddy({
   // --guided: a guided first game, where the table pauses before each turn and each Monster Phase step and Buddy
   // explains each pause (docs/notes/horrified-agent.md, Teaching).
   const guided = argv.includes('--guided');
+  // Imperial Assault's Black seat sees the Empire's secrets, so while Buddy plays it the shared window shows neither the
+  // assistant's reasons nor the question page's address (its key opens Black's questions). Known from the table, or
+  // earlier from --campaign or --heroes.
+  let secret = argv.includes('--campaign') || argv.includes('--heroes');
   try {
     const seatsAt = argv.indexOf('--seats');
     if (seatsAt >= 0) seats = parseSeats(argv[seatsAt + 1], seatColours);
@@ -200,6 +205,7 @@ export async function runBuddy({
   let hardware = null;
   let previous;
   let brain = null;
+  let brainSaid = false;
   // Typing baseline hands the rest of the game to the rules-based player. A local model is released, since the
   // rules-based player needs no graphics memory.
   const switchToRules = () => {
@@ -233,8 +239,7 @@ export async function runBuddy({
     // take over mid-game if the graphics card runs short.
     if (!baseline) {
       try {
-        brain = await BrainPort.open({ port: brainPort, file: brainFile, onReason: reason => log(`Buddy says: ${reason}`) });
-        log(brainLine(brain));
+        brain = await BrainPort.open({ port: brainPort, file: brainFile, onReason: reason => { if (!secret) log(`Buddy says: ${reason}`); } });
       } catch {
         if (assistant) {
           error('Buddy could not open its port for a desktop assistant on 127.0.0.1.');
@@ -251,6 +256,20 @@ export async function runBuddy({
       const table = await waitForSupportedTable({ recogniser, log, sleep, stopped: isStopped, recheckMs });
       if (!table) break;
       brain?.setGame(gameNames[table.game] ?? null);
+      if (table.game === 'imperial-assault') {
+        secret = true;
+        // Before a player is chosen: a Rebel seat can't share the Empire's model or assistant.
+        const refused = rebelSeatProblem(seats);
+        if (refused) {
+          error(refused);
+          return 1;
+        }
+      }
+      // Said once the game is known, so Imperial Assault's line can leave out the question page's address.
+      if (brain && !brainSaid) {
+        brainSaid = true;
+        log(secret ? imperialBrainLine(brain) : brainLine(brain));
+      }
       openMemory(table.game);
       if (!player) {
         const known = games[table.game] ?? { resources: defaultResources, player: 'any' };
@@ -263,7 +282,7 @@ export async function runBuddy({
         player = await preparePlayer({
           baseline, assistant, local, model, baseUrl, env, stdin, stdout, log, error, selectPlayer, hardware, ...game,
           need: game.player, measure: reading, brain, assistantTimeoutMs, withoutInput, setLine, isStopped, stop,
-          mayUnload, ask, memoryHome, assistantWaitMs, restores,
+          mayUnload, ask, memoryHome, assistantWaitMs, restores, secret,
           // The table is attached by now, so the start-up check can time its answers while a model thinks.
           watchTable: () => startTableWatch({ ping: pingTable(bridge, table.game), ...strainOptions }),
         });
@@ -279,7 +298,7 @@ export async function runBuddy({
             measure: () => measure({ processorMs: 0 }), mayUnload, onRestore: restore => restores.push(restore),
             ...(ask && { ask: question => withoutInput(() => ask(question)) }),
             useAssistant: () => {
-              log(assistantPrivacyLine);
+              log(secret ? imperialPrivacyLine : assistantPrivacyLine);
               return assistantPlayer({ brain, timeoutMs: assistantTimeoutMs });
             },
           });
@@ -376,12 +395,12 @@ const needLine = 'This game needs a desktop assistant to play well.';
 async function preparePlayer({
   baseline, assistant, local, model, baseUrl, env, stdin, stdout, log, error, selectPlayer, hardware, resources, sampleTurns,
   measure, watchTable, need, brain, assistantTimeoutMs, withoutInput, setLine, isStopped, stop, mayUnload, ask, memoryHome,
-  assistantWaitMs, restores = [],
+  assistantWaitMs, restores = [], secret = false,
 }) {
   const needsAssistant = need === 'assistant';
   // The privacy line is said once, when Buddy starts using an assistant.
   const useAssistant = () => {
-    log(assistantPrivacyLine);
+    log(secret ? imperialPrivacyLine : assistantPrivacyLine);
     return assistantPlayer({ brain, timeoutMs: assistantTimeoutMs });
   };
 
@@ -506,7 +525,7 @@ async function preparePlayer({
   if (replace && brain) {
     const wait = durationText(assistantWaitMs);
     log(`Graphics memory is taken by ${replace.name} in ${replace.provider}, another app's model, so Buddy will use a desktop assistant instead.`);
-    log(`To connect Claude or ChatGPT, add the tool helper (node src\\brain-mcp.js) to it and ask it to play as Buddy, or ask it to open the question page: ${brain.pageUrl}`);
+    log(`To connect Claude or ChatGPT, add the tool helper (node src\\brain-mcp.js) to it and ask it to play as Buddy, or ask it to open the question page${secret ? `, whose address is in ${brain.file}` : `: ${brain.pageUrl}`}`);
     log(`Buddy is waiting up to ${wait} for one to connect. Type baseline to use the rules-based player now, or stop to quit.`);
     let declined = false;
     const deadline = Date.now() + assistantWaitMs;
