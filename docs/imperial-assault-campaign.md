@@ -54,6 +54,7 @@ Functions start a campaign, apply a mission's result, list the legal choices of 
 
 - Sources are The User's own books in their library, the card database at cards.boardwars.eu, and the mod. Nothing from them goes into Git: only our own words, numbers and coordinates. Rendered pages, crops and extracted text go in the library's `TTS Buddy` folder.
 - Test first. Run `npm test` and `node src/run-lua.js` before finishing. If launcher tests fail in an agent shell, unset `NoDefaultCurrentDirectoryInExePath`.
+- Share the PC. Several sessions and The User use it at once, and a live check in the test VM needs the host processor under 70%. Benchmarks and parallel test runs use at most 4 workers.
 - Player-facing text in British English, with no em dashes.
 - Commit on your own branch, don't push, and report the branch tip.
 - Update the Project Memory page your work changes (`project_memory/domain/product-facts.md`) in the same change, per `AGENTS.md`.
@@ -61,3 +62,5 @@ Functions start a campaign, apply a mission's result, list the legal choices of 
 ## Progress
 
 Started 12 November 2026.
+
+- **ia-player, 12 November 2026:** Buddy's Imperial player, the lettered questions for bigger choices, the scripted Rebel player, the offline games master `IAMatch` and the Aftermath benchmark are in `tts/imperial-assault/player/` (README there). The Empire wins 80.0% (68.2 to 88.2%) against the scripted Rebels. Three tactics gaps are worked around in the match and recorded in Project Memory's contradictions page for ia-tactics: object attacks, a door lock that stops the heroes too, and the state check refusing the Self-Destruct pause.

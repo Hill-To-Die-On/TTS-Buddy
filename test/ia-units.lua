@@ -38,20 +38,71 @@ local CARDS = {
     surges={'cleave 1', 'pierce 2'}, abilities={'pounce', 'cunning', 'non-sentient'}, traits='creature brawler', mobile=true},
   atst = {figures=1, cost=14, health=15, speed=4, defence='black black', type='ranged', dice='blue red red', accuracy=3,
     surges={'blast 2', 'pierce 2'}, abilities={'massive', 'targeting-computer', 'awkward'}, traits='vehicle heavy-weapon', elite=true},
+  -- The rest of the Core Set, read on cards.boardwars.eu on 12 November 2026 (the two elite Rebel cards, which it lacks,
+  -- from the mod's cached card sheet; group sizes checked against the mod's own unit table).
+  royalGuardElite = {figures=2, cost=12, reinforce=6, health=10, speed=5, defence='black', type='melee', dice='red yellow', reach=true, evade=1,
+    surges={'stun true', 'damage 2'}, abilities={'sentinel', 'forward-vengeance'}, traits='guardian brawler', elite=true},
+  royalGuardChampion = {unique=true, figures=1, cost=15, health=13, speed=6, defence='black white', type='melee', dice='red green yellow',
+    surges={'bleed true', 'pierce 2', 'damage 2'}, abilities={'brutality', 'executor'}, traits='guardian brawler', elite=true},
+  weiss = {unique=true, figures=1, cost=16, health=15, speed=4, defence='black black', type='ranged', pool='3 max 2', accuracy=2,
+    surges={'2: blast 3', 'pierce 2'}, abilities={'massive', 'generals-orders', 'epic-arsenal'}, traits='vehicle leader heavy-weapon', elite=true, massive=true},
+  vader = {unique=true, figures=1, cost=18, health=16, speed=4, defence='black black', type='melee', dice='red red yellow',
+    surges={'pierce 3', 'damage 2'}, abilities={'brutality', 'force-choke', 'foresight'}, traits='force-user leader brawler', elite=true},
+  nexuElite = {figures=1, cost=6, health=8, speed=6, defence='white', type='melee', dice='red green', bleed=true, cleave=2,
+    surges={'damage 2'}, abilities={'pounce', 'cunning', 'non-sentient'}, traits='creature brawler', mobile=true, elite=true},
+  ig88 = {unique=true, figures=1, cost=12, health=10, speed=5, defence='black', type='ranged', pool='2', accuracy=2, block=1,
+    surges={'heal 3', 'damage 2'}, abilities={'arsenal', 'relentless', 'assault'}, traits='droid hunter', elite=true},
+  trandoshan = {figures=2, cost=7, reinforce=3, health=6, speed=4, defence='black', type='ranged', dice='blue green',
+    surges={'bleed true', 'pierce 2'}, abilities={'relentless', 'scattergun'}, traits='hunter brawler'},
+  trandoshanElite = {figures=2, cost=10, reinforce=5, health=8, speed=4, defence='black', type='ranged', dice='blue green',
+    surges={'focus true', 'bleed true', 'pierce 2'}, abilities={'relentless', 'acp-scattergun'}, traits='hunter brawler', elite=true},
+  rebelTrooper = {side='rebel', figures=3, cost=6, reinforce=2, health=3, speed=4, defence='white', type='ranged', dice='blue yellow',
+    surges={'pierce 1', 'accuracy 1'}, abilities={'aim'}, traits='trooper'},
+  rebelTrooperElite = {side='rebel', figures=3, cost=9, reinforce=3, health=5, speed=4, defence='white', type='ranged', dice='blue yellow',
+    surges={'pierce 2', 'accuracy 2'}, abilities={'aim', 'get-into-position'}, traits='trooper', elite=true},
+  rebelSaboteur = {side='rebel', figures=2, cost=5, reinforce=3, health=4, speed=4, defence='white', type='ranged', dice='red yellow', accuracy=2,
+    surges={'pierce 1', 'stun true', 'blast 1'}, abilities={'overload'}, traits='spy heavy-weapon'},
+  rebelSaboteurElite = {side='rebel', figures=2, cost=7, reinforce=4, health=6, speed=5, defence='white', type='ranged', dice='red yellow', accuracy=3,
+    surges={'pierce 2', 'stun true', 'blast 1'}, abilities={'overload', 'priority-target'}, traits='spy heavy-weapon', elite=true},
+  luke = {side='rebel', unique=true, figures=1, cost=10, health=10, speed=5, defence='white', type='ranged', dice='blue blue yellow', block=1,
+    surges={'damage 2', 'heal 2', 'accuracy 2'}, abilities={'saber-strike', 'inspiring'}, traits='force-user', elite=true},
+  han = {side='rebel', unique=true, figures=1, cost=12, health=12, speed=4, defence='white', type='ranged', dice='blue green green',
+    surges={'damage 1 and accuracy 2', 'damage 2'}, abilities={'return-fire', 'distracting', 'cunning'}, traits='smuggler leader', elite=true},
+  chewbacca = {side='rebel', unique=true, figures=1, cost=15, health=14, speed=4, defence='black white', type='ranged', dice='blue red yellow',
+    surges={'damage 2', 'stun true', 'accuracy 2'}, abilities={'slam', 'protector'}, traits='smuggler wookiee guardian', elite=true},
 }
 local HEROES = {
   fenn = {health=12, endurance=4, speed=4, defence='black', wounded={endurance=3, speed=3}, abilities={'havoc-shot', 'lone-wolf'},
-    weapon={type='ranged', dice='blue green', surges={'damage 1', 'accuracy 1'}}},     -- Infantry Rifle
+    weapon={type='ranged', dice='blue green', traits='blaster rifle', surges={'damage 1', 'accuracy 1'}}}, -- Infantry Rifle
   gaarkhan = {health=14, endurance=4, speed=4, defence='black', wounded={endurance=3, speed=3}, abilities={'charge', 'rage'},
-    weapon={type='melee', dice='red yellow', surges={'pierce 1', 'cleave 1'}}},        -- Vibro-Ax
+    weapon={type='melee', dice='red yellow', traits='blade', surges={'pierce 1', 'cleave 1'}}},  -- Vibro-Ax
   diala = {health=12, endurance=5, speed=4, defence='white', wounded={endurance=4, speed=3}, abilities={'precise-strike', 'foresight'},
-    weapon={type='melee', dice='green yellow', reach=true, surges={'stun true', 'damage 1'}}}, -- Plasteel Staff
+    weapon={type='melee', dice='green yellow', reach=true, traits='staff', surges={'stun true', 'damage 1'}}}, -- Plasteel Staff
+  gideon = {health=10, endurance=5, speed=4, defence='black', wounded={endurance=4, speed=3}, abilities={'command', 'disabling-shot'},
+    weapon={type='ranged', dice='blue yellow', traits='blaster pistol', surges={'pierce 2'}}},             -- Holdout Blaster
+  jyn = {health=10, endurance=4, speed=5, defence='white', wounded={endurance=3, speed=4}, abilities={'quick-draw', 'opportunist'},
+    weapon={type='ranged', dice='green green', traits='blaster pistol', surges={'damage 1', 'accuracy 1'}}}, -- Vintage Blaster
+  mak = {health=10, endurance=5, speed=4, defence='white', wounded={endurance=4, speed=3}, abilities={'ambush', 'covert'},
+    weapon={type='ranged', dice='blue blue', traits='blaster rifle', surges={'damage 1', 'pierce 1'}}},      -- Longblaster
+}
+-- The abilities each hero loses on its wounded side, and the attribute dice on each side (strength, insight, tech).
+local HEALTHY_ONLY = {fenn='lone-wolf', gideon='disabling-shot', jyn='opportunist', mak='covert'}
+local ATTRIBUTES = {
+  gideon = {'blue green', 'blue green yellow', 'blue green', 'blue red', 'blue red green', 'blue red'},
+  jyn = {'blue', 'blue green', 'blue green yellow', 'red', 'blue red', 'blue red green'},
+  mak = {'blue green', 'blue green', 'blue green yellow', 'blue red', 'blue red', 'blue red green'},
+  fenn = {'blue green', 'blue green', 'blue green', 'blue red', 'blue red', 'blue red'},
+  gaarkhan = {'blue green yellow', 'blue', 'blue green', 'blue red green', 'red', 'blue red'},
+  diala = {'blue green', 'blue green yellow', 'blue', 'blue red', 'blue red green', 'red'},
 }
 
 local function surgeText(sg)
-  for _,k in ipairs({'damage', 'accuracy', 'pierce', 'blast', 'heal', 'cleave', 'recover'}) do if sg[k] then return k..' '..sg[k] end end
-  for _,k in ipairs({'focus', 'stun', 'bleed', 'weaken'}) do if sg[k] then return k..' true' end end
-  return '?'
+  local parts = {}
+  for _,k in ipairs({'damage', 'accuracy', 'pierce', 'blast', 'heal', 'cleave', 'recover'}) do if sg[k] then parts[#parts+1] = k..' '..sg[k] end end
+  for _,k in ipairs({'focus', 'stun', 'bleed', 'weaken'}) do if sg[k] then parts[#parts+1] = k..' true' end end
+  local text = #parts>0 and table.concat(parts, ' and ') or '?'
+  if (sg.cost or 1)~=1 then text = sg.cost..': '..text end
+  return text
 end
 local function ids(abilities) local out = {} for i,a in ipairs(abilities or {}) do out[i] = a.id end return out end
 
@@ -60,18 +111,22 @@ do -- every card-read unit matches its card, and says so
     local u = T.UNITS[id]
     yes(u, id..' is in the data')
     yes(u.confirmed, id..' is marked confirmed against its card')
-    eq(u.side, 'imperial', id..' side')
+    eq(u.side, c.side or 'imperial', id..' side'); eq(u.unique==true, c.unique==true, id..' unique')
+    eq(u.evade, c.evade, id..' passive evade'); eq(u.attack.cleave, c.cleave, id..' Cleave on every attack')
+    local pool = u.attack.pool and (u.attack.pool.count..(u.attack.pool.max and ' max '..u.attack.pool.max or '')) or nil
+    eq(pool, c.pool, id..' attack dice chosen from any colours')
     eq(u.elite==true, c.elite==true, id..' elite')
     eq(u.figures, c.figures, id..' group size'); eq(u.cost, c.cost, id..' deployment cost')
     eq(u.reinforce, c.reinforce, id..' reinforcement cost (none printed for a group of one)')
     eq(u.health, c.health, id..' health'); eq(u.speed, c.speed, id..' speed')
     eq(list(u.defence), c.defence, id..' defence dice')
-    eq(u.attack.type, c.type, id..' attack type'); eq(list(u.attack.dice), c.dice, id..' attack dice')
+    eq(u.attack.type, c.type, id..' attack type'); eq(u.attack.dice and list(u.attack.dice) or nil, c.dice, id..' attack dice')
     eq(u.attack.reach==true, c.reach==true, id..' reach'); eq(u.attack.accuracy, c.accuracy, id..' passive accuracy')
     eq(u.attack.bleed==true, c.bleed==true, id..' attack always bleeds'); eq(u.block, c.block, id..' passive block')
     eq(#u.attack.surges, #c.surges, id..' number of surge abilities')
-    for i,sg in ipairs(u.attack.surges) do eq(sg.cost or 1, 1, id..' surge cost'); eq(surgeText(sg), c.surges[i], id..' surge '..i) end
+    for i,sg in ipairs(u.attack.surges) do eq(surgeText(sg), c.surges[i], id..' surge '..i) end
     eq(list(ids(u.abilities)), list(c.abilities), id..' abilities')
+    eq(u.keywords and u.keywords.massive==true or false, c.massive==true or id=='atst', id..' Massive')
     eq(list(u.traits), c.traits, id..' traits')
     eq(u.keywords and u.keywords.mobile==true or false, c.mobile==true, id..' Mobile')
     for _,a in ipairs(u.abilities) do yes(a.text and #a.text>0 and a.implemented~=nil, id..' '..a.id..' has a summary and says if it is built') end
@@ -90,7 +145,24 @@ do -- every card-read unit matches its card, and says so
     eq(list(u.defence), h.defence, id..' defence')
     eq(u.wounded.endurance, h.wounded.endurance, id..' wounded endurance'); eq(u.wounded.speed, h.wounded.speed, id..' wounded speed')
     eq(list(ids(u.abilities)), list(h.abilities), id..' hero abilities')
+    eq(u.attack.traits and list(u.attack.traits) or nil, w.traits, id..' weapon traits')
+    for _,a in ipairs(u.abilities) do eq(a.healthy==true, HEALTHY_ONLY[id]==a.id, id..' '..a.id..' only on the healthy side') end
+    local at, names = ATTRIBUTES[id], {'strength', 'insight', 'tech'}
+    for i,n in ipairs(names) do
+      eq(list(u.attributes[n]), at[i], id..' '..n); eq(list(u.wounded.attributes[n]), at[i+3], id..' wounded '..n)
+    end
   end
+  -- A wounded hero no longer has its healthy-side abilities.
+  local s = T.new{map=open(3,1), figures={{id='g', side='rebel', at={1,1}, unit='gideon'}, {id='e', side='imperial', at={3,1}, unit='stormtrooper'}}}
+  yes(T.ability(s.figures.g, 'disabling-shot'), 'healthy, Gideon has Disabling Shot')
+  s.figures.g.wounded = true
+  eq(T.ability(s.figures.g, 'disabling-shot'), nil, 'wounded, he does not'); yes(T.ability(s.figures.g, 'command'), 'but keeps Command')
+end
+
+-- The ids the mission data uses for the Core roster (missions/mission.lua listed them as pending until they were here).
+do
+  for _,id in ipairs({'royalGuardElite', 'royalGuardChampion', 'nexuElite', 'trandoshan', 'trandoshanElite', 'ig88', 'weiss', 'vader',
+    'jyn', 'mak', 'gideon', 'han', 'luke', 'chewbacca', 'rebelTrooper', 'rebelSaboteur'}) do yes(T.UNITS[id], id..' is in IATactics.UNITS') end
 end
 
 -- A figure 'a' at (1,1) with unit ua attacks 't' at (x,1) with unit ut, in a 7 by 3 room.

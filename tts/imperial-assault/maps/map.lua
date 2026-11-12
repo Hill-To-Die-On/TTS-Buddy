@@ -98,7 +98,11 @@ function M.validate(def)
     end
   end
   if #problems>0 then return problems end
-  if not entrance then bad('no entrance'); return problems end
+  if not entrance and def.reachFrom then -- a map with no entrance (heroes deploy anywhere) names a square to walk from
+    local x, y = parseAt(def.reachFrom)
+    if x and M.ENTER[terrainAt(def, x, y) or ''] then entrance = {x, y} else bad('reachFrom '..tostring(def.reachFrom)..' is not a square a figure can enter') end
+  end
+  if not entrance then bad('no entrance (or reachFrom)'); return problems end
   local m = M.load(def, true)
   local reach = M.reachable(m, entrance[1], entrance[2], {doorsOpen=true})
   for y=1,m.h do for x=1,m.w do

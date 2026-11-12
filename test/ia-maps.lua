@@ -28,6 +28,8 @@ assert(mentions(problems(base{points={{kind='entrance', at='2,2'}}}), 'blocking'
 assert(mentions(problems(base{points={{kind='entrance', at='1,1'}, {kind='crate', at='9,9'}}}), 'off the map'), 'a point off the map')
 assert(mentions(problems(base{points={{kind='entrance', at='1,1'}, {kind='lamp', at='3,3'}}}), 'unknown kind'), 'unknown point kinds')
 assert(mentions(problems(base{points={}}), 'no entrance'), 'a map needs an entrance')
+eq(#problems(base{points={}, reachFrom='3,3'}), 0, 'or a square to walk from when the heroes deploy anywhere')
+assert(mentions(problems(base{points={}, reachFrom='2,2'}), 'reachFrom'), 'which must be enterable')
 -- A square walled off from the entrance is caught; a door counts as a way through.
 local boxed = base{rows={'.....', '.....', '.....'}, walls={'4,1 E', '4,2 E'}} -- a wall run with a gap at the end
 eq(#problems(boxed), 0)
