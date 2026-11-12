@@ -6,10 +6,9 @@
 --
 -- Diala's inner strength is a counter: pool is the Rebel mission tokens left in her play area (8 at the start),
 -- claimed those Allure of Power has her claim.
--- OPEN POINT: whether a claimed token counts as discarded for the Empire's win. Here the Empire wins when the pool is
--- empty, however the tokens left it, since both choices of Allure of Power cost one token; the stricter reading (only
--- discarded tokens count, so one claimed token would rule that win out) would be {all={{counter='pool', atMost=0},
--- {counter='claimed', equals=0}}}. Settle it before trusting the ending.
+-- The User's ruling (12 November 2026): claiming and discarding are two different states of a token, so a claimed
+-- token is not discarded. The Empire's token win needs all eight discarded: once Diala has claimed one, that win is
+-- out of reach and only her withdrawal ends the mission for the Empire.
 IAMissions = IAMissions or {}
 IAMissions.temptation = {
   id = 'temptation', name = 'Temptation', campaign = 'core', kind = 'side mission (red)',
@@ -116,8 +115,9 @@ IAMissions.temptation = {
       text='Darth Vader has suffered twice the threat level in damage: the Rebels win.',
       effects={{kind='rewardCard', card='Shu Yen\'s Lightsaber', hero='diala'}}},
     {id='lost-to-darkness', winner='imperial',
-      when={any={{on='heroWithdrawn', match={hero='diala'}}, {state={counter='pool', atMost=0}}}},
-      text='Diala withdraws, or her inner strength is spent: the Empire wins.',
+      when={any={{on='heroWithdrawn', match={hero='diala'}},
+        {state={all={{counter='pool', atMost=0}, {counter='claimed', equals=0}}}}}},
+      text='Diala withdraws, or she has discarded all eight tokens: the Empire wins.',
       effects={{kind='influence', amount=2}}},
   },
 
