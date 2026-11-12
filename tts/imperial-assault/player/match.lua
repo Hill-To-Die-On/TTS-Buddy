@@ -84,7 +84,7 @@ function M.new(o)
       for _,obj in ipairs(mission.map.objects or {}) do
         if obj.kind==rule.target then
           local x, y = xy(obj.at)
-          addObject(m, {id=obj.id, kind=obj.kind, at={x, y}, health=rule.health, defence=rule.defence, by=rule.by or 'rebel',
+          addObject(m, {id=obj.id, kind=obj.kind, at={x, y}, health=rule.health, defence=rule.defence, block=rule.block, by=rule.by or 'rebel',
             blockBeside=rule.blockNextToImperial and {side='imperial', amount=rule.blockNextToImperial} or nil})
         end
       end
@@ -207,7 +207,7 @@ apply = function(m, e)
     end
   elseif e.kind=='attackable' then
     if s.map.doors[e.target] and not s.objects[e.target] then
-      addObject(m, {id=e.target, kind='door', door=e.target, health=e.health, defence=e.defence, by=e.by or 'rebel'})
+      addObject(m, {id=e.target, kind='door', door=e.target, health=e.health, defence=e.defence, block=e.block, by=e.by or 'rebel'})
     end
   elseif e.kind=='activatePoint' then
     m.activePoints[e.point] = true

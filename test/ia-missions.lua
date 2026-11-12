@@ -48,7 +48,7 @@ end
 do -- the rules that hold all mission
   local r = M.rule(A, 'attack-terminals')
   yes(r, 'Rebel figures may attack terminals'); eq(r.by, 'rebel'); eq(r.target, 'terminal')
-  eq(r.health, 4); eq(list(r.defence), 'black'); eq(r.blockNextToImperial, 1)
+  eq(r.health, 4); eq(#r.defence, 0, 'no defence die'); eq(r.block, 1, 'a fixed block of 1'); eq(r.blockNextToImperial, 1)
   local d = M.rule(A, 'doors-locked'); yes(d, 'doors are locked to Imperial figures'); eq(d.side, 'imperial')
 end
 

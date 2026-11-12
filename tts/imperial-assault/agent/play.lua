@@ -118,7 +118,7 @@ function P.new(o)
     if r.target then
       for _,id in ipairs(p.objectOrder) do
         local ob = p.objects[id]
-        if ob.kind==r.target then ob.attackable = {by=r.by, health=r.health, defence=r.defence, block=r.blockNextToImperial or 0} end
+        if ob.kind==r.target then ob.attackable = {by=r.by, health=r.health, defence=r.defence, fixed=r.block or 0, block=r.blockNextToImperial or 0} end
       end
     end
     if r.allow and r.side then
@@ -436,7 +436,7 @@ apply = function(p, list, news)
       news[#news+1] = string.gsub(objectName(p, e.door), '^%l', string.upper)..' shuts'..(e.locked and ' and locks' or '')..'.'
     elseif k=='attackable' then
       local ob = p.objects[e.target]
-      if ob then ob.attackable = {by=e.by, health=e.health, defence=e.defence, block=0}; ob.damage = 0; ob.destroyed = false end
+      if ob then ob.attackable = {by=e.by, health=e.health, defence=e.defence, fixed=e.block or 0, block=0}; ob.damage = 0; ob.destroyed = false end
       news[#news+1] = 'The Rebels may attack '..objectName(p, e.target)..': '..e.health..' health.'
     elseif k=='activatePoint' then
       if p.points[e.point] then p.points[e.point].active = true end
@@ -554,7 +554,8 @@ local function attackObject(p, id, news)
   local roll = T.rollPool(pool, p.random)
   local defence = T.rollPool(ob.attackable.defence or {}, p.random)
   local r, d = T.totals(roll), T.totals(defence)
-  local block = d.block
+  -- A fixed block (a defence printed as a block, with no die), then the mission's extra block beside an Imperial figure.
+  local fixed, extra = ob.attackable.fixed or 0, 0
   if ob.attackable.block>0 then
     local guarded = withGhost(s, ob.x or aim.x, ob.y or aim.y, 'neutral', function()
       for _,fid in ipairs(s.order) do
@@ -563,8 +564,9 @@ local function attackObject(p, id, news)
       end
       return false
     end)
-    if guarded then block = block+ob.attackable.block end
+    if guarded then extra = ob.attackable.block end
   end
+  local block = d.block+fixed+extra
   local surges = math.max(0, r.surge-d.evade)
   local damage, accuracy, pierce = r.damage, r.accuracy+(w.accuracy or 0), w.pierce or 0
   local needed = w.type=='melee' and 0 or aim.distance
@@ -585,8 +587,8 @@ local function attackObject(p, id, news)
   local dealt = missed and 0 or math.max(0, damage-math.max(0, block-pierce))
   p.lastRoll = {attacker=f.id, object=id, attack=roll, defence=defence}
   local name = objectName(p, id)
-  local line = P.figureName(p, f.id)..' attacks '..name..'. Attack: '..rollText(roll)..'. Defence: '..(#defence>0 and rollText(defence) or 'none')..
-    (block>d.block and ' (+'..(block-d.block)..' block, an Imperial figure is next to it)' or '')..'. Result: '..(missed and 'a miss' or dealt..' damage')..'.'
+  local line = P.figureName(p, f.id)..' attacks '..name..'. Attack: '..rollText(roll)..'. Defence: '..(#defence>0 and rollText(defence) or (fixed>0 and 'no dice' or 'none'))..
+    (fixed>0 and ', '..fixed..' fixed block' or '')..(extra>0 and ' (+'..extra..' block, an Imperial figure is next to it)' or '')..'. Result: '..(missed and 'a miss' or dealt..' damage')..'.'
   news[#news+1] = line
   if f.conditions.bleeding and f.alive then T.sufferStrain(s, f, 1, 'bleeding') end
   if not missed then
