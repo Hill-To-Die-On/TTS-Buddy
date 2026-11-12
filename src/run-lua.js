@@ -53,6 +53,14 @@ const suites = [
   ['test/ia-campaign-cards.lua', 'Imperial Assault campaign card tests passed'],
   ['test/ia-campaign-record.lua', 'Imperial Assault campaign record tests passed'],
   ['test/ia-campaign-run.lua', '60 seeded Imperial Assault campaigns passed'],
+  ['test/ia-mission-vipers-den.lua', 'Imperial Assault Viper\'s Den tests passed'],
+  ['test/ia-mission-a-simple-task.lua', 'Imperial Assault A Simple Task tests passed'],
+  ['test/ia-mission-generous-donations.lua', 'Imperial Assault Generous Donations tests passed'],
+  ['test/ia-mission-luxury-cruise.lua', 'Imperial Assault Luxury Cruise tests passed'],
+  ['test/ia-mission-means-of-production.lua', 'Imperial Assault Means of Production tests passed'],
+  ['test/ia-mission-breaking-point.lua', 'Imperial Assault Breaking Point tests passed'],
+  ['test/ia-mission-impounded.lua', 'Imperial Assault Impounded tests passed'],
+  ['test/ia-mission-wanted.lua', 'Imperial Assault Wanted tests passed'],
   ['test/ia-tactics-skirmish.lua', '10 seeded Imperial Assault skirmishes passed'],
 ];
 let failed = false;
