@@ -114,6 +114,7 @@ do -- the match sets Aftermath up: heroes at the entrance, the initial groups, f
   for _,id in ipairs(m.s.order) do if m.s.figures[id].unit.object then terminals = terminals+1 end end
   eq(terminals, 4, 'four terminals')
   eq(m.s.figures['terminal-1'].unit.health, 4)
+  eq(#m.s.figures['terminal-1'].unit.defence, 0, 'no defence die'); eq(m.s.figures['terminal-1'].unit.block, 1, 'a fixed block')
   eq(T.chooser(m.s), 'rebel', 'the Rebels go first in a campaign')
   local legal = M.legal(m)
   yes(#legal>0)

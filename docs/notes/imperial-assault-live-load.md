@@ -24,7 +24,7 @@ Neither unnamed PDF is the Campaign Guide: `26245a` is the mod's controls guide,
 - `tts/imperial-assault/missions/aftermath.lua`:
   - setup: threat 0, round 1, threat level 2, heroes at the entrance;
   - initial groups: Imperial Officer, Probe Droid, Stormtrooper. Reserved: E-Web Engineer, Imperial Officer, Stormtrooper;
-  - rules: Rebels may attack the three terminals (4 health, one black die, +1 block beside an Imperial figure), and doors are locked to Imperial figures;
+  - rules: Rebels may attack the three terminals (4 health, a fixed 1 block and no die, +1 block beside an Imperial figure; first written as one black die, corrected on 12 November 2026), and doors are locked to Imperial figures;
   - Fortified, when the Atrium door opens: the reserves deploy, the E-Web at a yellow point and focused;
   - Lockdown, at the end of that round: the Imperial player picks either 7-health terminals, or the door reseals (attackable, 8 health) and the red deployment point opens;
   - endings: the Rebels win by destroying every terminal (A New Threat, 100 credits a hero). The Empire wins at the end of round 6 or when every hero is wounded (Under Siege, 1 influence);

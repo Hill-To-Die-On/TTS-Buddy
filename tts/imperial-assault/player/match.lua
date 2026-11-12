@@ -40,8 +40,9 @@ local function addObject(m, id, kind, x, y, rule, extra)
   local u = {name=kind=='door' and 'Door' or 'Terminal', side='imperial', object=true, health=rule.health, speed=0,
     defence={}, traits={'object'}, abilities={}, figures=1, door=kind=='door' or nil}
   for i,c in ipairs(rule.defence or {'black'}) do u.defence[i] = c end
+  u.block = rule.block  -- a fixed block, printed as a block with no die
   T.addGroup(m.s, {id=id, side='imperial', unit=u, activations=0, figures={{id=id, at={x, y}}}})
-  m.objects[id] = {kind=kind, blockNext=rule.blockNextToImperial or 0}
+  m.objects[id] = {kind=kind, blockNext=rule.blockNextToImperial or 0, fixed=rule.block or 0}
   for k,v in pairs(extra or {}) do m.objects[id][k] = v end
 end
 
@@ -131,7 +132,7 @@ function M.view(m, side)
   return IAView.of(m, side)
 end
 
--- A terminal next to an Imperial figure gets the mission's extra block.
+-- A terminal next to an Imperial figure gets the mission's extra block, on top of any fixed block.
 local function updateObjects(m)
   local s = m.s
   for id,o in pairs(m.objects) do
@@ -139,7 +140,7 @@ local function updateObjects(m)
     if f.alive and o.blockNext>0 then
       local guarded = false
       for _,g in ipairs(E.living(s, 'imperial', false)) do if T.adjacent(s, g.id, id) then guarded = true break end end
-      f.unit.block = guarded and o.blockNext or 0
+      f.unit.block = (o.fixed or 0)+(guarded and o.blockNext or 0)
     end
   end
 end
