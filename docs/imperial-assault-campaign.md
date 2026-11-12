@@ -73,12 +73,39 @@ Started 12 November 2026.
 - **The map: either answer works, and the live check decides.** The mod's 3D Aftermath doesn't fit the Campaign Guide's layout under any turn, mirror or shift in the cached save, so Buddy's own grid is the default. Buddy draws the guide's grid with vector lines where the mod's map table puts Aftermath, and puts its own pawns and blocks on it.
   - If the mod's mission-load button lays out a map that does line up, the `layout` control (or an entry in `IATable.LAYOUTS`) takes its origin, square size and quarter turn. With `lines=false` and `markers=false`, Buddy then draws nothing of its own over the mod's tiles and places only its pawns. Tested on the fake table.
   - The live look is still owed. Host TTS was closed. The test VM was tried on 12 November: it froze outright 47 seconds after boot, under Hyper-V's platform API, even with the host at 40%. It was shut down cleanly through ACPI. No TTS work happened in it.
-- **For ia-player:** the agent calls `IAPlayer.choose(state, tracker, view)` when it is defined. `view.legal` lists the agent's choices: the tactics' own, plus `attackObject` and `decide` (the mission's decisions). The pick is offered as `suggested` in Black's view, and Node plays it. Add the player's files to `agent-files.json` before `agent.lua`.
-- **For ia-campaign:** Node imports `src/ia-campaign.js` if it exists and calls `createCampaign({memory, log})`. That returns `afterMission(result)`, giving Rebel-facing choices `{id, prompt, choices: [{id, label}]}` or null, and `answered({stage, choice, label})`. The result holds the mission, the winner, the ending, the round, the effects (mission card, credits, influence, xp), the heroes and the crates taken.
-- **For ia-tactics:**
-  - Attacking objects (terminals, a resealed door) is done in `play.lua` with surges spent automatically. It belongs in the tactics.
-  - `IATactics.check` refuses the tactics' own Self-Destruct pause (a pending end-of-round choice with no figure active).
-  - `s.allow[id]=false` locks a door to both sides, where Aftermath locks it to the Empire only (Project Memory contradictions).
+
+**ia-agent, second pass: the pieces joined up, and a Rebel Buddy (12 November 2026).** Tested offline only.
+- **The play layer now matches `IAMatch`.** It runs choice by choice, so the table can wait for people and for Node.
+  - Attackable terminals and doors stand as object figures, so the full attack rules reach them.
+  - `IAView.of(p, side)` works on the play directly, so Buddy's players read it as they do offline.
+  - Every decision is a lettered question: where the reserves deploy, the mission's choices, the status phase's threat plan, and with three heroes who holds the second activation token.
+  - Per-group positions, health in threat levels, `threatGain`, attackable doors and heroes with no entrance are read as the mission format says. Every Core mission but Impounded sets up and plays.
+- **Black plays `IAImperial`'s pick,** offered as `suggested` in its view.
+  - Each bigger choice also comes as `view.question`: the deploy point and area, the threat plan, a mission's choice and the Imperial upgrades.
+  - With a local model or desktop assistant chosen, Node puts that question to it through Horrified's `pick` route. An answer off the list keeps the rules-based one.
+- **A Rebel seat can be a Buddy.** It plays ia-player's `IARebel` from its own seat's view and a tracker with the mission's unrevealed events taken out. Its pick is worked out once a revision, so what its view offers is what it acts on.
+  - When `IARebel.choose` proposes a move that touches a person's hero, the table asks that person first, with protocol v2's yes and no. The agent's own check does the same for Gideon's Command and for Blast hitting their hero, as a safety net. A no is passed back as declined, so it isn't proposed again.
+  - When it waits to let a person's hero go first, it isn't waited for, unless its hero is the only one ready.
+  - Between missions, `IARebel.stage` takes its own hero's class cards and says what it took. Buying with the party's credits, the next mission and ending the stage are proposals the person says yes or no to.
+  - Paired hidden-state tests (`test/ia-agent.lua`) show that two tables differing only in the Empire's secrets give it the same view and the same pick.
+- **The campaign runs at the table** (`agent/stage.lua`, on ia-campaign's `IACampaign`).
+  - `--campaign <group>` starts the play group's campaign, or carries on its saved one.
+  - After each mission the result goes into the log. The Rebel upgrades are people's choices on the board, plus the Rebel Buddy's for its own hero; the Imperial upgrades are Black's, through its question. Then the next mission.
+  - Node's campaign keeper saves the record (from Black's view) whenever it moves on, and sends each mission's two files to the table when it is needed, so the base agent carries only Aftermath's.
+  - A new campaign takes default setup choices for now: Military Might, the first six agenda sets in the time period, and four green side missions that reward different allies.
+- **The live check on host TTS, 12 November 2026.** The User loaded Imperial Assault 3D. The check was read-only on the mod: no mod globals called but its threat and round getters, nothing of the mod's moved, nothing saved.
+  - **The map: Buddy's own grid.** The Aftermath model in the mod's Core 3D bag is the one analysed from the cache (3f7997), whose pieces don't fit the Campaign Guide's grid, so its mission-load button wasn't pressed. The mod's Menu tile covers the table's centre, so Buddy's grid sits in the clear strip north of it (x -14 to 10, z 15 to 31, 2 units a square, lines at y 0.3). Buddy's board stands east of it (x 26, z 21). Both are measured from the live table and are the defaults in `IATable.LAYOUTS` and `IAAgent.BOARD`.
+  - **Set-up worked.** The 466 KB agent installed in 330 ms, and `hello` matched. Aftermath set up with 7 pawns, 7 terminal and crate markers, the numbered grid and 203 lines, every pawn on its square. Each request answered in about a second.
+  - **One Imperial activation played** through the protocol: a Stormtrooper group, 18 choices, about 6 seconds of Lua. But Buddy's Imperial player failed in TTS's Lua and the first legal choice was played instead.
+    - The cause is MoonSharp: in a `for ... in` loop, a `local` declared without a value keeps the last value in that slot instead of starting as nil. Fengari, which runs the tests, can't show it.
+    - The agent's own files now give every local a value, and `test/lua-locals.test.js` guards them.
+    - The same pattern is in other sessions' files (62 in all at the time), `player/imperial.lua` among them. Passed to the orchestrator.
+  - **Cleanup** removed all 35 of Buddy's pieces and its lines; the table was back to its 142 objects.
+- **Still owed:**
+  - offering those setup choices at the table, and trading items at mission setup;
+  - a second live look once `player/imperial.lua` is fixed, to see Buddy's own Imperial choices, and the mod's tracker functions called as Black (not tried, at the orchestrator's request).
+  - Impounded's Elite Nexu starts off its map: a mission data error, recorded in Project Memory's contradictions.
+  - The same per-group position, attackable door and health-in-threat-level readings are missing from `player/match.lua` (also recorded).
 - **Still to do, live:**
   - look at the mod's mission-load map and choose the layout;
   - set up Aftermath and play one Imperial activation;

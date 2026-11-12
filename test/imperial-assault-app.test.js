@@ -7,6 +7,7 @@ import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { runBuddy } from '../src/app.js';
 import { Bridge } from '../src/bridge.js';
+import { loadCampaign } from '../src/ia-campaign.js';
 import { tableHandler } from './fake-flamme-rouge.js';
 import { mockTts } from './mock-tts.js';
 import { RealImperialAssault } from './real-imperial-assault.mjs';
@@ -73,6 +74,38 @@ test('start-buddy plays Imperial Assault on version 2: Buddy as the Empire, peop
   await until(() => lines.some(line => /^Say fact destroyed/.test(line)), 'the fact help');
   stdin.write('stop\n');
   assert.equal(await run, 0);
-  assert.match(lines.find(line => /^Buddy joined Imperial Assault/.test(line)), /table agent imperial-assault-agent\/1.*Black is Buddy, the Empire and games master/);
+  assert.match(lines.find(line => /^Buddy joined Imperial Assault/.test(line)), /table agent imperial-assault-agent\/2.*Black is Buddy, the Empire and games master, using Buddy's Imperial player/);
   for (const line of lines) assert.ok(!/E-Web|reserve/.test(line) || /reserves arrive|deploys/.test(line), `the Buddy window gives away a secret: ${line}`);
+});
+
+test('start-buddy --campaign starts a play group\'s campaign, and refuses a name that is not one', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'tts-buddy-ia-app-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const lines = [];
+  const bad = await runBuddy({ argv: ['--baseline', '--campaign', '../Nope'], env: {}, log: line => lines.push(line), error: line => lines.push(line),
+    bridge: { start: async () => assert.fail('no bridge for a bad name') } });
+  assert.equal(bad, 1);
+  assert.match(lines[0], /^Name the play group after --campaign/);
+  const real = await RealImperialAssault.create();
+  const tts = await mockTts(t, tableHandler({ handle: request => real.handle(request) }));
+  const bridge = new Bridge({ callbackPort: 0, ttsPort: tts.port, timeoutMs: 300 });
+  tts.callbackPort = () => bridge.server.address().port;
+  const stdin = new PassThrough();
+  t.after(() => stdin.write('stop\n'));
+  const said = [];
+  shown = said;
+  const run = runBuddy({
+    argv: ['--local', '--baseline', '--seats', 'Blue=person,Red=buddy', '--campaign', 'friday'], env: {}, stdin,
+    stdout: new Writable({ write: (_chunk, _encoding, done) => done() }), log: line => said.push(String(line)), error: line => said.push(String(line)), bridge,
+    loadSource: async () => 'TTSBuddy = TTSBuddy or {}', pollMs: 5, recheckMs: 5, memoryHome: home, oldHistoryFile: join(home, 'h.jsonl'),
+    brainPort: 0, brainFile: join(home, 'brain.json'), selectPlayer: async () => assert.fail('the baseline needs no model'),
+  });
+  await until(() => said.includes('Buddy will begin a new Core campaign for friday when you type start.'), 'the campaign line');
+  await until(() => said.some(line => /^Seats: /.test(line)), 'the seats');
+  stdin.write('start\n');
+  await until(() => said.includes('The table accepted start.'), 'the start');
+  assert.equal(real.public().campaign.group, 'friday');
+  await until(() => loadCampaign({ home, group: 'friday' }) !== null, 'the saved record');
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
 });

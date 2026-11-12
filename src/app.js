@@ -14,8 +14,9 @@ import {
   agreeHorrifiedRules, chooseHorrifiedModel, chooseHorrifiedRules, consentQuestion, defaultHorrifiedSettings, horrifiedAdapter, horrifiedResources,
 } from './horrified.js';
 import {
-  campaignHook, chooseImperialStub, chooseRebelScripted, imperialAssaultAdapter, imperialAssaultResources, parseFact, parseHeroes,
+  campaignKeeper, chooseImperial, chooseSuggested, imperialAssaultAdapter, imperialAssaultResources, parseFact, parseHeroes,
 } from './imperial-assault.js';
+import { isPlayGroup, loadCampaign as loadCampaignRecord } from './ia-campaign.js';
 import { MultiSeatSession, multiSeatCommands, parseMonsters, parseSeats } from './multi-seat.js';
 import { historyRecord } from './history.js';
 import { flammeRougeSettingsFrom, horrifiedSettingsFrom, rememberedItems, saveLearnedItems, testedModels } from './learnings.js';
@@ -98,6 +99,8 @@ export async function runBuddy({
   let monsters;
   // --heroes Blue=fenn,Red=gaarkhan: which hero each Imperial Assault Rebel seat plays, sent with the table's start.
   let heroes;
+  // --campaign <group>: start or carry on the Imperial Assault campaign kept for that play group (docs/imperial-assault.md).
+  let campaignGroup;
   // --guided: a guided first game, where the table pauses before each turn and each Monster Phase step and Buddy
   // explains each pause (docs/notes/horrified-agent.md, Teaching).
   const guided = argv.includes('--guided');
@@ -108,6 +111,11 @@ export async function runBuddy({
     if (monstersAt >= 0) monsters = parseMonsters(argv[monstersAt + 1], horrifiedMonsters);
     const heroesAt = argv.indexOf('--heroes');
     if (heroesAt >= 0) heroes = parseHeroes(argv[heroesAt + 1]);
+    const campaignAt = argv.indexOf('--campaign');
+    if (campaignAt >= 0) {
+      campaignGroup = String(argv[campaignAt + 1] ?? '').toLowerCase();
+      if (!isPlayGroup(campaignGroup)) throw Error('Name the play group after --campaign, in lower-case letters, digits and dashes, for example --campaign friday-group.');
+    }
   } catch (problem) {
     error(problem.message);
     return 1;
@@ -290,7 +298,7 @@ export async function runBuddy({
       // Each request carries the protocol version the recognised game uses.
       recogniser.client.protocol = table.protocol ?? 1;
       if (table.protocol === 2 && table.game === 'imperial-assault') {
-        const session = await runImperialAssault({ ...context, client: recogniser.client, hello: table.hello, strain: watch(), seats, heroes, memory });
+        const session = await runImperialAssault({ ...context, client: recogniser.client, hello: table.hello, strain: watch(), seats, heroes, player, campaignGroup, memoryHome });
         if (!session.lost) break;
         log('Buddy lost touch with its helper on the table and will look at the table again.');
         continue;
@@ -732,26 +740,35 @@ async function runHorrified({
   return session;
 }
 
-// Imperial Assault on protocol version 2 (src/imperial-assault.js): Black is always Buddy, the Empire and games
-// master. Its player is the first-choice Imperial player for now, which plays whatever Buddy's Imperial player on
-// the table suggests (tts/imperial-assault/player/, when its files are in the agent) or else the first legal choice.
-// A Rebel seat set to buddy gets the plain scripted Rebel, for trying the wiring. The stage between missions comes
-// from src/ia-campaign.js when that module is there (campaignHook); without it each result goes to history only.
-async function runImperialAssault({ client, hello, strain, seats, heroes, memory, log, appendHistory, setLine, stop, sleep, pollMs, showMemory }) {
-  const imperial = { label: 'the first-choice Imperial player', choose: async view => chooseImperialStub(view), agree: async () => true };
-  const rebel = { label: 'the scripted Rebel player', choose: async view => chooseRebelScripted(view), agree: async () => true };
-  const hook = campaignHook(await loadCampaign({ memory, log }), { log });
-  let session;
-  const record = entry => {
-    appendHistory(entry);
-    if (entry.type === 'finish' && hook.once(entry.matchId)) {
-      hook.afterMission(entry.result).then(stage => { if (stage) session.queue('campaign', stage); });
-    }
+// Imperial Assault on protocol version 2 (src/imperial-assault.js). Black is always Buddy, the Empire and games
+// master: it plays Buddy's Imperial player's pick, made on the table beside the rules (tts/imperial-assault/player/),
+// and puts each bigger choice's lettered question (where groups deploy, the threat plan, a mission's choice, the
+// upgrades between missions) to the chosen local model or desktop assistant when there is one, as Horrified's
+// questions go. A Rebel seat set to buddy plays Buddy's Rebel teammate's pick, from its own seat's view only, and the
+// table asks the person first where its move touches their hero or the party's credits. --campaign <group> starts or
+// carries on that play group's campaign: the record is loaded from game memory, sent with start, and saved again by
+// the campaign keeper whenever the campaign moves on; the keeper also sends each mission's files to the table.
+async function runImperialAssault({
+  client, hello, strain, seats, heroes, player, campaignGroup, memoryHome, log, appendHistory, setLine, stop, sleep, pollMs, showMemory,
+}) {
+  const pick = player?.pick && player.kind !== 'rules' ? player.pick : null;
+  const imperial = {
+    label: pick ? `Buddy's Imperial player, with ${player.kind === 'assistant' ? 'the desktop assistant' : player.label} for the bigger choices` : "Buddy's Imperial player",
+    choose: async view => chooseImperial(view, pick), agree: async () => true,
   };
-  session = new MultiSeatSession(client, imperialAssaultAdapter, {
-    playerFor: colour => colour === 'Black' ? imperial : rebel, log, record, strain, assign: seats.assign,
-    options: { ...(heroes && { heroes }) }, onView: view => hook.view(view),
+  const rebel = { label: "Buddy's Rebel teammate", choose: async view => chooseSuggested(view), agree: async () => true };
+  let options = { ...(heroes && { heroes }) };
+  if (campaignGroup) {
+    const record = loadCampaignRecord({ home: memoryHome, group: campaignGroup, report: log });
+    options = { ...options, campaign: { group: campaignGroup, ...(record && { record }) } };
+    log(record ? `Buddy will carry on the campaign for ${campaignGroup} when you type start.` : `Buddy will begin a new Core campaign for ${campaignGroup} when you type start.`);
+  }
+  const keeper = campaignKeeper({ client, group: campaignGroup, home: memoryHome, log });
+  const session = new MultiSeatSession(client, imperialAssaultAdapter, {
+    playerFor: colour => colour === 'Black' ? imperial : rebel, log, record: appendHistory, strain, assign: seats.assign,
+    options, onView: view => keeper.view(view),
   });
+  keeper.attach(session);
   setLine(line => {
     const text = line.trim();
     // stop ends the launcher and, through session.command, the table loop.
@@ -759,6 +776,7 @@ async function runImperialAssault({ client, hello, strain, seats, heroes, memory
       stop();
       session.command(text);
     } else if (/^memory$/i.test(text)) showMemory('imperial-assault');
+    else if (/^continue$/i.test(text)) session.queue('continue');
     else if (/^fact\b/i.test(text)) {
       try {
         session.queue('fact', { fact: parseFact(text.replace(/^fact\s*/i, '')) });
@@ -768,20 +786,9 @@ async function runImperialAssault({ client, hello, strain, seats, heroes, memory
     } else session.command(text);
   });
   log(`Buddy joined Imperial Assault (table agent ${hello.agent}). Black is Buddy, the Empire and games master, using ${imperial.label}. ` +
-    `Commands: ${[...multiSeatCommands, 'fact <destroyed|doorOpened> <id>'].join(', ')}.`);
+    `Commands: ${[...multiSeatCommands, 'fact <destroyed|doorOpened> <id>', 'continue'].join(', ')}.`);
   await session.run({ pollMs, sleep });
   return session;
-}
-
-// The campaign between missions (ia-campaign's src/ia-campaign.js): createCampaign({memory, log}) returns
-// {afterMission(result), answered(answer)}. Until that module is there, null.
-async function loadCampaign({ memory, log }) {
-  try {
-    const module = await import('./ia-campaign.js');
-    return module.createCampaign?.({ memory, log }) ?? null;
-  } catch {
-    return null;
-  }
 }
 
 // --reset-learnings <game> and --forget-game <game> (docs/game-memory.md, what the player controls). Each says
