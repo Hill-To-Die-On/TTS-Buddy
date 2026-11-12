@@ -84,6 +84,7 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
   - dice are physical and read against a table of faces;
   - threat and round change only through functions limited to the games master colour, Black.
   - The plan is to use the mod's map loading and trackers, but roll dice and place figures in Buddy's own rules logic and mirror the result on the table, as with Horrified.
+- **A second source, 12 November 2026:** The User's own game library has skirmish map images, the Heart of the Empire campaign guide and the campaign logs. Its "map sheets" are the skirmish maps assembled for printing, with no tile numbers, so they can't give a campaign map's grid. They will serve line-of-sight tests. It doesn't have the Core Campaign Guide or the Rules Reference Guide. As with the mod, nothing from the library goes into Git. Working files Buddy derives from it are kept in the library itself.
 - **What the games master holds, hidden:** the GM Only bag (under fog of war), the agenda and Imperial class decks, the order of every deck, and Black's hand.
 
 **Stage B so far.**
