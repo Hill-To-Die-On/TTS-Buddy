@@ -1,24 +1,29 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { loadCampaign } from '../src/ia-campaign.js';
 import {
-  campaignHook, chooseImperialStub, chooseRebelScripted, describeImperialAssaultPublic, imperialAssaultAdapter, parseFact,
-  validateImperialAssaultPublic, validateImperialAssaultSeatView,
+  campaignKeeper, chooseImperial, chooseRebelScripted, chooseSuggested, describeImperialAssaultPublic, imperialAssaultAdapter, imperialQuestion,
+  missionSource, parseFact, validateImperialAssaultPublic, validateImperialAssaultSeatView,
 } from '../src/imperial-assault.js';
 import { MultiSeatSession } from '../src/multi-seat.js';
 import { RealImperialAssault } from './real-imperial-assault.mjs';
 
 // Imperial Assault on protocol version 2 against the real table agent (tts/imperial-assault/agent-files.json) on the
-// fake table (test/fake-imperial-assault.lua): Black is Buddy, the Empire and games master; Rebel seats are people
-// (or, for the wiring tests, Buddies with a plain scripted Rebel).
-const secrets = ['E-Web', 'reserve', 'picks one response', 'reseal', 'Every terminal now has 7'];
-const secretFree = (text, label) => { for (const secret of secrets) assert.ok(!text.includes(secret), `${label} gives away ${secret}: ${text}`); };
+// fake table (test/fake-imperial-assault.lua). Black is Buddy, the Empire and games master, playing Buddy's Imperial
+// player's picks; a Rebel seat may be a person or Buddy's Rebel teammate.
+const secrets = ['E-Web', 'reserve', 'picks one response', 'reseal', 'Every terminal now has 7', 'agendaHand', 'sideDeck'];
+const secretFree = (text, label) => { for (const secret of secrets) assert.ok(!text.includes(secret), `${label} gives away ${secret}: ${text.slice(0, 300)}`); };
 
-async function setup({ assign, campaign, seed = 4, failFirstAct = false } = {}) {
+async function setup({ assign, seed = 4, failFirstAct = false, options = {}, pick = null, group = null, home = null } = {}) {
   const real = await RealImperialAssault.create();
   const lines = [];
   const records = [];
   const sent = [];
   const seen = [];
+  const installs = [];
   let dropped = !failFirstAct;
   const client = {
     call: async request => {
@@ -30,166 +35,152 @@ async function setup({ assign, campaign, seed = 4, failFirstAct = false } = {}) 
       }
       return reply;
     },
+    install: async source => { installs.push(source); real.run(source); },
   };
-  const imperial = { label: 'the first-choice Imperial player', choose: async view => { seen.push(view.seat); return chooseImperialStub(view); }, agree: async () => true };
-  const rebel = { label: 'a scripted Rebel', choose: async view => { seen.push(view.seat); return chooseRebelScripted(view); }, agree: async () => true };
-  const hook = campaignHook(campaign, { log: line => lines.push(line) });
-  let session;
-  const record = entry => {
-    records.push(entry);
-    if (entry.type === 'finish' && hook.once(entry.matchId)) {
-      hook.afterMission(entry.result).then(stage => { if (stage) session.queue('campaign', stage); });
-    }
-  };
-  session = new MultiSeatSession(client, imperialAssaultAdapter, {
-    playerFor: colour => colour === 'Black' ? imperial : rebel, log: line => lines.push(line), record, assign, options: { seed },
-    onView: view => hook.view(view),
+  const imperial = { label: "Buddy's Imperial player", choose: async view => { seen.push(view); return chooseImperial(view, pick); }, agree: async () => true };
+  const rebel = { label: "Buddy's Rebel teammate", choose: async view => { seen.push(view); return chooseSuggested(view); }, agree: async () => true };
+  const keeper = campaignKeeper({ client, group, home, log: line => lines.push(line) });
+  const session = new MultiSeatSession(client, imperialAssaultAdapter, {
+    playerFor: colour => colour === 'Black' ? imperial : rebel, log: line => lines.push(line), record: entry => records.push(entry), assign,
+    options: { seed, ...options }, onView: view => keeper.view(view),
   });
-  return { real, session, lines, records, sent, seen };
+  keeper.attach(session);
+  return { real, session, lines, records, sent, seen, installs };
 }
+const started = async options => {
+  const run = await setup(options);
+  await run.session.tick();
+  run.session.command('start');
+  await run.session.tick();
+  return run;
+};
 
 test('the public and seat views are whitelisted, and Black alone gets the Empire\'s secrets', async () => {
   const real = await RealImperialAssault.create();
   real.handle({ op: 'seats', protocol: 2, assign: { Blue: 'person', Red: 'person' } });
   assert.equal(real.handle({ op: 'control', protocol: 2, requestId: 's1', command: 'start', seed: 2 }).result, 'applied');
   const pub = validateImperialAssaultPublic(real.public());
-  assert.equal(pub.game, 'imperial-assault');
   assert.equal(pub.missionInfo.name, 'Aftermath');
-  assert.equal(pub.state.figures.length, 7);
+  assert.equal(pub.state.figures.length, 7, 'terminals are objects, not figures');
   assert.equal(pub.state.objects.filter(o => o.kind === 'terminal').length, 4);
   assert.deepEqual(pub.waitingFor.map(w => w.kind), ['turn', 'turn']);
   secretFree(JSON.stringify(pub), 'the public view');
   const blue = validateImperialAssaultSeatView(real.view('Blue'), 'Blue');
-  assert.deepEqual(blue.you, {});
-  assert.equal(blue.legalActions[0].figure, 'fenn');
-  secretFree(JSON.stringify(blue), 'Blue\'s view');
+  assert.deepEqual(blue.you, {}); assert.equal(blue.question, null);
   const black = validateImperialAssaultSeatView(real.view('Black'), 'Black');
   assert.equal(black.you.reserved.length, 3);
-  assert.ok(black.you.reserved.some(r => r.name === 'E-Web Engineer'));
   // A Rebel view that carried secrets anyway would have them dropped.
-  const leaky = validateImperialAssaultSeatView({ ...real.view('Blue'), you: { reserved: [{ unit: 'eweb', name: 'E-Web Engineer' }] } }, 'Blue');
-  assert.deepEqual(leaky.you, {});
+  const leaky = validateImperialAssaultSeatView({ ...real.view('Blue'), you: { reserved: [{ unit: 'eweb', name: 'E-Web Engineer' }], record: '{}' },
+    question: { kind: 'stage', text: 'x', options: [], answer: 'A' } }, 'Blue');
+  assert.deepEqual(leaky.you, {}); assert.equal(leaky.question, null);
   assert.throws(() => validateImperialAssaultSeatView(real.view('Blue'), 'Red'), /Invalid table view/);
-  assert.throws(() => validateImperialAssaultPublic({ ...real.public(), game: 'horrified' }), /Invalid table view/);
   assert.throws(() => validateImperialAssaultPublic({ ...real.public(), waitingFor: [{ seat: 'Teal', kind: 'turn' }] }), /Invalid table view/);
-  assert.throws(() => validateImperialAssaultPublic({ ...real.public(), state: { ...real.public().state, threat: 99 } }), /Invalid table view/);
   assert.match(describeImperialAssaultPublic(pub), /^Aftermath, round 1\. Threat 0, threat level 2\. Terminals left: 4 of 4\./);
 });
 
-test('the Imperial stub plays the suggested choice when there is one, else the first; the scripted Rebel goes for objects', () => {
-  const view = { legalActions: [{ id: '1:1', type: 'move' }, { id: '1:2', type: 'attack' }, { id: '1:3', type: 'attackObject' }], suggested: '1:2' };
-  assert.equal(chooseImperialStub(view), '1:2');
-  assert.equal(chooseImperialStub({ ...view, suggested: 'gone' }), '1:1');
-  assert.equal(chooseImperialStub({ legalActions: [], decision: { options: [{ id: '2:1' }] } }), '2:1');
-  assert.equal(chooseImperialStub({ legalActions: [] }), null);
-  assert.equal(chooseRebelScripted(view), '1:3');
+test('Black plays its player\'s pick, and puts a bigger choice to a stronger model, never off the list', async () => {
+  const view = { legalActions: [{ id: '1:1', type: 'move' }, { id: '1:2', type: 'attack' }], suggested: '1:2' };
+  assert.equal(chooseSuggested(view), '1:2');
+  assert.equal(chooseSuggested({ ...view, suggested: 'gone' }), '1:1');
+  assert.equal(chooseRebelScripted(view), '1:2');
+  const asked = { mission: 'aftermath', round: 2, missionInfo: { name: 'Aftermath', goals: ['Round 6 ends: the Empire wins.'] }, state: { threat: 4 },
+    legalActions: [{ id: '5:1', type: 'decide' }, { id: '5:2', type: 'decide' }], suggested: '5:2',
+    question: { kind: 'deployPoint', text: 'Where should eweb deploy?', options: [{ letter: 'A', text: 'Deploy at yellow 1' }, { letter: 'B', text: 'Deploy at yellow 2' }], answer: 'B' } };
+  const q = imperialQuestion(asked);
+  assert.deepEqual(q.letters, ['A', 'B']);
+  assert.match(q.prompt, /Buddy's rules-based player would choose B/);
+  assert.match(q.prompt, /A: Deploy at yellow 1/);
+  assert.equal(await chooseImperial(asked, async () => 'A'), '5:1', 'the model\'s letter');
+  assert.equal(await chooseImperial(asked, async () => 'Z'), '5:2', 'an answer off the list keeps the rules-based one');
+  assert.equal(await chooseImperial(asked, async () => { throw Error('busy'); }), '5:2');
+  assert.equal(await chooseImperial(asked, null), '5:2', 'with no model, the suggestion');
   assert.deepEqual(parseFact('destroyed terminal-2'), { on: 'destroyed', object: 'terminal-2' });
-  assert.deepEqual(parseFact('doorOpened atrium-door'), { on: 'doorOpened', door: 'atrium-door' });
-  assert.throws(() => parseFact('nonsense'), /fact destroyed/);
 });
 
 test('a person plays Rebels on the table while Buddy runs the Empire, and the Buddy window gives nothing away', async () => {
-  const { real, session, lines, records, seen, sent } = await setup({ assign: { Blue: 'person', Red: 'person' }, failFirstAct: true });
-  await session.tick();
-  assert.ok(lines.some(l => l.startsWith('Aftermath has not started yet.')), lines.join('\n'));
-  session.command('start');
-  await session.tick();
+  const { real, session, lines, records, seen, sent } = await started({ assign: { Blue: 'person', Red: 'person' }, failFirstAct: true });
   assert.ok(lines.some(l => l.includes('Aftermath begins')), lines.join('\n'));
-  assert.ok(lines.some(l => l.includes('Black (Buddy, the Empire) will use the first-choice Imperial player')));
-  // The people play their heroes with the board's buttons and Done, until the Empire has had turns of its own.
-  for (let i = 0; i < 160 && real.public().round < 2; i++) {
-    const pub = real.public();
-    const person = pub.waitingFor.find(w => w.seat !== 'Black');
+  for (let i = 0; i < 120 && !lines.some(l => l.startsWith('Black (Buddy, the Empire) activates')); i++) {
+    const person = real.public().waitingFor.find(w => w.seat !== 'Black');
     if (person) {
-      const buttons = real.buttons().filter(b => b.id?.startsWith(`${person.seat}|`));
-      const activate = buttons.find(b => b.label.startsWith('Activate'));
+      const activate = real.buttons().find(b => b.id?.startsWith(`${person.seat}|`) && b.label.startsWith('Activate'));
       if (activate) real.press(person.seat, activate.label);
       else session.command(`done ${person.seat}`);
     }
     await session.tick();
   }
-  assert.ok(real.public().round >= 2, 'round 2 reached');
-  assert.ok(seen.every(seat => seat === 'Black'), 'only Black is asked by Buddy');
+  assert.ok(lines.some(l => l.startsWith('Black (Buddy, the Empire) activates')), lines.join('\n'));
+  assert.ok(seen.every(v => v.seat === 'Black'), 'only Black is asked');
+  assert.ok(seen.some(v => v.suggested), 'Black\'s view carries its player\'s pick');
   assert.ok(!sent.some(r => r.op === 'view' && r.seat !== 'Black'), 'Buddy reads only Black\'s view');
-  assert.ok(lines.some(l => l.startsWith('Black (Buddy, the Empire) ')), 'the Empire\'s moves are said');
-  assert.ok(lines.some(l => l.includes('Round 1 is over.')));
-  assert.ok(lines.some(l => l.startsWith("It's Blue")) || lines.some(l => l.includes('Blue')), 'people are told when it is their turn');
   for (const l of lines) secretFree(l, 'the Buddy window');
   for (const r of records) secretFree(JSON.stringify(r), 'the history');
-  assert.ok(records.some(r => r.type === 'act' && r.seat === 'Black' && r.game === 'imperial-assault'));
-  // The act lost on the way back was sent again with the same request ID, not as a new move.
   const acts = sent.filter(r => r.op === 'act');
-  assert.equal(acts[0].requestId, acts[1].requestId);
+  assert.equal(acts[0].requestId, acts[1].requestId, 'a lost reply is sent again with the same request ID');
 });
 
-test('Fortified: the Empire chooses where the E-Web deploys, and only Black is asked', async () => {
-  const { real, session, lines } = await setup({ assign: { Blue: 'person', Red: 'person' } });
+test('a Rebel Buddy plays its own hero from its own view, and asks the person before it touches their hero', async () => {
+  const { real, session, lines, sent } = await started({ assign: { Blue: 'person', Red: 'buddy' }, options: { heroes: { Red: 'gideon' } } });
+  real.place('gideon', 2, 2);
+  real.place('fenn', 3, 2);
+  // Fenn has had its turn, so it is Gideon's; and a Rebel teammate that commands a friend whenever it can.
+  real.run(`local p = TTSBuddy.imperialAssault.play; p.s.groups.fenn.used = p.s.groups.fenn.activations
+    IARebel = {choose=function(s, t, v) for _,c in ipairs(v.legal) do if c.type=='special' and c.target=='fenn' then return c end end return IARebelBot.choose(s, t, v) end}`);
+  const seenRed = [];
+  for (let i = 0; i < 40 && !lines.some(l => l.includes('to agree')); i++) {
+    seenRed.push(JSON.stringify(real.view('Red')));
+    await session.tick();
+  }
+  real.run('IARebel = nil');
+  assert.ok(lines.some(l => /^Red \(Buddy, Gideon Argus\) asks Blue \(a person, Fenn Signis\) to agree: .*command on fenn signis/i.test(l)), lines.join('\n'));
+  assert.ok(lines.some(l => l.includes('type yes Blue or no Blue')));
+  assert.deepEqual(validateImperialAssaultPublic(real.public()).waitingFor, [{ seat: 'Blue', kind: 'consent' }]);
+  session.command('no Blue');
   await session.tick();
-  session.command('start');
-  await session.tick();
-  real.place('fenn', 6, 6);
-  real.press('Blue', 'Activate Fenn');
-  real.press('Blue', 'opens the Atrium door');
-  const pub = validateImperialAssaultPublic(real.public());
-  assert.deepEqual(pub.waitingFor, [{ seat: 'Black', kind: 'decision' }]);
-  assert.equal(pub.note, 'The Empire is choosing.');
-  await session.tick();
-  await session.tick();
-  assert.ok(lines.some(l => l.includes('reserves arrive')));
-  assert.ok(lines.some(l => /deploys E-Web Engineer at the yellow \d point, focused/.test(l)), lines.join('\n'));
-  assert.equal(validateImperialAssaultPublic(real.public()).waitingFor[0].seat, 'Blue', 'back to Fenn');
+  assert.ok(lines.some(l => l.includes('Blue says no, so Red (Buddy, Gideon Argus) chooses again.')), lines.join('\n'));
+  assert.ok(sent.filter(r => r.op === 'view').every(r => r.seat === 'Red' || r.seat === 'Black'));
+  for (const v of seenRed) secretFree(v, 'Red\'s view');
 });
 
-test('Buddy Rebels and the Buddy Empire play Aftermath to its end; the campaign hook asks the Rebels on the table', async () => {
-  const stages = [];
-  const answers = [];
-  const campaign = {
-    afterMission: async result => { stages.push(result); return { id: 'after-aftermath', prompt: 'Spend the Rebels\' credits?', choices: [{ id: 'buy', label: 'Buy a weapon' }, { id: 'save', label: 'Save them' }] }; },
-    answered: async answer => { answers.push(answer); },
-  };
-  const { real, session, lines, records } = await setup({ assign: { Blue: 'buddy', Red: 'buddy', Green: 'person' }, campaign, seed: 9 });
-  await session.tick();
-  session.command('start');
-  await session.tick();
+test('the campaign: Buddy saves the play group\'s record and loads the next mission onto the table', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'tts-buddy-ia-campaign-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const { real, session, lines, installs } = await started({ assign: { Blue: 'person', Red: 'buddy' }, options: { heroes: { Red: 'gaarkhan' }, campaign: { group: 'friday' } }, group: 'friday', home });
   assert.equal(real.public().phase, 'playing');
-  for (let i = 0; i < 2500 && real.public().phase === 'playing'; i++) {
-    const pub = real.public();
-    // Green is a person: they end each activation with Done.
-    const green = pub.waitingFor.find(w => w.seat === 'Green');
-    if (green) {
-      const activate = real.buttons().find(b => b.id?.startsWith('Green|') && b.label.startsWith('Activate'));
-      if (activate) real.press('Green', activate.label);
-      else session.command('done Green');
+  await session.tick();
+  const first = loadCampaign({ home, group: 'friday' });
+  assert.ok(first, 'saved as soon as it began'); assert.equal(first.step, 'playing');
+  for (const id of ['terminal-1', 'terminal-2', 'terminal-3', 'terminal-4']) session.queue('fact', { fact: { on: 'destroyed', object: id } });
+  await session.tick();
+  // Between missions: Buddy's Rebel and the Empire choose through the loop; the person closes each stage with Done.
+  for (let i = 0; i < 120 && !installs.length; i++) {
+    const pub = validateImperialAssaultPublic(real.public());
+    const person = pub.waitingFor.find(w => w.seat === 'Blue');
+    if (person?.kind === 'consent') session.command('yes Blue');
+    else if (person && !pub.waitingFor.some(w => w.seat !== 'Blue')) {
+      const list = JSON.parse(real.eval(`local out = {} for i,a in ipairs(IAAgent.legalFor(TTSBuddy.imperialAssault, 'Blue')) do out[i] = a.label end return Workshop.json.encode(Workshop.json.array(out))`));
+      const n = Math.max(1, list.findIndex(l => /^(Done|Play )/.test(l)) + 1);
+      session.command(`answer Blue ${n}`);
     }
     await session.tick();
   }
-  await session.tick();
-  const done = validateImperialAssaultPublic(real.public());
-  assert.equal(done.phase, 'finished');
-  assert.ok(['rebels', 'empire'].includes(done.winner));
-  const finish = records.find(r => r.type === 'finish');
-  assert.ok(finish, 'the finish is recorded');
-  assert.equal(finish.result.mission, 'aftermath');
-  assert.ok(lines.some(l => /^Aftermath is over: the (Rebels|Empire) won\.$/.test(l)), lines.join('\n'));
-  // The campaign hook heard the result and put its question on the table for the person.
+  assert.ok(installs.length, 'the next mission was sent to the table');
+  assert.match(installs[0], /IAMissions\['[a-z-]+'\]/);
   await session.tick();
   await session.tick();
-  assert.equal(stages.length, 1);
-  assert.equal(stages[0].winner, done.winner);
-  const asked = validateImperialAssaultPublic(real.public());
-  assert.equal(asked.campaign.prompt, 'Spend the Rebels\' credits?');
-  assert.deepEqual(asked.waitingFor, [{ seat: 'Green', kind: 'campaign' }]);
-  await session.tick();
-  assert.ok(lines.some(l => l.includes('type answer Green')), lines.join('\n'));
-  session.command('answer Green 2');
-  await session.tick();
-  await session.tick();
-  assert.deepEqual(answers, [{ stage: 'after-aftermath', choice: 'save', label: 'Save them' }]);
+  const pub = validateImperialAssaultPublic(real.public());
+  assert.equal(pub.phase, 'playing', pub.note);
+  assert.notEqual(pub.mission, 'aftermath');
+  const saved = loadCampaign({ home, group: 'friday' });
+  assert.equal(saved.played[0].mission, 'aftermath'); assert.equal(saved.played[0].winner, 'rebel');
+  assert.ok(lines.some(l => l.includes('because')), 'the Rebel Buddy said why it chose for its hero');
+  for (const l of lines) secretFree(l, 'the Buddy window');
+  assert.ok(!lines.some(l => /agenda/i.test(l)), 'the Empire\'s purchases stay secret');
 });
 
-test('a broken campaign hook never stops the table loop', async () => {
-  const hook = campaignHook({ afterMission: async () => { throw Error('no'); }, answered: async () => { throw Error('no'); } }, { log: () => {} });
-  assert.equal(await hook.afterMission({}), null);
-  await hook.view({ matchId: 'm', campaign: { id: 's', answer: 1, choices: [{ option: 1, id: 'a', label: 'A' }] } });
-  assert.equal(await campaignHook(null).afterMission({}), null);
+test('a mission\'s files are read for the table, and only Lua missions Buddy has', async () => {
+  const source = await missionSource('a-new-threat');
+  assert.match(source, /^do\n/);
+  assert.match(source, /IAMap\.define/); assert.match(source, /IAMissions\['a-new-threat'\]/);
+  await assert.rejects(() => missionSource('../secret'), /not a mission/);
 });

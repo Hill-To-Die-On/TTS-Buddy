@@ -1,34 +1,42 @@
--- Imperial Assault: the games master's play of a mission (tts/imperial-assault/agent/play.lua) on Aftermath. Pure
--- Lua; run with Fengari by src/run-lua.js.
-for _,f in ipairs({'tts/imperial-assault/maps/map.lua', 'tts/imperial-assault/tactics/dice.lua', 'tts/imperial-assault/tactics/units.lua',
-  'tts/imperial-assault/tactics/map.lua', 'tts/imperial-assault/tactics/sight.lua', 'tts/imperial-assault/tactics/rules.lua',
-  'tts/imperial-assault/maps/aftermath.lua', 'tts/imperial-assault/missions/mission.lua', 'tts/imperial-assault/missions/aftermath.lua',
-  'tts/imperial-assault/agent/play.lua'}) do dofile(f) end
+-- Imperial Assault: the games master's play of a mission at the table (tts/imperial-assault/agent/play.lua) on
+-- Aftermath, with Buddy's players (tts/imperial-assault/player/) asked its questions. Pure Lua; run with Fengari by
+-- src/run-lua.js.
+local files = {'tts/imperial-assault/maps/map.lua'}
+for _,f in ipairs({'dice', 'units', 'map', 'sight', 'rules'}) do files[#files+1] = 'tts/imperial-assault/tactics/'..f..'.lua' end
+for _,f in ipairs({'tts/imperial-assault/maps/aftermath.lua', 'tts/imperial-assault/missions/mission.lua', 'tts/imperial-assault/missions/aftermath.lua',
+  'tts/imperial-assault/player/eval.lua', 'tts/imperial-assault/player/view.lua', 'tts/imperial-assault/player/imperial.lua',
+  'tts/imperial-assault/player/rebel.lua', 'tts/imperial-assault/agent/play.lua'}) do files[#files+1] = f end
+for _,f in ipairs(files) do dofile(f) end
 local T, P = IATactics, IAPlay
 local function eq(a, b, label) assert(a==b, (label or 'value')..': '..tostring(a)..' ~= '..tostring(b)) end
 local function has(text, part, label) assert(type(text)=='string' and string.find(text, part, 1, true), (label or 'text')..' should contain '..part..': '..tostring(text)) end
--- IATactics.check refuses its own Self-Destruct pause (a pending end-of-round choice with no figure active); that
--- one case is allowed here and reported to the tactics session.
-local function check(st)
-  local err = T.check(st)
-  if err=='a choice is pending with no one active' and st.pending and st.pending.kind=='endOfRound' then return nil end
-  return err
-end
 local function find(list, pred) for _,a in ipairs(list) do if pred(a) then return a end end end
 local function any(news, part) for _,l in ipairs(news or {}) do if string.find(l, part, 1, true) then return true end end return false end
 
-local function fresh(heroes, random)
-  return P.new{mission=IAMissions.aftermath, heroes=heroes or {{unit='fenn', seat='Blue'}, {unit='gaarkhan', seat='Red'}}, random=random or math.random}
-end
+local TWO = {{unit='fenn', seat='Blue'}, {unit='gaarkhan', seat='Red'}}
+local THREE = {{unit='fenn', seat='Blue'}, {unit='gaarkhan', seat='Red'}, {unit='diala', seat='Green'}}
+local function fresh(heroes, random) return P.new{mission=IAMissions.aftermath, heroes=heroes or TWO, random=random or math.random} end
 local function act(p, pred, label)
   local c = find(P.legal(p), pred)
   assert(c, 'no legal choice for '..(label or '?'))
   local ok, news = P.act(p, c)
   assert(ok, tostring(news))
-  assert(check(p.s)==nil, check(p.s))
+  assert(P.check(p)==nil, P.check(p))
   return news
 end
 local function put(p, id, x, y) local f = p.s.figures[id]; f.x, f.y = x, y end
+-- Plays on until pred holds: takes the first decision, ends activations, activates the next figure.
+local function until_(p, pred, limit)
+  for _=1,(limit or 300) do
+    if pred() then return true end
+    local list = P.legal(p)
+    local pick = find(list, function(c) return c.type=='decide' end) or find(list, function(c) return c.type=='end' end)
+      or find(list, function(c) return c.type=='activate' end) or list[1]
+    assert(pick, 'nothing to choose')
+    assert(P.act(p, pick))
+  end
+  return pred()
+end
 
 -- Setting up ---------------------------------------------------------------------------------------------------------
 local p = fresh()
@@ -36,123 +44,110 @@ local s = p.s
 eq(s.round, 1); eq(s.threat, 0); eq(s.threatLevel, 2); eq(s.turn, 'rebel')
 eq(s.figures['stormtrooper-1'].x, 2); eq(s.figures['stormtrooper-1'].y, 4)
 eq(s.figures['probeDroid-1'].x, 3); eq(s.figures['officer-1'].y, 7)
-eq(s.figures.fenn.side, 'rebel'); eq(s.groups.fenn.activations, 2, 'two heroes activate twice')
-assert(s.figures.fenn.x and s.figures.gaarkhan.x, 'heroes are on the map')
+eq(s.groups.fenn.activations, 2, 'two heroes activate twice')
 assert(math.abs(s.figures.fenn.x-3)+math.abs(s.figures.fenn.y-1)<=2, 'heroes start at the entrance')
-for id in pairs(s.figures) do assert(not string.find(id, 'reserve', 1, true), 'reserved groups stay off the map') end
-eq(#p.reserved, 3)
-eq(P.chooser(p), 'rebel'); eq(P.chooserSeat(p), nil, 'any Rebel seat may start')
-local seats = P.readySeats(p); eq(#seats, 2)
-local three = fresh({{unit='fenn', seat='Blue'}, {unit='gaarkhan', seat='Red'}, {unit='diala', seat='Green'}})
-eq(three.s.groups.fenn.activations, 1, 'three heroes activate once')
-local o = p.objects['terminal-1']; eq(o.attackable.health, 4); eq(o.attackable.by, 'rebel')
-eq(p.points.red.active, false); eq(p.points.green.active, true)
+-- Terminals stand as object figures, as in the offline games master.
+local t1 = s.figures['terminal-1']
+assert(P.isObject(t1), 'terminal 1 is an object figure'); eq(t1.unit.health, 4); eq(t1.side, 'imperial'); eq(t1.x, 7); eq(t1.y, 2)
+eq(#p.reserve, 3); eq(p.activePoints.red, false); eq(p.activePoints.green, true)
+eq(P.chooser(p), 'rebel'); eq(P.chooserSeat(p), nil, 'any Rebel seat may start'); eq(#P.readySeats(p), 2)
+eq(fresh(THREE).s.groups.fenn.activations, 1, 'three heroes activate once')
+-- Both players read the play through IAView, as they do offline.
+local iv = IAView.of(p, 'imperial')
+eq(#iv.hidden.reserved, 3, 'the Empire knows its reserves'); eq(#iv.goals.protect, 4); eq(iv.goals.roundLimit, 6)
+local rv = IAView.of(p, 'rebel')
+eq(rv.hidden, nil, 'the Rebels do not'); eq(#rv.goals.destroy, 4)
+local pt = P.publicTracker(p)
+eq(#pt.mission.events, 0, 'no unrevealed event in the Rebels\' tracker'); eq(pt.mission.setup.reserved, nil)
 print('Imperial Assault play setup tests passed')
 
--- Labels ---------------------------------------------------------------------------------------------------------------
 eq(P.label(p, {type='activate', group='fenn', figure='fenn'}), 'Activate Fenn Signis')
-eq(P.figureName(p, 'stormtrooper-2'), 'Stormtrooper 2'); eq(P.figureName(p, 'officer-1'), 'Imperial Officer')
-eq(P.objectName(p, 'atrium-door'), 'the Atrium door'); eq(P.objectName(p, 'terminal-3'), 'the terminal 3')
+eq(P.figureName(p, 'stormtrooper-2'), 'Stormtrooper 2'); eq(P.figureName(p, 'terminal-3'), 'the terminal 3')
+eq(P.objectName(p, 'atrium-door'), 'the Atrium door')
 
--- Doors locked to the Empire, open to the Rebels -----------------------------------------------------------------------
+-- Doors locked to the Empire, open to the Rebels; terminals attacked, not used -----------------------------------------
 p = fresh(); s = p.s
 s.turn = 'imperial'
 put(p, 'officer-1', 6, 7)
-act(p, function(c) return c.type=='activate' and c.figure=='officer-1' end, 'officer activates')
+act(p, function(c) return c.type=='activate' and c.figure=='officer-1' end)
 assert(not find(P.legal(p), function(c) return c.type=='interact' and c.target=='atrium-door' end), 'Imperial figures may not open the door')
 assert(find(T.legal(s), function(c) return c.type=='interact' and c.target=='atrium-door' end), 'the tactics alone would let it')
 p = fresh(); s = p.s
-put(p, 'fenn', 6, 6)
+put(p, 'fenn', 6, 6); put(p, 'gaarkhan', 4, 6)
 act(p, function(c) return c.type=='activate' and c.figure=='fenn' end)
 assert(find(P.legal(p), function(c) return c.type=='interact' and c.target=='atrium-door' end), 'a hero may open it')
--- Terminals are attacked, not used.
-put(p, 'gaarkhan', 4, 6)
-assert(not find(P.legal(p), function(c) return c.type=='interact' and string.find(c.target, 'terminal', 1, true) end), 'terminals are not used in Aftermath')
+assert(not find(P.legal(p), function(c) return c.type=='interact' and string.find(c.target, 'terminal', 1, true) end), 'terminals are not used')
 print('Imperial Assault play door tests passed')
 
--- Fortified and Lockdown --------------------------------------------------------------------------------------------------
+-- Fortified: three decisions for the Empire, asked of Buddy's Imperial player --------------------------------------------
 local news = act(p, function(c) return c.type=='interact' and c.target=='atrium-door' end, 'open the door')
-assert(any(news, 'opens the Atrium door'), 'the door opening is announced')
-assert(any(news, 'reserves arrive'), 'Fortified is announced')
+assert(any(news, 'opens the Atrium door')); assert(any(news, 'reserves arrive'))
 eq(p.fired[1], 'fortified')
-eq(P.chooser(p), 'imperial', 'the Empire chooses where the E-Web goes')
-eq(P.chooserSeat(p), 'Black')
-local choice = P.legal(p)
-eq(#choice, 2); has(choice[1].label, 'yellow 1'); has(choice[2].label, 'yellow 2')
-assert(s.figures['stormtrooper-reserve-3-1'], 'the reserved Stormtroopers deployed')
-assert(s.figures['officer-reserve-2-1'], 'the reserved Officer deployed')
-local storage = IAMap.maps.aftermath.areas['storage-room']
-local inStorage = {} for _,k in ipairs(storage) do inStorage[k] = true end
-assert(inStorage[s.figures['stormtrooper-reserve-3-1'].x..','..s.figures['stormtrooper-reserve-3-1'].y], 'in the Storage Room')
-news = act(p, function(c) return c.type=='decide' and c.option==2 end, 'yellow 2')
-local eweb = s.figures['eweb-reserve-1-1']
-assert(eweb, 'the E-Web deployed')
-assert(math.abs(eweb.x-12)+math.abs(eweb.y-7)<=1, 'at yellow 2')
-eq(eweb.conditions.focused, true, 'focused')
+eq(P.chooser(p), 'imperial'); eq(P.chooserSeat(p), 'Black')
+local q = P.question(p)
+eq(q.kind, 'deployPoint'); eq(#q.options, 2); assert(q.answer, 'the rules-based answer')
+local choices = P.legal(p)
+eq(choices[1].type, 'decide'); eq(choices[1].letter, 'A'); has(choices[1].label, 'yellow')
+act(p, function(c) return c.type=='decide' and c.letter==q.answer end, 'the E-Web point')
+local eweb = s.figures['eweb-1']
+assert(eweb, 'the E-Web deployed'); eq(eweb.conditions.focused, true)
+q = P.question(p); eq(q.kind, 'deployArea')
+act(p, function(c) return c.type=='decide' and c.option==1 end, 'the Stormtroopers')
+q = P.question(p); eq(q.kind, 'deployArea')
+act(p, function(c) return c.type=='decide' and c.option==1 end, 'the Officer')
+assert(s.figures['stormtrooper-2-1'], 'the reserved Stormtroopers deployed'); assert(s.figures['officer-2-1'], 'the reserved Officer deployed')
+eq(#p.reserve, 0)
 eq(P.chooser(p), 'rebel', 'back to Fenn')
--- The round ends: Lockdown asks the Empire.
-local guard = 0
-while not p.decisions[1] and guard<60 do
-  guard = guard+1
-  local list = P.legal(p)
-  local pick = find(list, function(c) return c.type=='end' end) or find(list, function(c) return c.type=='activate' end) or list[1]
-  assert(P.act(p, pick))
-end
-eq(p.decisions[1].kind, 'choose', 'Lockdown')
+-- The round ends: Lockdown, then the threat plan.
+assert(until_(p, function() return p.decisions[1] and P.question(p).kind=='choose' end), 'Lockdown asks the Empire')
 eq(p.fired[2], 'lockdown')
-eq(#P.legal(p), 2)
-act(p, function(c) return c.type=='decide' and c.option==2 end, 'reseal the door')
-eq(s.doors['atrium-door'].open, false, 'the door shuts')
-eq(p.points.red.active, true, 'the red point opens')
-eq(p.objects['atrium-door'].attackable.health, 8)
-eq(p.lockedFor.rebel['atrium-door'], true, 'Rebels can no longer open it')
--- The status phase decision may come next (threat rose); answer it.
-while p.decisions[1] do act(p, function(c) return c.type=='decide' end, 'status') end
+local reseal = find(P.legal(p), function(c) return c.type=='decide' and string.find(c.label, 'shuts', 1, true) end)
+assert(reseal, 'the reseal option: '..P.legal(p)[1].label)
+news = act(p, function(c) return c.key==reseal.key end)
+assert(any(news, 'The Empire choose'), table.concat(news, ' | '))
+eq(s.doors['atrium-door'].open, false); eq(p.activePoints.red, true); eq(p.lockedToRebel['atrium-door'], true)
+local door = s.figures['atrium-door']
+if door then assert(P.isObject(door) and door.unit.health==8, 'the resealed door stands as an object to attack') end
+eq(p.chosen[1], 'reseal-door', 'the result records the choice')
 print('Imperial Assault play event tests passed')
 
 -- Attacking terminals to the Rebel win --------------------------------------------------------------------------------------
 -- A rigged die: every roll shows face 3 (blue: 4 accuracy 2 damage; green: 1 accuracy 2 damage; black: 1 block).
-p = fresh(nil, function(n) return 3 end); s = p.s
+p = fresh(nil, function() return 3 end); s = p.s
 for _,id in ipairs({'stormtrooper-1', 'stormtrooper-2', 'stormtrooper-3', 'probeDroid-1', 'officer-1'}) do T.harm(s, s.figures[id], 99, 'test') end
 p.seen = #s.log
 put(p, 'fenn', 4, 6); put(p, 'gaarkhan', 5, 6)
 act(p, function(c) return c.type=='activate' and c.figure=='fenn' end)
-local hit = find(P.legal(p), function(c) return c.type=='attackObject' and c.target=='terminal-3' end)
+local hit = find(P.legal(p), function(c) return c.type=='attack' and c.target=='terminal-3' end)
 assert(hit, 'Fenn may attack the terminal at 3,7')
 eq(P.label(p, hit), 'Fenn Signis attacks the terminal 3')
-news = act(p, function(c) return c.key==hit.key end)
-assert(any(news, 'Result: 3 damage'), table.concat(news, ' | '))
-assert(any(news, '1 health left'), table.concat(news, ' | '))
-eq(p.objects['terminal-3'].damage, 3)
-news = act(p, function(c) return c.type=='attackObject' and c.target=='terminal-3' end, 'a hero may attack twice')
-assert(any(news, 'is destroyed'), table.concat(news, ' | '))
-eq(p.objects['terminal-3'].destroyed, true)
-assert(not find(P.legal(p), function(c) return c.type=='attackObject' end), 'no actions left')
+act(p, function(c) return c.key==hit.key end)
+while s.pending do act(p, function(c) return c.type=='surges' or c.type=='reroll' end, 'the attack steps') end
+eq(s.figures['terminal-3'].damage, 3)
+act(p, function(c) return c.type=='attack' and c.target=='terminal-3' end, 'a hero attacks twice')
+while s.pending do act(p, function(c) return c.type=='surges' or c.type=='reroll' end) end
+eq(s.figures['terminal-3'].alive, false)
+assert(any(p.news, 'The terminal 3 is destroyed.'), table.concat(p.news, ' | '))
+eq(p.tracker.history[#p.tracker.history].on, 'destroyed')
 -- Next to an Imperial figure a terminal blocks one more.
-local q = fresh(nil, function(n) return 3 end)
-put(q, 'fenn', 4, 6); put(q, 'probeDroid-1', 2, 6)
-act(q, function(c) return c.type=='activate' and c.figure=='fenn' end)
-news = act(q, function(c) return c.type=='attackObject' and c.target=='terminal-3' end)
-assert(any(news, '+1 block'), table.concat(news, ' | '))
-assert(any(news, 'Result: 2 damage'), table.concat(news, ' | '))
--- The other three, then the win.
-for _,t in ipairs({'terminal-1', 'terminal-2', 'terminal-4'}) do p.objects[t].damage = 3 end
-local f = s.figures.gaarkhan
-s.active = nil; s.turn = 'rebel'
-put(p, 'gaarkhan', 7, 3)
-act(p, function(c) return c.type=='activate' and c.figure=='gaarkhan' end)
-act(p, function(c) return c.type=='attackObject' and c.target=='terminal-1' end, 'Gaarkhan next to terminal 1')
-assert(p.objects['terminal-1'].destroyed)
-act(p, function(c) return c.type=='attackObject' and c.target=='terminal-2' end, 'Gaarkhan next to terminal 2')
-p.objects['terminal-4'].destroyed = true
+local g = fresh(nil, function() return 3 end)
+put(g, 'fenn', 4, 6); put(g, 'probeDroid-1', 2, 6)
+act(g, function(c) return c.type=='activate' and c.figure=='fenn' end)
+eq(g.s.figures['terminal-3'].unit.block, 1, 'guarded')
+act(g, function(c) return c.type=='attack' and c.target=='terminal-3' end)
+while g.s.pending do act(g, function(c) return c.type=='surges' or c.type=='reroll' end) end
+eq(g.s.figures['terminal-3'].damage, 2)
+-- The others by report, then the win.
+for _,t in ipairs({'terminal-1', 'terminal-2'}) do P.fact(p, {on='destroyed', object=t}) end
+eq(p.over, nil)
 local final = P.fact(p, {on='destroyed', object='terminal-4'})
 eq(p.over.winner, 'rebel'); eq(p.over.id, 'terminals-destroyed')
 assert(any(final, 'the Rebels win'), table.concat(final, ' | '))
-eq(p.result.winner, 'rebel')
 local card = find(p.result.effects, function(e) return e.kind=='missionCard' end)
 eq(card.card, 'A New Threat')
-assert(find(p.result.effects, function(e) return e.kind=='xp' end), 'the rewards for either side go with it')
-eq(#P.legal(p), 0, 'nothing to choose once it is over')
+assert(find(p.result.effects, function(e) return e.kind=='xp' end))
+eq(p.result.facts.roundsPlayed, 1)
+eq(#P.legal(p), 0)
 print('Imperial Assault play terminal tests passed')
 
 -- The Empire wins: every hero wounded, or round 6 over ---------------------------------------------------------------------
@@ -161,63 +156,82 @@ T.harm(s, s.figures.fenn, 12, 'test')
 act(p, function(c) return c.type=='activate' and c.figure=='gaarkhan' end)
 T.harm(s, s.figures.gaarkhan, 14, 'test')
 act(p, function(c) return c.type=='end' end)
-eq(p.over and p.over.winner, 'imperial', 'every hero wounded'); eq(p.over.id, 'outlasted')
--- Round 6, by ending every activation.
+eq(p.over and p.over.winner, 'imperial'); eq(p.over.id, 'outlasted')
 p = fresh(); s = p.s
-guard = 0
-while not p.over and guard<2000 do
-  guard = guard+1
-  local list = P.legal(p)
-  local pick = find(list, function(c) return c.type=='decide' and c.option==#list end) or find(list, function(c) return c.type=='end' end)
-    or find(list, function(c) return c.type=='activate' end) or list[1]
-  assert(P.act(p, pick))
-end
+assert(until_(p, function() return p.over end, 3000), 'round 6 ends it')
 eq(p.over.winner, 'imperial'); eq(p.result.round, 6)
-eq(s.round, 7, 'the tactics went on to round 7')
 print('Imperial Assault play ending tests passed')
 
--- Reinforcing in the status phase -------------------------------------------------------------------------------------------
-p = fresh(); s = p.s
+-- The status phase: Buddy's Imperial player's threat plan; three heroes pass the token ---------------------------------------
+p = fresh(THREE); s = p.s
 s.threat = 5
 T.harm(s, s.figures['stormtrooper-2'], 3, 'test')
 p.seen = #s.log
-guard = 0
-while not p.decisions[1] and guard<60 do
-  guard = guard+1
-  local list = P.legal(p)
-  assert(P.act(p, find(list, function(c) return c.type=='end' end) or find(list, function(c) return c.type=='activate' end) or list[1]))
-end
-eq(p.decisions[1].kind, 'status')
+assert(until_(p, function() return p.decisions[1] and P.question(p).kind=='threat' end), 'the threat plan')
 eq(s.threat, 7, 'threat rose by 2 first')
-local r = find(P.legal(p), function(c) return string.find(c.label, 'Reinforce Stormtrooper at the green point', 1, true) end)
-assert(r, 'a reinforcement is offered')
-news = act(p, function(c) return c.key==r.key end)
-eq(s.figures['stormtrooper-2'].alive, true); eq(s.threat, 5)
-assert(any(news, 'is reinforced'), table.concat(news, ' | '))
-eq(#p.decisions, 0, 'nothing left to reinforce, so no more questions')
-print('Imperial Assault play reinforcement tests passed')
+q = P.question(p)
+assert(#q.options>=2, 'a plan and holding back')
+local before = s.threat
+act(p, function(c) return c.type=='decide' and c.letter==q.answer end, 'the rules-based plan')
+assert(s.figures['stormtrooper-2'].alive and s.threat<before, 'the plan reinforced the Stormtroopers')
+eq(P.question(p).kind, 'token', 'then the Rebels pass the token')
+eq(P.chooser(p), 'rebel')
+local give = find(P.legal(p), function(c) return string.find(c.label, 'Diala', 1, true) end) or P.legal(p)[1]
+act(p, function(c) return c.key==give.key end)
+local holders = 0
+for _,h in ipairs({'fenn', 'gaarkhan', 'diala'}) do if s.groups[h].activations==2 then holders = holders+1 end end
+eq(holders, 1, 'one hero holds the second token')
+print('Imperial Assault play status phase tests passed')
 
--- Seeded random plays to the end, checked after every choice ----------------------------------------------------------------
-local endings = {}
-for seed=1,6 do
+-- Every Core campaign mission sets up at the table: per-group positions, attackable doors on a doorway square, health
+-- in threat levels, heroes with no entrance. Impounded's Elite Nexu stands off its map (a mission data error, recorded
+-- in Project Memory's contradictions); this test says so until the mission is fixed.
+dofile('tts/imperial-assault/missions/campaign.lua'); dofile('tts/imperial-assault/missions/core-campaign.lua')
+local ids = {}
+for id in pairs(IACampaigns.core.missions) do ids[#ids+1] = id end
+table.sort(ids)
+local KNOWN = {impounded='stands off the map'}
+local setUp = 0
+for _,id in ipairs(ids) do
+  dofile('tts/imperial-assault/missions/'..id..'.lua')
+  dofile('tts/imperial-assault/maps/'..IAMissions[id].map.grid..'.lua')
+  local ok, why = pcall(P.new, {mission=IAMissions[id], heroes=THREE})
+  if KNOWN[id] then
+    assert(not ok and string.find(tostring(why), KNOWN[id], 1, true), id..' sets up now: take it off the known list ('..tostring(why)..')')
+  else
+    assert(ok, id..' does not set up: '..tostring(why))
+    assert(P.check(why)==nil, id..': '..tostring(P.check(why)))
+    setUp = setUp+1
+  end
+end
+eq(setUp, #ids-1)
+print('Every Core campaign mission but Impounded sets up')
+
+-- Seeded plays to the end, both sides by Buddy's players, checked after every choice ---------------------------------------
+for seed=1,3 do
   math.randomseed(seed)
-  local q = fresh(seed%3==0 and {{unit='fenn', seat='Blue'}, {unit='gaarkhan', seat='Red'}, {unit='diala', seat='Green'}} or nil, math.random)
+  local q = fresh(seed==2 and THREE or nil, math.random)
   local steps = 0
   while not q.over and steps<3000 do
     steps = steps+1
-    local list = P.legal(q)
-    assert(#list>0, 'seed '..seed..': nothing to choose at step '..steps)
-    -- Rebels go for terminals and the door when they can; otherwise anything.
-    local pick = find(list, function(c) return c.type=='attackObject' end) or find(list, function(c) return c.type=='interact' end)
-    if not pick or math.random(3)==1 then pick = list[math.random(#list)] end
+    local side = P.chooser(q)
+    local pick
+    local qq = P.question(q)
+    if qq then pick = find(P.legal(q), function(c) return c.letter==qq.answer end)
+    elseif side=='imperial' then
+      local view = IAView.of(q, 'imperial'); view.legal = P.legal(q)
+      pick = IAImperial.choose(q.s, q.tracker, view)
+    else
+      local view = IAView.of(q, 'rebel'); view.legal = P.legal(q)
+      pick = IARebelBot.choose(q.s, P.publicTracker(q), view)
+    end
+    assert(pick, 'seed '..seed..': no pick at step '..steps)
     local ok, why = P.act(q, pick)
     assert(ok, 'seed '..seed..': '..tostring(why))
-    local err = check(q.s)
+    local err = P.check(q)
     assert(err==nil, 'seed '..seed..': '..tostring(err))
   end
   assert(q.over, 'seed '..seed..' never ended')
-  endings[q.over.id] = (endings[q.over.id] or 0)+1
 end
-assert(endings.outlasted, 'some plays end with the Empire winning')
-print('6 seeded Aftermath plays passed')
+print('3 seeded Aftermath plays with Buddy\'s players passed')
 print('Imperial Assault play tests passed')

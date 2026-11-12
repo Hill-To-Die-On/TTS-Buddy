@@ -1,34 +1,41 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { agentBundle, repositoryRoot } from './agent.js';
+import { saveCampaign } from './ia-campaign.js';
 import { defaultResources } from './resources.js';
 
 // Imperial Assault on protocol version 2 (docs/multi-seat.md): the views Buddy reads from the table agent
-// (tts/imperial-assault/agent/), the words it says, the Imperial seat's player and the campaign hook.
+// (tts/imperial-assault/agent/), the words it says, its players and the campaign kept for a play group.
 //
 // Black is the Imperial seat, always Buddy, the Empire and games master. Its view alone carries the Empire's secrets
-// (you.reserved, you.events, a decision's options); only its player reads that view, and nothing from it is said in
-// the Buddy window, which the person at the computer, a Rebel, reads. What Buddy says comes from the public view and
-// from the Empire's moves once made, which the table shows anyway.
+// (you.reserved, you.events, the campaign record, a decision's options); only its player and the campaign keeper read
+// it, and nothing from it is said in the Buddy window, which the person at the computer, a Rebel, reads. A Rebel seat
+// may be a Buddy too: it reads only its own seat's view, like any Rebel. Buddy's players run on the table beside the
+// rules (tts/imperial-assault/player/), so each Buddy seat's view carries its player's pick as suggested; Black's
+// bigger choices also come as a lettered question that a stronger model or a desktop assistant may answer.
 
 export const imperialAssaultResources = Object.freeze({ ...defaultResources });
 
 const colours = new Set(['Black', 'Blue', 'Red', 'Green', 'Purple']);
 const controllers = new Set(['person', 'buddy', 'empty']);
-const phases = new Set(['seating', 'playing', 'finished']);
+const phases = new Set(['seating', 'playing', 'campaign', 'finished']);
 const statuses = new Set(['running', 'paused']);
-const waitKinds = new Set(['turn', 'decision', 'campaign']);
+const waitKinds = new Set(['turn', 'decision', 'campaign', 'consent']);
 const sides = new Set(['imperial', 'rebel']);
-const actionTypes = new Set(['activate', 'move', 'spend', 'strain', 'attack', 'attackObject', 'interact', 'rest', 'recover', 'special',
-  'surges', 'reroll', 'cleave', 'ordered', 'followAttack', 'endOfRound', 'end', 'decide']);
-export const heroNames = { fenn: 'Fenn Signis', gaarkhan: 'Gaarkhan', diala: 'Diala Passil', jyn: 'Jyn Odan', mak: 'Mak Eshkarey', gideon: 'Gideon Argus' };
+const actionTypes = new Set(['activate', 'move', 'spend', 'strain', 'attack', 'interact', 'rest', 'recover', 'special',
+  'surges', 'reroll', 'cleave', 'ordered', 'followAttack', 'endOfRound', 'end', 'decide', 'campaign', 'consent']);
+export const heroNames = { fenn: 'Fenn Signis', gaarkhan: 'Gaarkhan', diala: 'Diala Passil', jyn: 'Jyn Odan', mak: "Mak Eshka'rey", gideon: 'Gideon Argus' };
 export const imperialSeat = 'Black';
 
 function invalid() {
   throw Error('Invalid table view');
 }
 const int = (value, min = 0, max = 100000) => Number.isSafeInteger(value) && value >= min && value <= max;
-const id = value => typeof value === 'string' && /^[A-Za-z~][A-Za-z0-9 ._:,|~-]{0,79}$/.test(value);
+const id = value => typeof value === 'string' && /^[A-Za-z~][A-Za-z0-9 ._:,|~'-]{0,79}$/.test(value);
 const key = value => typeof value === 'string' && /^[a-z][A-Za-z0-9-]{0,39}$/.test(value);
 const colour = value => typeof value === 'string' && colours.has(value);
 const square = value => typeof value === 'string' && /^\d{1,2},\d{1,2}(:\d+x\d+)?$/.test(value);
+const letter = value => typeof value === 'string' && /^[A-Z]$/.test(value);
 const asId = value => id(value) ? value : invalid();
 const asKey = value => key(value) ? value : invalid();
 const asColour = value => colour(value) ? value : invalid();
@@ -47,6 +54,7 @@ function line(value, max) {
   return value.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
 }
 const lines = (value, max, length) => list(value, max).map(item => line(item, length));
+const count = (value, max = 100000) => int(value ?? 0, 0, max) ? value ?? 0 : invalid();
 
 function validateState(state) {
   if (state === undefined || state === null) return null;
@@ -55,32 +63,32 @@ function validateState(state) {
     id: asId(f?.id), name: line(f.name, 60), unit: line(f.unit, 60), side: sides.has(f.side) ? f.side : invalid(),
     seat: orNull(f.seat, asColour), at: orNull(f.at, value => square(value) ? value : invalid()), square: orNull(f.square, value => square(value) ? value : invalid()),
     damage: int(f.damage, 0, 100) ? f.damage : invalid(), health: int(f.health, 1, 100) ? f.health : invalid(),
-    strain: int(f.strain ?? 0, 0, 100) ? f.strain ?? 0 : invalid(), endurance: orNull(f.endurance, value => int(value, 0, 100) ? value : invalid()),
+    strain: count(f.strain, 100), endurance: orNull(f.endurance, value => int(value, 0, 100) ? value : invalid()),
     conditions: list(f.conditions, 8).map(asKey), wounded: f.wounded === true, alive: f.alive === true,
   }));
   const objects = list(state.objects, 40).map(o => ({
     id: asId(o?.id), kind: asKey(o.kind), at: orNull(o.at, value => square(value) ? value : invalid()), destroyed: o.destroyed === true,
-    open: o.open === true, health: orNull(o.health, value => int(value, 0, 100) ? value : invalid()), damage: int(o.damage ?? 0, 0, 100) ? o.damage ?? 0 : invalid(),
+    open: o.open === true, health: orNull(o.health, value => int(value, 0, 100) ? value : invalid()), damage: count(o.damage, 100),
   }));
   const points = list(state.points, 40).map(p => ({
     id: asId(p?.id), kind: asKey(p.kind), colour: orNull(p.colour, asKey), at: square(p.at) ? p.at : invalid(), active: p.active === true,
   }));
   const active = state.active == null ? null : {
     figure: asId(state.active.figure), name: line(state.active.name, 60),
-    actionsLeft: int(state.active.actionsLeft, 0, 5) ? state.active.actionsLeft : invalid(), movement: int(state.active.movement ?? 0, 0, 50) ? state.active.movement ?? 0 : invalid(),
+    actionsLeft: int(state.active.actionsLeft, 0, 5) ? state.active.actionsLeft : invalid(), movement: count(state.active.movement, 50),
   };
   return {
     threat: int(state.threat, 0, 20) ? state.threat : invalid(), threatLevel: int(state.threatLevel, 0, 10) ? state.threatLevel : invalid(),
     round: int(state.round, 0, 100) ? state.round : invalid(), figures, objects, points, active,
     lastRoll: state.lastRoll == null ? null : { attack: line(state.lastRoll.attack, 300), defence: line(state.lastRoll.defence, 300) },
-    crates: int(state.crates ?? 0, 0, 20) ? state.crates ?? 0 : invalid(),
+    crates: count(state.crates, 20),
   };
 }
 
 function validateMission(info) {
   if (info === undefined || info === null) return null;
   if (typeof info !== 'object' || Array.isArray(info)) invalid();
-  return { id: asKey(info.id), name: line(info.name, 60), intro: line(info.intro, 600), rules: lines(info.rules, 20, 300), goals: lines(info.goals, 10, 300), fired: lines(info.fired, 20, 300) };
+  return { id: asKey(info.id), name: line(info.name, 60), intro: line(info.intro, 600), rules: lines(info.rules, 30, 300), goals: lines(info.goals, 10, 300), fired: lines(info.fired, 30, 300) };
 }
 
 function validateResult(result) {
@@ -89,29 +97,30 @@ function validateResult(result) {
   return {
     mission: asKey(result.mission), winner: result.winner === 'rebels' || result.winner === 'empire' ? result.winner : invalid(),
     ending: asKey(result.ending), round: int(result.round, 1, 100) ? result.round : invalid(),
-    effects: list(result.effects, 20).map(e => ({
+    effects: list(result.effects, 30).map(e => ({
       kind: asKey(e?.kind), ...(e.card != null && { card: line(e.card, 60) }),
-      ...(e.perHero != null && { perHero: int(e.perHero, 0, 10000) ? e.perHero : invalid() }),
-      ...(e.amount != null && { amount: int(e.amount, 0, 10000) ? e.amount : invalid() }),
-      ...(e.each != null && { each: int(e.each, 0, 100) ? e.each : invalid() }),
+      ...(e.perHero != null && { perHero: count(e.perHero) }), ...(e.amount != null && { amount: count(e.amount) }), ...(e.each != null && { each: count(e.each, 100) }),
     })),
     heroes: list(result.heroes, 4).map(h => ({ hero: asKey(h?.hero), seat: asColour(h.seat) })),
-    crates: int(result.crates ?? 0, 0, 20) ? result.crates ?? 0 : invalid(),
+    crates: count(result.crates, 20),
   };
 }
 
+// The campaign as everyone may see it (the agent's campaignView, from IACampaign.rebelView): never the agenda cards
+// or the side mission deck.
 function validateCampaign(c) {
   if (c === undefined || c === null) return null;
   if (typeof c !== 'object' || Array.isArray(c)) invalid();
   return {
-    id: asId(c.id), prompt: line(c.prompt, 300),
-    choices: list(c.choices, 20).map(x => ({ option: int(x?.option, 1, 20) ? x.option : invalid(), id: asId(x.id), label: line(x.label, 120) })),
-    answer: orNull(c.answer, value => int(value, 1, 20) ? value : invalid()),
+    group: orNull(c.group, value => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(value) ? value : invalid()),
+    stage: int(c.stage, 1, 100) ? c.stage : invalid(), step: asKey(c.step), credits: count(c.credits), influence: count(c.influence),
+    heroes: list(c.heroes, 4).map(h => ({ hero: asKey(h?.hero), xp: count(h.xp, 1000), items: list(h.items, 40).map(asId), classCards: list(h.classCards, 40).map(asId) })),
+    played: list(c.played, 60).map(x => ({ mission: asKey(x?.mission), winner: x.winner === 'rebel' || x.winner === 'imperial' ? x.winner : invalid() })),
+    activeSide: list(c.activeSide, 20).map(asKey), current: orNull(c.current, asKey), need: orNull(c.need, asKey),
+    winner: orNull(c.winner, value => value === 'rebel' || value === 'imperial' ? value : invalid()), summary: line(c.summary, 300),
   };
 }
 
-// A whitelisted copy of the agent's public view. Anything not listed is dropped; anything listed with the wrong shape
-// refuses the whole view.
 export function validateImperialAssaultPublic(view) {
   if (!view || typeof view !== 'object' || view.ok !== true || view.protocol !== 2 || view.game !== 'imperial-assault' ||
       typeof view.matchId !== 'string' || !/^[A-Za-z0-9_.:-]{0,100}$/.test(view.matchId) || !int(view.revision) ||
@@ -145,17 +154,27 @@ function validateAction(action) {
   if (!action || typeof action.id !== 'string' || !/^[\x21-\x7e]{1,60}$/.test(action.id) || !actionTypes.has(action.type)) invalid();
   const out = { id: action.id, type: action.type, label: line(action.label, 160) };
   const copy = (field, check) => { if (action[field] !== undefined && action[field] !== null) out[field] = check(action[field]); };
-  copy('figure', asId); copy('group', asId); copy('target', asId);
+  copy('figure', asId); copy('group', asId); copy('target', asId); copy('hero', asKey);
   copy('to', value => square(value) ? value : invalid()); copy('square', value => square(value) ? value : invalid());
   copy('space', value => square(value) ? value : invalid());
-  copy('condition', asKey); copy('ability', asKey); copy('with', asKey);
-  copy('option', value => int(value, 1, 40) ? value : invalid());
+  copy('condition', asKey); copy('ability', asKey); copy('with', asKey); copy('kind', asKey);
+  copy('option', value => int(value, 1, 40) ? value : invalid()); copy('letter', value => letter(value) ? value : invalid());
+  copy('cost', value => count(value)); copy('answer', value => value === 'yes' || value === 'no' ? value : invalid());
+  copy('needsConsentFrom', asColour);
   copy('spend', value => list(value, 10).map(n => int(n, 1, 20) ? n : invalid()));
   return out;
 }
 
-// A seat's view: the public view plus that seat's choices. Black's also carries the Empire's secrets and the Imperial
-// player's suggestion. It must be the view of the seat Buddy asked for.
+function validateQuestion(q, ids) {
+  if (q === undefined || q === null) return null;
+  if (typeof q !== 'object' || Array.isArray(q)) invalid();
+  const options = list(q.options, 26).map(o => letter(o?.letter) ? { letter: o.letter, text: line(o.text, 200) } : invalid());
+  if (options.length > ids) invalid();
+  return { kind: asKey(q.kind), text: line(q.text, 300), options, answer: letter(q.answer) && options.some(o => o.letter === q.answer) ? q.answer : invalid() };
+}
+
+// A seat's view: the public view plus that seat's choices. Black's also carries the Empire's secrets, the campaign
+// record (for the keeper to save) and the lettered question; a Rebel's never does. It must be the seat Buddy asked for.
 export function validateImperialAssaultSeatView(view, seat) {
   const out = validateImperialAssaultPublic(view);
   if (view.seat !== seat) invalid();
@@ -167,36 +186,75 @@ export function validateImperialAssaultSeatView(view, seat) {
     return checked;
   });
   const decision = view.decision == null ? null : {
-    kind: asKey(view.decision.kind), prompt: line(view.decision.prompt, 300), options: list(view.decision.options, 40).map(validateAction),
+    kind: asKey(view.decision.kind), prompt: line(view.decision.prompt, 300), options: list(view.decision.options, 600).map(validateAction),
   };
   let you = {};
-  if (seat === imperialSeat && view.you && typeof view.you === 'object' && !Array.isArray(view.you)) {
-    you = {
-      reserved: list(view.you.reserved, 20).map(r => ({ unit: asKey(r?.unit), name: line(r.name, 60) })),
-      events: list(view.you.events, 20).map(e => ({ id: asKey(e?.id), text: line(e.text, 300), fired: e.fired === true })),
-    };
+  let question = null;
+  if (seat === imperialSeat) {
+    if (view.you && typeof view.you === 'object' && !Array.isArray(view.you)) {
+      you = {
+        reserved: list(view.you.reserved, 20).map(r => ({ unit: asKey(r?.unit), name: line(r.name, 60) })),
+        events: list(view.you.events, 30).map(e => ({ id: asKey(e?.id), text: line(e.text, 300), fired: e.fired === true })),
+        record: typeof view.you.record === 'string' && view.you.record.length < 400000 ? view.you.record : null,
+      };
+    }
+    question = validateQuestion(view.question, legalActions.length);
   }
   const suggested = typeof view.suggested === 'string' && ids.has(view.suggested) ? view.suggested : null;
-  return { ...out, seat, you, legalActions, decision, suggested };
+  return { ...out, seat, you, legalActions, decision, question, suggested, reason: line(view.reason, 300) };
 }
 
 // Players ---------------------------------------------------------------------------------------------------------
-// The Imperial seat's player for now: the choice Buddy's Imperial player on the table suggests (tts/imperial-assault/
-// player/, when its files are in the agent), or else the first legal choice. It only ever returns an offered id.
-export function chooseImperialStub(view) {
+// A Buddy seat plays its own player's pick, made on the table (view.suggested), or the first legal choice.
+export function chooseSuggested(view) {
   if (view.suggested && view.legalActions.some(action => action.id === view.suggested)) return view.suggested;
   return view.legalActions[0]?.id ?? view.decision?.options[0]?.id ?? null;
 }
+export const chooseImperialStub = chooseSuggested;
 
-// A plain scripted Rebel for tests and benchmarks of the wiring (the real one is tts/imperial-assault/player/): attack
-// an object, then a figure, open a door, activate; otherwise end the activation.
-const rebelOrder = ['attackObject', 'attack', 'interact', 'activate', 'surges', 'reroll', 'cleave', 'followAttack', 'ordered', 'decide', 'end'];
+// A plain scripted Rebel, for wiring tests only: attack, open a door, activate; otherwise end the activation.
+const rebelOrder = ['attack', 'interact', 'activate', 'surges', 'reroll', 'cleave', 'followAttack', 'ordered', 'decide', 'end'];
 export function chooseRebelScripted(view) {
   for (const type of rebelOrder) {
     const found = view.legalActions.find(action => action.type === type);
     if (found) return found.id;
   }
   return view.legalActions[0]?.id ?? null;
+}
+
+// Black's bigger choice as a question for a stronger model or a desktop assistant (the route Horrified's lettered
+// questions take): the table's own options, with Buddy's Imperial player's answer named. Built only from Black's view.
+export function imperialQuestion(view) {
+  const q = view.question;
+  if (!q) return null;
+  const facts = [
+    'You are Buddy, playing the Galactic Empire and running the mission as games master in Imperial Assault, a tactical board game against the Rebel heroes.',
+    `Mission: ${view.missionInfo?.name ?? view.mission}, round ${view.round}${view.state ? `, threat ${view.state.threat}` : ''}.`,
+    ...(view.missionInfo?.goals ?? []).map(goal => `Goal: ${goal}`),
+    `${q.text} Buddy's rules-based player would choose ${q.answer}.`,
+    'Options:',
+    ...q.options.map(o => `${o.letter}: ${o.text}`),
+    'Return JSON with choice equal to one letter.',
+  ];
+  return { prompt: facts.join('\n'), letters: q.options.map(o => o.letter), name: 'imperial_assault_choice', answer: q.answer };
+}
+
+// Black's player: the question goes to pick (a local model or desktop assistant) when there is one; an answer that
+// isn't one of the letters falls back to the rules-based answer, so it can never make an illegal choice.
+export async function chooseImperial(view, pick) {
+  const question = pick ? imperialQuestion(view) : null;
+  if (question && question.letters.length > 1) {
+    let answer = null;
+    try {
+      answer = await pick(question);
+    } catch {
+      answer = null;
+    }
+    const index = question.letters.indexOf(answer);
+    const chosen = view.legalActions[index >= 0 ? index : question.letters.indexOf(question.answer)];
+    if (chosen) return chosen.id;
+  }
+  return chooseSuggested(view);
 }
 
 // Words -----------------------------------------------------------------------------------------------------------
@@ -208,18 +266,18 @@ export function seatLabel(view, colour) {
   return `${colour} (${who}${seat?.hero ? ', ' + (heroNames[seat.hero] ?? seat.hero) : ''})`;
 }
 
-// What a choice does, in a few words after the seat's name. The agent's own label says it best; this only shapes it:
-// a label that starts with a verb reads on from the seat ("moves ..."), one that starts with a figure's name is quoted
-// after a colon.
-const verbs = new Set(['Move', 'Deploy', 'Reinforce', 'End', 'Spend', 'Surges', 'No', 'Reroll', 'Done', 'Cleave']);
+const verbs = new Set(['Move', 'Deploy', 'Reinforce', 'End', 'Spend', 'Surges', 'No', 'Reroll', 'Done', 'Cleave', 'Play', 'Buy', 'Take', 'Draw', 'Give']);
 export function describeImperialAssaultAction(view, action) {
   const label = action.label || action.type;
   if (action.type === 'activate') return `activates ${label.replace(/^Activate /, '')}`;
+  // The Empire's choices between missions stay secret: the Buddy window says only that it chose.
+  if (action.type === 'campaign' && view.seat === imperialSeat) return 'makes its choice between missions';
   if (verbs.has(label.split(' ')[0])) return `chooses: ${lowerFirst(label)}`;
   return `chooses: ${label}`;
 }
 
 export function describeImperialAssaultPublic(view) {
+  if (view.phase === 'campaign' && view.campaign) return view.campaign.summary || 'Between missions.';
   const name = view.missionInfo?.name ?? 'The mission';
   if (view.phase === 'seating' || !view.state) return `${name} has not started yet. Choose the Rebel seats and their heroes, then type start.`;
   const s = view.state;
@@ -230,7 +288,7 @@ export function describeImperialAssaultPublic(view) {
   return `${name}, round ${view.round}. Threat ${s.threat}, threat level ${s.threatLevel}.${terminals.length ? ` Terminals left: ${left} of ${terminals.length}.` : ''}${turn}${winner}`;
 }
 
-const publicAction = action => Object.fromEntries(['type', 'label', 'figure', 'group', 'to', 'target', 'condition', 'ability', 'option']
+const publicAction = action => Object.fromEntries(['type', 'label', 'figure', 'group', 'to', 'target', 'condition', 'ability', 'option', 'kind', 'hero']
   .filter(field => action[field] !== undefined).map(field => [field, action[field]]));
 
 export const imperialAssaultAdapter = {
@@ -244,62 +302,73 @@ export const imperialAssaultAdapter = {
   actionText: describeImperialAssaultAction,
   consentText: (view, action) => lowerFirst(action.label),
   seatingLine: view => `${view.missionInfo?.name ?? 'The mission'} has not started yet. Choose the Rebel seats and heroes on the table or with seat <colour> <role>, then type start. Black is Buddy, the Empire and games master.`,
-  finishLine: view => view.winner === 'rebels' ? `${view.missionInfo?.name ?? 'The mission'} is over: the Rebels won.` : `${view.missionInfo?.name ?? 'The mission'} is over: the Empire won.`,
-  // History holds only what the table showed everyone: the Empire's move once made, never its view.
+  finishLine: view => view.campaign?.winner
+    ? `The campaign is over: the ${view.campaign.winner === 'rebel' ? 'Rebels' : 'Empire'} won.`
+    : view.winner === 'rebels' ? `${view.missionInfo?.name ?? 'The mission'} is over: the Rebels won.` : `${view.missionInfo?.name ?? 'The mission'} is over: the Empire won.`,
+  // History holds only what the table showed everyone: the Empire's move once made (and between missions not even
+  // that), never its view.
   actRecord: (view, seat, action, time = new Date().toISOString()) => ({
     time, game: 'imperial-assault', type: 'act', matchId: view.matchId, revision: view.revision, round: view.round, seat,
-    mission: view.mission, action: publicAction(action),
+    mission: view.mission, action: action.type === 'campaign' && seat === imperialSeat ? { type: 'campaign' } : publicAction(action),
   }),
   finishRecord: (view, time = new Date().toISOString()) => ({
     time, game: 'imperial-assault', type: 'finish', matchId: view.matchId, revision: view.revision, round: view.round, mission: view.mission,
-    winner: view.winner, result: view.result, note: view.note,
+    winner: view.winner, result: view.result, note: view.note, campaign: view.campaign ? { group: view.campaign.group, stage: view.campaign.stage, winner: view.campaign.winner } : null,
     seats: view.seats.map(seat => ({ colour: seat.colour, controller: seat.controller, hero: seat.hero })),
   }),
 };
 
-// The campaign hook ---------------------------------------------------------------------------------------------------
-// The stage between missions is ia-campaign's (src/ia-campaign.js, tts/imperial-assault/campaign/). Buddy hands it each
-// mission's result; it may answer with Rebel-facing choices to show on the table ({id, prompt, choices: [{id, label}]}),
-// and hears the answer when a person picks one. The Empire's own campaign choices (upgrades, agendas) are its to make
-// with Buddy's player, never shown on the table. Any part of the hook may be missing.
-export function campaignHook(campaign, { log = () => {} } = {}) {
-  const asked = new Set();
-  const told = new Set();
+// The campaign keeper -------------------------------------------------------------------------------------------------
+// The two files a mission needs on the table (its mission and its grid), as one chunk to install. The base agent
+// carries only Aftermath's, to stay small.
+export async function missionSource(mission, root = repositoryRoot) {
+  if (!/^[a-z][a-z0-9-]{0,40}$/.test(mission)) throw Error(`${mission} is not a mission Buddy knows`);
+  const missionText = await readFile(join(root, 'tts', 'imperial-assault', 'missions', `${mission}.lua`), 'utf8');
+  const grid = /grid\s*=\s*'([a-z0-9-]+)'/.exec(missionText)?.[1] ?? mission;
+  const gridText = await readFile(join(root, 'tts', 'imperial-assault', 'maps', `${grid}.lua`), 'utf8');
+  return agentBundle([gridText, missionText], true).replace(/\r\n/g, '\n');
+}
+
+// Keeps the play group's campaign: saves Black's record whenever the campaign moves on, and sends the next mission's
+// files when the table asks for them, then tells it to carry on. Runs from the loop's onView, one request at a time.
+// The record is saved as the table made it and never logged.
+export function campaignKeeper({ client, group, home, log = () => {}, install = source => client.install(source), save = saveCampaign, root }) {
+  let saved = '';
+  let loading = null;
+  let session = null;
   return {
-    // After a mission: what to ask the Rebels, as the control request's fields, or null.
-    async afterMission(result) {
-      if (!campaign?.afterMission) return null;
-      try {
-        const stage = await campaign.afterMission(result);
-        if (!stage || !Array.isArray(stage.choices) || !stage.choices.length) return null;
-        return { id: String(stage.id ?? 'stage'), prompt: String(stage.prompt ?? 'Choose:'), choices: stage.choices.map(c => ({ id: String(c.id), label: String(c.label ?? c.id) })) };
-      } catch {
-        log('Buddy could not reach the campaign stage this time; the mission result is kept in its history.');
-        return null;
-      }
-    },
-    // Each public view: an answer to a question on the table goes to the campaign once.
+    attach(s) { session = s; },
     async view(view) {
       const c = view.campaign;
-      if (!c || c.answer === null || told.has(`${view.matchId}:${c.id}`)) return;
-      told.add(`${view.matchId}:${c.id}`);
-      const choice = c.choices.find(x => x.option === c.answer);
-      try {
-        await campaign?.answered?.({ stage: c.id, choice: choice?.id ?? null, label: choice?.label ?? null });
-      } catch {
-        log('Buddy could not pass that choice to the campaign this time.');
+      if (!c || !group) return;
+      const mark = `${view.matchId}:${c.stage}:${c.step}:${c.played.length}:${c.credits}:${c.influence}:${c.current}:${c.heroes.map(h => `${h.xp}/${h.items.length}/${h.classCards.length}`).join(',')}`;
+      if (mark !== saved) {
+        try {
+          const black = validateImperialAssaultSeatView(await client.call({ op: 'view', seat: imperialSeat }), imperialSeat);
+          if (black.you.record) {
+            save({ home, group, record: JSON.parse(black.you.record) });
+            saved = mark;
+          }
+        } catch {
+          log(`Buddy could not save the campaign for ${group} this time; it will try again.`);
+        }
       }
-    },
-    once(matchId) {
-      if (asked.has(matchId)) return false;
-      asked.add(matchId);
-      return true;
+      if (c.need && loading !== c.need) {
+        loading = c.need;
+        try {
+          await install(await missionSource(c.need, root));
+          session?.queue('continue');
+        } catch (error) {
+          log(`Buddy could not load ${c.need} onto the table (${error.message}). Type continue to try again.`);
+          loading = null;
+        }
+      }
+      if (!c.need) loading = null;
     },
   };
 }
 
-// --heroes Blue=fenn,Red=gaarkhan: which hero each Rebel seat plays, sent with the table's start. Throws with a plain
-// reason.
+// --heroes Blue=fenn,Red=gaarkhan: which hero each Rebel seat plays, sent with the table's start.
 export function parseHeroes(text) {
   const heroes = {};
   for (const part of String(text ?? '').split(',').map(entry => entry.trim()).filter(Boolean)) {
@@ -315,8 +384,7 @@ export function parseHeroes(text) {
   return heroes;
 }
 
-// fact <on> <id> in the Buddy window: a fact the table can't read, for the mission tracker. Returns the control
-// request's fact, or throws with a plain reason.
+// fact <on> <id> in the Buddy window: a fact the table can't read, for the mission tracker.
 export function parseFact(text) {
   const words = String(text ?? '').trim().split(/\s+/);
   const [on, what] = [words[0], words[1]];
