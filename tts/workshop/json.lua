@@ -29,7 +29,7 @@ local function number(x)
   return string.format('%.14g', x)
 end
 
-local encodeValue
+local encodeValue = nil
 local function encodeTable(t, seen)
   if seen[t] then error('JSON cannot hold a table that contains itself') end
   seen[t] = true
@@ -73,7 +73,7 @@ local function utf8char(code)
   return string.char(0xE0+math.floor(code/4096), 0x80+math.floor(code/64)%64, 0x80+code%64)
 end
 
-local decodeValue
+local decodeValue = nil
 local function decodeString(s, i)
   local out, j = {}, i+1
   while true do

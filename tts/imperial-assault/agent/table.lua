@@ -78,7 +78,7 @@ local function line(a, b, colour, thickness) return {points={{a.x, a.y+0.02, a.z
 local function edgeLine(L, grid, at, colour, thickness)
   local x, y, side = string.match(at, '^(%d+),(%d+)%s+([NESW])$')
   x, y = tonumber(x), tonumber(y)
-  local a, b
+  local a, b = nil, nil
   if side=='N' then a, b = {x-1, y-1}, {x, y-1}
   elseif side=='S' then a, b = {x-1, y}, {x, y}
   elseif side=='W' then a, b = {x-1, y-1}, {x-1, y}

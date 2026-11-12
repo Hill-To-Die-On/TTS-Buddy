@@ -75,7 +75,7 @@ end
 
 -- The nearest free lane behind the start line within reach of a point, as square and lane.
 function FRT.nearestStart(squares, startArea, point, taken, reach)
-  local best, bestSq, bestLane
+  local best, bestSq, bestLane = nil, nil, nil
   for sq=1,startArea do for lane=1,2 do
     if not taken[sq..':'..lane] then
       local d = G.distance(squares[sq].lanes[lane], point)

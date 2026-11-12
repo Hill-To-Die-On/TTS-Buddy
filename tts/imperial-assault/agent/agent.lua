@@ -413,7 +413,7 @@ local function readMove(st, T)
   local x, y = IT.readFigure(st, T, p, f.id)
   if not x or (x==f.x and y==f.y) then return end
   local want = TX.posKey(x, y, f.w, f.h)
-  local pick
+  local pick = nil
   for _,c in ipairs(legalFor(st, colour)) do if c.type=='spend' and c.rules.to==want then pick = c end end
   if not pick then for _,c in ipairs(legalFor(st, colour)) do if c.type=='move' and c.rules.to==want then pick = c end end end
   if pick then apply(st, T, pick); return true end
@@ -542,7 +542,7 @@ function A.act(st, T, req)
   if st.status~='running' then return outcome(st, 'rejected', 'Buddy is paused.') end
   if req.matchId~=st.matchId then return outcome(st, 'rejected', 'That is not the current mission.') end
   if req.revision~=st.revision then return outcome(st, 'rejected', 'The table has changed since that view.') end
-  local action
+  local action = nil
   for _,a in ipairs(legalFor(st, colour)) do if a.id==req.actionId then action = a end end
   if not action then return outcome(st, 'rejected', 'That is not one of '..colour..'\'s choices now.') end
   local ok, why = apply(st, T, action)
@@ -638,7 +638,7 @@ function A.press(st, T, clicker, n)
   if id=='more' then st.page = st.page+1; A.refresh(st, T); return end
   local camp = string.match(id, '^camp:(%d+)$')
   if camp then
-    local who
+    local who = nil
     for _,c in ipairs(A.REBELS) do if controller(st, c)=='person' and mayPress(st, T, clicker, c) and not who then who = c end end
     if not who then say(st, T, 'That choice is for a Rebel player.'); return end
     local res = A.control(st, T, {command='answer', seat=who, option=tonumber(camp)})
@@ -652,7 +652,7 @@ function A.press(st, T, clicker, n)
     local ok, why = done(st, T, colour)
     if not ok then say(st, T, why) end
   else
-    local action
+    local action = nil
     for _,a in ipairs(legalFor(st, colour)) do if a.id==rest then action = a end end
     if not action then say(st, T, 'That choice has gone: the table moved on.')
     else local ok, why = apply(st, T, action); if not ok then say(st, T, tostring(why)) end end
