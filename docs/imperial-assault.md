@@ -158,6 +158,36 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
   - Command, class and agenda cards.
   - Placing the grid on the TTS table. The mod's 3D Aftermath doesn't match the guide's layout under any rotation or offset, so the map has to be loaded once in TTS to find its door, terminals and crates.
 
+**Buddy's Imperial player, 12 November 2026.** It's in `tts/imperial-assault/player/`, with a full reference in its README.
+- **The Imperial player** (`IAImperial.choose`) always returns one of the legal choices. It reads the mission's endings to know what to protect, how long to hold out and whether wounding every hero wins. It reads its reserves and unrevealed events from its own view, and nothing the Rebels keep to themselves.
+  - It focus-fires, using exact odds from the dice and the chance of wounding.
+  - It weighs the heroes' sight lines and expected attacks against each square.
+  - It guards threatened terminals so they gain a block, and stands in the doorway the heroes need.
+  - It uses the Officer's order, Self-Destruct, rerolls and surges as the rolled dice make best.
+  - It spends threat on reinforcements and redeployments near the fighting.
+  - Its 25 weights are named settings, like Horrified's, so they can be tuned and kept in game memory.
+- **Bigger choices** go through lettered questions with the rules-based answer as the default: spending threat, where a group deploys (a point or a square in an area), a mission's choices such as Aftermath's Lockdown, and between-mission choices such as agenda cards and upgrades. The Node side can pass them to a stronger model or a desktop assistant. A letter that wasn't offered keeps the rules-based answer.
+- **A scripted Rebel player** goes for the objective, opens the doors in the way, kills the door blockers and terminal guards, weighs Imperial fire, rests and strains. It is only for tests and benchmarks.
+- **An offline games master** (`IAMatch`) plays a mission to its end:
+  - the tracker decides what fires, and the match carries it out: deploys, tougher terminals, a resealed door, a new deployment point, the mission's choices;
+  - it runs the status phase's deploy-and-reinforce step;
+  - it applies the three-hero rule: from round 2 one hero holds a second activation token, passed on each round (Rules Reference, Status Phase).
+- **Three gaps in the tactics rules** are worked around in the match and recorded in Project Memory's contradictions page for the tactics session:
+  - attacks can't target objects, so terminals stand on their squares as objects;
+  - a mission's door lock stops the heroes too;
+  - the state check refuses the Self-Destruct pause.
+- **The benchmark** (`test/bench/ia-bench.mjs`, outside `npm test`, 4 workers by default) plays Aftermath, the only mission with a grid so far. Buddy's Empire plays against the scripted Fenn, Gaarkhan and Diala.
+  - **The Empire won 48 of 60 games on fresh seeds (101 to 160): 80.0%, with a 95% interval of 68.2 to 88.2%.**
+    - 12 games ended with every terminal destroyed. The other 48 ended at round 6 or with every hero wounded.
+    - Games lasted 5.0 rounds on average. 1.2 terminals were left, 2.75 heroes were wounded and 2.3 Imperial figures were defeated.
+  - **Tuning, on seeds 1 to 40:**
+    - the built-in weights won 75.0% (59.8 to 85.8%);
+    - `guard=8` won 87.5% (73.9 to 94.5%);
+    - `guard=3` and `blockDoor=14` changed nothing.
+  - **That is above the 40 to 60% the game intends, and the Rebel side is the gap.** The scripted heroes have no class cards, items or the three-hero Heroic reward cards. Before the three-hero token rule was added, the Empire won every game. With two tokens for every hero, it won 25%. So the built-in weights stay, and the live game should settle where they land against people. `guard` is the strongest lever.
+  - **Time per choice in Fengari, with 4 workers:** 71 ms on average for the Empire (slowest 1.3 s, about 150 choices a game) and 145 ms for the Rebels. Running 16 workers at once made single choices take up to 30 s.
+- **Tests:** `test/ia-player.lua` checks that every choice is legal and that games finish. It checks that the Empire never reads a Rebel secret and that each view holds only its own side's secrets. It also has hand-built positions with a clearly best move: shoot the nearly wounded hero; damage or accuracy surges by range; Self-Destruct or not; step into the doorway; reseal the door or harden the terminals; reinforce at the threatened terminal. It covers the lettered questions and the token rule too.
+
 ## Done means
 
 - The first mission played to its end with Buddy as the Empire and games master and a person as the Rebels, with every trigger firing at the right moment and the right side declared the winner.

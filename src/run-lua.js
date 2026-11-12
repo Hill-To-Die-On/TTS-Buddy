@@ -38,6 +38,7 @@ const suites = [
   ['test/ia-missions.lua', 'Imperial Assault mission tests passed'],
   ['test/ia-campaign.lua', 'Imperial Assault campaign tests passed'],
   ['test/ia-tactics-skirmish.lua', '10 seeded Imperial Assault skirmishes passed'],
+  ['test/ia-player.lua', 'Imperial Assault player tests passed'],
 ];
 let failed = false;
 for (const [file, marker, args = []] of suites) {
