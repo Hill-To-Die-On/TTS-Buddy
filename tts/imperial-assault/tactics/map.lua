@@ -104,7 +104,7 @@ function T.buildMap(def)
   end
   -- IAMap reads the squares, walls and points; doors are read here, so that a door may cover several edges.
   local plain = {}
-  for k,v in pairs(def) do if k~='doors' then plain[k] = v end end
+  for k,v in pairs(def) do if k~='doors' and k~='interior' then plain[k] = v end end
   local loaded = IAMap.load(plain, true)
   local m = {built=true, id=def.id, name=def.name, width=loaded.w, height=loaded.h, squares={}, edges={}, doors={}, doorOf={},
     tokens={}, points={}}
@@ -118,6 +118,8 @@ function T.buildMap(def)
   end
   for _,at in ipairs(def.impassable or {}) do m.edges[sideEdge(at)] = 'impassable' end
   for _,at in ipairs(def.blocked or {}) do m.edges[sideEdge(at)] = 'blocking' end
+  -- Interior spaces (proposed map field interior = {'x,y', ...}): Massive figures cannot enter them in a campaign.
+  for _,at in ipairs(def.interior or {}) do local sq = m.squares[at]; if sq then sq.interior = true end end
   for _,d in ipairs(def.doors or {}) do
     assert(d.id and not m.doors[d.id], 'each door needs its own id')
     local door = {id=d.id, colour=d.colour, edges={}, open=d.open==true, squares={}}
@@ -382,6 +384,7 @@ T.isMassive = massive
 -- Massive figures; a Massive figure never enters a square holding another Massive figure.
 local function mayEnter(s, f, sq, who)
   if not sq then return false end
+  if sq.interior and s.mode~='skirmish' and massive(f) then return false end
   if not freeMover(f) and (sq.terrain=='blocking' or sq.terrain=='impassable') then return false end
   if who and who~=f.id and massive(f) and massive(s.figures[who]) then return false end
   return true

@@ -47,7 +47,7 @@ do -- A New Threat
   eq(#IAMap.validate(grid), 0, 'the grid is sound')
   eq(M.validate(A, T.UNITS, grid), nil, 'A New Threat agrees with its grid')
   eq(list(A.setup.initial), 'nexuElite probeDroid probeDroid probeDroidElite'); eq(list(A.setup.reserved), 'weiss nexu'); eq(A.setup.open, 2)
-  eq(M.unitIds(T.UNITS).nexuElite, 'pending'); eq(M.unitIds(T.UNITS).weiss, 'pending')
+  eq(M.unitIds(T.UNITS).nexuElite, true); eq(M.unitIds(T.UNITS).weiss, true)
   eq(list(M.squaresFor(A, {point='yellow'}, grid)), '2,8', 'Weiss arrives at the yellow point')
 
   -- The tactics engine: the two regular Probe Droid groups and the elite one; the elite Nexu is pending in the

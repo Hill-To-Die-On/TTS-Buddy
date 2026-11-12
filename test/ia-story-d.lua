@@ -76,7 +76,7 @@ do -- the mission against its grid, and its setup
   local s = LS.setup
   eq(list(s.initial), 'ewebElite royalGuard stormtrooper'); eq(s.open, 2)
   eq(list(s.reserved), 'vader officer probeDroid probeDroid royalGuardElite stormtrooper')
-  eq(M.unitIds(T.UNITS).vader, 'pending'); eq(M.unitIds(T.UNITS).royalGuardElite, 'pending')
+  eq(M.unitIds(T.UNITS).vader, true); eq(M.unitIds(T.UNITS).royalGuardElite, true)
   eq(#M.squaresFor(LS, {area='warehouse'}, grid), 14, 'the Warehouse')
   eq(#M.squaresFor(LS, {area='reception-chamber'}, grid), 9); eq(#M.squaresFor(LS, {area='medical-center'}, grid), 22)
   eq(list(M.squaresFor(LS, {point='red'}, grid)), '10,16', 'Vader\'s point')

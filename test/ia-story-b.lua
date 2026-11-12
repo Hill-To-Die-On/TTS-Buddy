@@ -121,9 +121,9 @@ do
   eq(list(s.allies.barred), 'han', 'the heroes cannot bring Han')
   eq(#M.squaresFor(m, {area='back-room'}, grid), 16); eq(list(M.squaresFor(m, {area='storage-closet'}, grid)), '9,14 9,15')
   eq(list(M.squaresFor(m, {point='blue'}, grid)), '2,14')
-  -- the Trandoshan Hunters are pending in the tactics engine, so the setup leaves them out
+  -- every initial group, the Trandoshan Hunters included, stands on the map
   local st = engine(m, grid, {5, 7})
-  yes(st.figures['stormtrooper-extra-1-3'], 'the second Stormtrooper group stands on the map'); no(st.groups.trandoshan)
+  yes(st.figures['stormtrooper-extra-1-3'], 'the second Stormtrooper group stands on the map'); yes(st.groups.trandoshan, 'the Trandoshan Hunters too')
   eq(st.allow['back-room-door'], false, 'the Back Room door is locked')
 
   -- Strange Patrons: the heroes open the door, then Time to Run at once
@@ -168,7 +168,7 @@ do
   eq(#M.squaresFor(m, {area='corridor'}, grid), 14, 'the Corridor tile')
   eq(list(s.terminalColours), 'yellow yellow other other')
   local st = engine(m, grid, {6, 17})
-  no(st.groups.trandoshan, 'the Trandoshan Hunters are pending, so left out')
+  yes(st.groups.trandoshan, 'the Trandoshan Hunters stand on the map')
   -- the building is entered only through the jungle path into the Corridor
   local loaded = IAMap.load(grid)
   eq(IAMap.edge(loaded, 4, 12, 4, 11), 'wall'); eq(IAMap.edge(loaded, 5, 12, 5, 11), nil)

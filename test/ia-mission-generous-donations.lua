@@ -48,7 +48,7 @@ end
 
 do -- the tactics engine sets it up; the AT-ST can come in at the yellow point
   local s, skipped = K.tactics(G, grid)
-  eq(list(skipped), 'trandoshan', 'the Trandoshan Hunters wait for the tactics session')
+  eq(list(skipped), '', 'every unit is in the tactics roster')
   yes(T.deploy(s, {id='atst', unit='atst', point='yellow'}), 'the AT-ST deploys at the yellow point')
   eq(T.check(s), nil)
 end
