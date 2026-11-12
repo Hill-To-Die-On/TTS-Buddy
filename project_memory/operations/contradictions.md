@@ -26,7 +26,6 @@ Tick the box and move the line to Resolved once it is settled.
 
 - [x] 2026-11-12 — Imperial class card summaries that said dodge where the card shows evade — settled: the cards are right. In `tts/imperial-assault/campaign/cards.lua`, Oppression and Prey Upon Doubt now give +1 evade, and Oppression now works when a hero with 2 or more strain attacks (it had said when they defend). A check of every summary found four more with the same slip, now evade too: Roll With It (Jyn), Military Efficiency (Gideon), Combat Coat (both tiers) and the Shadow Suit reward. `test/ia-campaign-cards.lua` pins all six against the crops (ia-campaign, Claude Code)
 
-- [ ] 2026-11-12 — two Imperial class card summaries — `tts/imperial-assault/campaign/cards.lua` says Oppression and Prey Upon Doubt give the defender +1 dodge; the cards (The User's crops, TTS Buddycardsagenda-Subversive-Tactics) give +1 evade, and the class card effects in `tactics/` follow the cards — `campaign/` is the ia-campaign session's — found by Claude Code (ia-tactics)
 
 ## Resolved
 
