@@ -469,6 +469,7 @@ function A.start(st, T, req)
   if req and type(req.seed)=='number' then math.randomseed(req.seed) end
   local ok, p = pcall(P.new, {mission=m, heroes=heroes, random=math.random})
   if not ok then return false, 'The mission could not be set up: '..tostring(p) end
+  p.layout = st.layout
   if st.play then IT.clear(st, T) end
   for _,c in ipairs(A.REBELS) do seat(st, c).hero = chosen[c] end
   st.cleared = nil
@@ -564,6 +565,20 @@ function A.control(st, T, req)
     if st.board then local b = T.get(st.board); if b then pcall(function() b.destruct() end) end; st.board = nil; st.boardSig = nil end
     st.cleared = true
     ok = true; bump(st)
+  elseif command=='layout' then
+    -- Where Buddy's grid sits, from a live measurement: origin {x, z}, square, rotation (quarter turns), y, and
+    -- lines=false / markers=false when the mod's own map shows the squares and pieces (tts/imperial-assault/agent/
+    -- table.lua). Set before a mission; the mission keeps it.
+    if st.phase=='playing' then reason = 'Set the layout before the mission starts.'
+    else
+      local L = {origin=type(req.origin)=='table' and {x=tonumber(req.origin.x), z=tonumber(req.origin.z)} or nil, square=tonumber(req.square),
+        rotation=req.rotation, y=tonumber(req.y) or 1.5, lines=req.lines~=false, markers=req.markers~=false}
+      local base = IT.LAYOUTS[st.mission] or IT.LAYOUTS.aftermath
+      if not L.origin then L.origin = base.origin end
+      if not L.square then L.square = base.square end
+      local why = IT.validLayout(L)
+      if why then reason = why else st.layout = L; ok = true; bump(st) end
+    end
   elseif command=='campaign' then
     -- The stage between missions shows its choices for the Rebels here (src/ia-campaign.js builds them).
     if st.phase~='finished' then reason = 'The campaign stage comes after a mission.'

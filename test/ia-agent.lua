@@ -295,6 +295,29 @@ eq(control('cleanup').result, 'applied')
 eq(#W.lines, 0, 'the mod\'s own lines (none here) are back')
 assert(not pawn('fenn'), 'pawns removed'); eq(st().board, nil)
 assert(lines>0)
+-- A layout from a live measurement: turned a quarter, Buddy's lines and markers left out (the mod's own map shows
+-- the squares), its pawns still placed and read on the turned grid.
+local grid = IAMap.maps.aftermath
+local turned = {origin={x=10, z=-4}, square=1.5, y=1.4, rotation=90}
+for _,sq in ipairs({{1, 1}, {12, 8}, {3, 7}}) do
+  local c = IATable.centre(turned, grid, sq[1], sq[2])
+  local x, y = IATable.squareAt(turned, grid, c)
+  eq(x, sq[1], 'a turned square reads back'); eq(y, sq[2])
+end
+local a, b = IATable.centre(turned, grid, 1, 1), IATable.centre(turned, grid, 2, 1)
+assert(math.abs(a.x-b.x)<0.01 and math.abs(math.abs(a.z-b.z)-1.5)<0.01, 'a quarter turn runs the columns along z')
+fresh()
+call{op='seats', assign={Blue='person', Red='person'}}
+eq(control('layout', {origin={x=10, z=-4}, square=1.5, rotation=90, lines=false, markers=false}).result, 'applied')
+eq(control('layout', {rotation=45}).result, 'rejected', 'quarter turns only')
+eq(control('start', {seed=6}).result, 'applied')
+eq(#W.lines, 0, 'no lines of Buddy\'s over the mod\'s map')
+assert(not W.named('the terminal 1'), 'no markers of Buddy\'s either')
+assert(pawn('fenn'), 'pawns still go on')
+local L2 = IATable.layoutFor(st().play)
+local px, py = IATable.squareAt(L2, grid, pawn('stormtrooper-1').pos)
+eq(px, 2); eq(py, 4)
+eq(control('layout', {square=2}).result, 'rejected', 'not during a mission')
 -- Without the mod's tracker functions nothing breaks.
 fresh({noTrackers=true})
 call{op='seats', assign={Blue='person', Red='person'}}

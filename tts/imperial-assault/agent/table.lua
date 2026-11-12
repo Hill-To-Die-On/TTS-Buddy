@@ -24,16 +24,33 @@ IT.COLOURS = {rebel={0.25, 0.55, 1}, imperial={0.85, 0.85, 0.85}, wall={0.85, 0.
   green={0.2, 0.8, 0.2}, yellow={0.95, 0.85, 0.1}, red={0.9, 0.15, 0.15}, entrance={0.25, 0.55, 1},
   terminal={0.2, 0.7, 0.95}, crate={0.55, 0.35, 0.15}}
 
-local function layoutFor(p) return IT.LAYOUTS[p.mission.map.grid] or IT.LAYOUTS.aftermath end
+-- A layout may also carry rotation (0, 90, 180 or 270 degrees, turning the grid about its centre as seen from above),
+-- lines=false (draw none of Buddy's grid lines: the mod's own map shows the squares) and markers=false (no blocks of
+-- Buddy's for terminals and crates: the mod's own are there). Those three are for a mod map that lines up with
+-- Buddy's grid; the agent's layout control sets them from a live measurement (p.layout).
+local function layoutFor(p) return p.layout or IT.LAYOUTS[p.mission.map.grid] or IT.LAYOUTS.aftermath end
 IT.layoutFor = layoutFor
 local function gridOf(p) return IAMap.maps[p.mission.map.grid] end
 local function size(grid) return #grid.rows[1], #grid.rows end
+local function turn(L)
+  local a = math.rad(L.rotation or 0)
+  return math.cos(a), math.sin(a)
+end
+function IT.validLayout(L)
+  if type(L)~='table' or type(L.origin)~='table' or type(L.origin.x)~='number' or type(L.origin.z)~='number' then return 'a layout needs origin {x, z}' end
+  if type(L.square)~='number' or L.square<=0.2 or L.square>20 then return 'a layout needs a square size from 0.2 to 20' end
+  if L.rotation~=nil and (type(L.rotation)~='number' or L.rotation%90~=0) then return 'a layout turns by quarter turns only (0, 90, 180 or 270)' end
+  return nil
+end
 
 -- Squares and the table -------------------------------------------------------------------------------------------
--- Square (x, y) of a w by h grid: x runs east (+x on the table), y south (-z), so north is towards the Rebels.
+-- Square (x, y) of a w by h grid, unturned: x runs east (+x on the table), y south (-z), so north is towards the
+-- Rebels. A rotation turns that about the origin.
 function IT.corner(L, grid, cx, cy)
   local W, H = size(grid)
-  return {x=L.origin.x+(cx-W/2)*L.square, y=L.y, z=L.origin.z+(H/2-cy)*L.square}
+  local dx, dz = (cx-W/2)*L.square, (H/2-cy)*L.square
+  local c, s = turn(L)
+  return {x=L.origin.x+dx*c+dz*s, y=L.y, z=L.origin.z-dx*s+dz*c}
 end
 function IT.centre(L, grid, x, y, w, h)
   w, h = w or 1, h or 1
@@ -44,8 +61,11 @@ end
 -- The square a table position is in, if it is clearly in one.
 function IT.squareAt(L, grid, pos)
   local W, H = size(grid)
-  local fx = (pos.x-L.origin.x)/L.square+W/2
-  local fy = H/2-(pos.z-L.origin.z)/L.square
+  local c, s = turn(L)
+  local px, pz = pos.x-L.origin.x, pos.z-L.origin.z
+  local dx, dz = px*c-pz*s, px*s+pz*c
+  local fx = dx/L.square+W/2
+  local fy = H/2-dz/L.square
   local x, y = math.floor(fx)+1, math.floor(fy)+1
   if x<1 or y<1 or x>W or y>H then return nil end
   local dx, dy = fx-(x-0.5), fy-(y-0.5)
@@ -172,7 +192,8 @@ function IT.sync(st, T, p)
       local big = f.w>1 or f.h>1
       place(k, pos, function(at)
         return spawn({type=big and 'BlockSquare' or 'PlayerPawn', position=at, rotation={x=0, y=180, z=0},
-          scale=big and {x=f.w*L.square*0.4, y=0.4, z=f.h*L.square*0.4} or {x=L.square*0.45, y=L.square*0.45, z=L.square*0.45}})
+          scale=big and (((L.rotation or 0)%180==90) and {x=f.h*L.square*0.4, y=0.4, z=f.w*L.square*0.4} or {x=f.w*L.square*0.4, y=0.4, z=f.h*L.square*0.4})
+            or {x=L.square*0.45, y=L.square*0.45, z=L.square*0.45}})
       end, IAPlay.figureName(p, id), figureText(p, f), IT.COLOURS[f.side])
     else drop(k) end
   end
@@ -182,7 +203,7 @@ function IT.sync(st, T, p)
     local gone = ob.destroyed or (ob.kind=='door' and s.doors[id] and s.doors[id].open)
     if ob.kind=='door' or not ob.x then
       -- The door is drawn as a line; it has no block of its own.
-    elseif gone then drop(k)
+    elseif gone or L.markers==false then drop(k)
     else
       local pos = IT.centre(L, grid, ob.x, ob.y)
       pos.y = L.y+0.3
@@ -205,13 +226,13 @@ function IT.sync(st, T, p)
     if st.modLines==nil then st.modLines = T.existingLines() end
     local all = {}
     for _,l in ipairs(st.modLines) do all[#all+1] = l end
-    for _,l in ipairs(IT.gridLines(p, doors)) do all[#all+1] = l end
+    if L.lines~=false then for _,l in ipairs(IT.gridLines(p, doors)) do all[#all+1] = l end end
     T.lines(all)
     st.linesSig = sig
     changed = changed+1
   end
   -- Column and row numbers along the north and west edges.
-  if not st.labelled then
+  if not st.labelled and L.lines~=false then
     st.labelled = true
     local W, H = size(grid)
     local n = 0
