@@ -17,8 +17,6 @@ Tick the box and move the line to Resolved once it is settled.
 ## Open
 
 
-- [ ] 2026-11-12 — `player/match.lua` and the mission format — `missions/FORMAT.md` lets `positions` list squares group by group for two groups of one unit, numbers be `{threatLevel=k}`, and doors be attackable objects; `IAMatch.new` reads positions as one list, passes `rule.health` tables through unworked, and stands a door (which lies on edges) on no square, so A New Threat, Drawn In, Fly Solo, Imperial Hospitality, Means of Production and Viper's Den fail to set up there (Under Siege too, having no entrance) — `player/` is ia-player's; the table's `agent/play.lua` reads all of them (`IAMission.positionGroups`, `IAMission.amount`, a door on a doorway square, `reachFrom`) — found by ia-agent (Claude Code)
-- [ ] 2026-11-12 — Impounded's starting squares — `tts/imperial-assault/missions/impounded.lua` puts the Elite Nexu at 17,5, but its base is two squares wide and `maps/impounded.lua` ends at column 17, so it stands off the map at 18,5 and the mission can't be set up (`IATactics.check`) — the mission file is a missions session's; `test/ia-agent-play.lua` names it as the one Core mission that doesn't set up until it is fixed — found by ia-agent (Claude Code)
 
 ## Resolved
 
