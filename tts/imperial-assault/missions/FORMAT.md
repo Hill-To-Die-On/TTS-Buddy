@@ -34,6 +34,10 @@ The checker refuses unknown conditions and effects, a deploy of a group that is 
 
 Given the grid too, `IAMission.validate(mission, IATactics.UNITS, IAMap.maps[id])` also checks that every terminal, crate, door and point is where the grid has it, that every starting square is one a figure can stand on, and that every deploy names a deployment point or area the grid has. `IAMission.squaresFor(mission, to, grid)` lists the squares a deploy's destination allows.
 
+## Campaigns
+
+A campaign's structure is its own table in `IACampaigns` (`core-campaign.lua`): `stages` (the campaign log in order, each with its `kind`, `threatLevel` and `itemTiers`), `missions` keyed by id (`name`, `kind` of introduction, story, finale, side or forced, `page` in the guide, and for side missions the `deck`), and for each story mission `next = {rebel=, imperial=}`. An outcome can be a list of `{mission=, when=}` tried in order, and `forced = {imperial='captured'}` names a forced mission played straight after. `campaign.lua` (`IACampaign`) checks a campaign, gives the mission that follows an outcome (`IACampaign.next`) and lists every path through the story (`IACampaign.storyPaths`). Tests: `test/ia-campaign.lua`.
+
 ## What the tracker does and does not do
 
 `IAMission.notify(tracker, fact)` returns the events that fire and the ending, if any, with their effects. It does not move figures or change the tactics state: Buddy, as games master, carries the effects out with `IATactics.deploy` and the rest, and reports the facts back. Choices (`choose`) are Buddy's to make as the Imperial player.
