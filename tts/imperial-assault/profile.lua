@@ -13,7 +13,10 @@ IAProfile = {
   saved = {tts='v13.2.2', date='2023-01-30', how='save header', sure='high'},
   survey = {objects=143, contained=1579, pageBytes=26579, seconds=1.4, how='offline survey of the cached save', sure='high',
     note='one page of 26.6 KB covers every top-level object; counting everything inside bags and decks gives 1,579'},
-  assetsCached = {count=0, of=1553, how='every asset hash in the save checked against the Images, Models and PDF caches', sure='high'},
+  -- Corrected 12 November: the first count matched file names wrongly (the cache puts the ugc number, all digits,
+  -- just before the hash). 84 were cached before The User loaded the mod on 12 November; 335 just after.
+  assetsCached = {count=335, of=1555, before=84, checked='2026-11-12', how='every asset hash in the save matched against the end of each cached file name', sure='high',
+    missing='the Rules Reference Guide and Legends of the Alliance (other states of the Learn to Play PDF), the Aftermath map model and its tiles, the flat Aftermath image'},
 
   -- Seats. The Rebels sit along the +z side, the games master at Black on the -z side.
   seats = {
@@ -89,9 +92,9 @@ IAProfile = {
 
   pdfs = {
     {name='Learn to Play', guid='3e28aa', note='its other states are the Rules Reference Guide (0393fb) and Legends of the Alliance (145036)'},
-    {name=nil, guid='26245a', at={x=69, z=-84}, note='unnamed, beside the Imperial side; not cached, so its contents are unknown'},
-    {name=nil, guid='c80a66', at={x=40.5, z=-32.48}, note='unnamed; not cached, so its contents are unknown'},
-    how = 'survey (PDF URL from the object data); none of the five is in the PDF cache', sure = 'high',
+    {name=nil, guid='26245a', at={x=69, z=-84}, is='the mod\'s own guide to its controls (three pages)', note='viewed 12 November; not the Campaign Guide'},
+    {name=nil, guid='c80a66', at={x=40.5, z=-32.48}, is='a map sheet for one extra mission (two pages)', note='viewed 12 November; not the Campaign Guide'},
+    how = 'survey (PDF URL from the object data), then the cached files viewed on 12 November', sure = 'high',
   },
 
   -- The map table in the global script (Maps): 211 entries, 135 in use. 116 are whole 3D map models taken from a set

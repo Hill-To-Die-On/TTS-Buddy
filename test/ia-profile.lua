@@ -39,5 +39,5 @@ end
 eq(P.units['Stormtrooper'].group, 3); eq(P.units['Stormtrooper'].health, 3)
 for name,h in pairs(P.heroes) do assert(h.health>=10 and h.endurance>=4, name..' health and endurance') end
 eq(P.mapTable.active, P.mapTable.models3d+P.mapTable.images2d, 'the map table adds up')
-eq(P.assetsCached.count, 0, 'recorded: nothing of the mod is cached on this PC')
+assert(P.assetsCached.count>0 and P.assetsCached.count<=P.assetsCached.of, 'the cache count is recorded')
 print('Imperial Assault profile tests passed')
