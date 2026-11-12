@@ -44,13 +44,13 @@ function M.new(o)
   local m = {mission=mission, grid=grid, seed=o.seed, random=o.random or generator(o.seed or 1),
     secret={rebel={}, imperial={}}, objects={}, lockedToImperial={}, activePoints={}, reserve={}, cards={}, cardOrder={},
     questions={}, rewards={}, settings=o.settings, rebelSettings=o.rebelSettings, askHook=o.ask, check=o.check,
-    accept=o.accept~=false,
+    accept=o.accept~=false, revealed={},
     stats={choices={imperial=0, rebel=0}, time={imperial=0, rebel=0}, slowest={imperial=0, rebel=0}, refused=0, threatSpent=0,
       proposals=0, declined=0, waits=0, byController={}},
     logAt=0, over=false, steps=0}
   m.players = {
     imperial = function(s, tracker, view) return IAImperial.choose(s, tracker, view, m.settings) end,
-    rebel = function(s, tracker, view) return IARebelBot.choose(s, tracker, view, m.rebelSettings) end,
+    rebel = function(rv) return IARebelBot.choose(rv, m.rebelSettings) end,
   }
   m.deciders = {
     imperial = function(s, tracker, view, ask) return IAImperial.question(s, tracker, view, ask, m.settings) end,
@@ -113,9 +113,9 @@ function M.new(o)
   for i,r in ipairs(o.rebels or {{id='rebels', kind='script', heroes=heroes}}) do
     local ctrl = {id=r.id or ('rebel-'..i), kind=r.kind or 'script', heroes=r.heroes, choose=r.choose}
     if not ctrl.choose then
-      if ctrl.kind=='buddy' then ctrl.choose = function(st, tracker, view) return IARebel.choose(st, tracker, view, m.rebelSettings) end
-      elseif o.rebels then ctrl.choose = function(st, tracker, view) return IARebelBot.choose(st, tracker, view) end
-      else ctrl.choose = function(st, tracker, view) return m.players.rebel(st, tracker, view) end end
+      if ctrl.kind=='buddy' then ctrl.choose = function(rv) return IARebel.choose(rv, m.rebelSettings) end
+      elseif o.rebels then ctrl.choose = function(rv) return IARebelBot.choose(rv) end
+      else ctrl.choose = function(rv) return m.players.rebel(rv) end end
     end
     m.rebels[i] = ctrl
     for _,h in ipairs(ctrl.heroes) do m.controllerOf[h] = ctrl end
@@ -160,6 +160,7 @@ local function notify(m, fact)
   if m.over then return end
   fact.round = fact.round or m.s.round
   local out = IAMission.notify(m.tracker, fact)
+  for _,e in ipairs(out.events) do m.revealed[#m.revealed+1] = {id=e.id, text=e.text} end
   for _,e in ipairs(out.events) do
     for _,eff in ipairs(e.effects or {}) do apply(m, eff) end
   end
@@ -283,38 +284,42 @@ local function scan(m)
   end
 end
 
--- A Rebel player's view: the Rebel side's, with which heroes are its own and which belong to the other players.
+-- A Rebel player's view: the redacted copy (IAView.rebel), with which heroes are its own and which belong to the other
+-- players. Built from the state and the tracker only, never from the match's reserves, hand or Imperial secrets.
 local function rebelView(m, ctrl, legal, extra)
-  local view = IAView.of(m, 'rebel')
-  view.legal = legal
-  view.own, view.partners = {}, {}
-  for _,h in ipairs(ctrl.heroes) do view.own[#view.own+1] = h end
-  for _,h in ipairs(m.heroes) do if m.controllerOf[h]~=ctrl then view.partners[#view.partners+1] = h end end
-  view.script = ctrl.kind~='buddy'
-  view.declined = {}
-  for k,v in pairs(extra or {}) do view[k] = v end
-  return view
+  local opts = {legal=legal, own={}, partners={}, script=ctrl.kind~='buddy', declined={}, revealed=m.revealed,
+    secret=m.secret.rebel}
+  for _,h in ipairs(ctrl.heroes) do opts.own[#opts.own+1] = h end
+  for _,h in ipairs(m.heroes) do if m.controllerOf[h]~=ctrl then opts.partners[#opts.partners+1] = h end end
+  for k,v in pairs(extra or {}) do opts[k] = v end
+  return IAView.rebel(m.s, m.tracker, opts)
 end
 
 -- Ask one Rebel player. A proposal (the Rebel Buddy wanting to move or use another player's hero) goes to the player
 -- whose hero it is: a scripted person says yes unless the match was set up with accept=false, and a no means asking
 -- again with that choice declined.
 local function askRebel(m, ctrl, legal, extra)
-  local view = rebelView(m, ctrl, legal, extra)
-  local st = m.stats.byController[ctrl.id]
-  for _=1,#legal+1 do
-    local r = ctrl.choose(m.s, m.tracker, view)
+  if m.beforeRebel then m.beforeRebel(ctrl) end
+  local ok, out = pcall(function()
+    local view = rebelView(m, ctrl, legal, extra)
+    local st = m.stats.byController[ctrl.id]
+    for _=1,#legal+1 do
+      local r = ctrl.choose(view)
     st.choices = st.choices+1
-    if r and r.type=='propose' then
-      m.stats.proposals = m.stats.proposals+1; st.proposals = st.proposals+1
-      if m.accept then st.accepted = st.accepted+1; return r.choice end
-      m.stats.declined = m.stats.declined+1
-      view.declined[r.choice.key] = true
-    else
-      return r
+      if r and r.type=='propose' then
+        m.stats.proposals = m.stats.proposals+1; st.proposals = st.proposals+1
+        if m.accept then st.accepted = st.accepted+1; return r.choice end
+        m.stats.declined = m.stats.declined+1
+        view.declined[r.choice.key] = true
+      else
+        return r
+      end
     end
-  end
-  return legal[#legal]
+    return legal[#legal]
+  end)
+  if m.afterRebel then m.afterRebel(ctrl) end
+  if not ok then error(out, 0) end
+  return out
 end
 
 -- Whose Rebel choice is it? The player of the hero it concerns; for which hero activates next, each player in turn is

@@ -39,11 +39,11 @@ local function team(person, buddy, place)
   m.s.turn = 'rebel'
   return m
 end
+-- The redacted Rebel view the Buddy decides from (IAView.rebel): a copy, never the live state or tracker.
 local function viewFor(m, own, partners, extra)
-  local v = M.view(m, 'rebel')
-  v.own, v.partners, v.declined = own, partners, {}
-  for k,x in pairs(extra or {}) do v[k] = x end
-  return v
+  local opts = {own=own, partners=partners, declined={}, revealed=m.revealed}
+  for k,x in pairs(extra or {}) do opts[k] = x end
+  return IAView.rebel(m.s, m.tracker, opts)
 end
 local troopersAway = {['stormtrooper-1']={5,6}, ['stormtrooper-2']={6,6}, ['stormtrooper-3']={7,6}}
 local function with(t, more) local out = {} for k,v in pairs(t) do out[k] = v end for k,v in pairs(more) do out[k] = v end return out end
@@ -64,12 +64,12 @@ end
 do -- sharing out: the person's hero is next to the west terminal, so the Buddy heads east (a script would go west)
   local m = team('fenn', 'gaarkhan', with(troopersAway, {fenn={2,4}, gaarkhan={5,2}}))
   T.act(m.s, {type='activate', group='gaarkhan', figure='gaarkhan'})
-  local c, why = R.choose(m.s, m.tracker, viewFor(m, {'gaarkhan'}, {'fenn'}))
+  local c, why = R.choose(viewFor(m, {'gaarkhan'}, {'fenn'}))
   yes(c.to, 'it moves (or charges) first, got '..c.key)
   local x, y = T.parsePos(c.to)
   yes(cheb({12,4}, x, y)<cheb({12,4}, 5, 2), 'towards the east terminal, got '..c.to)
   yes(type(why)=='string' and #why>0, 'with a one-line reason')
-  local s2 = B.choose(m.s, m.tracker, viewFor(m, {'gaarkhan'}, {'fenn'}))
+  local s2 = B.choose(viewFor(m, {'gaarkhan'}, {'fenn'}))
   yes(s2.to, 'the script moves too, got '..s2.key)
   local x2, y2 = T.parsePos(s2.to)
   yes(cheb({1,4}, x2, y2)<cheb({1,4}, 5, 2), 'the script, with no manners, goes for the nearer west terminal')
@@ -77,11 +77,11 @@ end
 
 do -- waiting: the person's hero can hit a terminal now and the Buddy's can't, so the person goes first
   local m = team('fenn', 'gaarkhan', with(troopersAway, {fenn={3,4}, gaarkhan={7,1}}))
-  local c, why = R.choose(m.s, m.tracker, viewFor(m, {'gaarkhan'}, {'fenn'}))
+  local c, why = R.choose(viewFor(m, {'gaarkhan'}, {'fenn'}))
   eq(c.type, 'wait'); yes(why:find('Fenn'), 'it says why: '..tostring(why))
-  local d = R.choose(m.s, m.tracker, viewFor(m, {'gaarkhan'}, {'fenn'}, {mustAct=true}))
+  local d = R.choose(viewFor(m, {'gaarkhan'}, {'fenn'}, {mustAct=true}))
   eq(d.type, 'activate'); eq(d.figure, 'gaarkhan', 'told to act, it activates its own hero')
-  eq(B.choose(m.s, m.tracker, viewFor(m, {'gaarkhan'}, {'fenn'})).type, 'activate', 'the script never waits')
+  eq(B.choose(viewFor(m, {'gaarkhan'}, {'fenn'})).type, 'activate', 'the script never waits')
   for _,o in ipairs(M.legal(m)) do if o.type=='activate' then yes(o.figure, 'activations name a figure') end end
 end
 
@@ -89,12 +89,12 @@ do -- the person's hero: a proposal, never an action; a no means proposing somet
   local m = team('fenn', 'gaarkhan', with(troopersAway, {fenn={3,3}, gaarkhan={7,1}}))
   T.act(m.s, {type='activate', group='fenn', figure='fenn'})
   local view = viewFor(m, {'gaarkhan'}, {'fenn'})
-  local p = R.choose(m.s, m.tracker, view)
+  local p = R.choose(view)
   eq(p.type, 'propose'); eq(p.about, 'hero'); eq(p.hero, 'fenn')
   yes(keys(M.legal(m))[p.choice.key], 'the proposal is a legal choice')
   yes(p.text:find('Fenn'), 'in words for the person: '..p.text)
   view.declined[p.choice.key] = true
-  local q = R.choose(m.s, m.tracker, view)
+  local q = R.choose(view)
   eq(q.type, 'propose'); yes(q.choice.key~=p.choice.key, 'after a no it proposes something else')
 end
 
@@ -104,15 +104,15 @@ do -- using the person's hero (Gideon's Command on them) is a proposal too
   local only = {}
   for _,o in ipairs(M.legal(m)) do if o.type=='special' and o.target=='fenn' then only[#only+1] = o end end
   yes(#only>0, 'Command can reach Fenn')
-  local p = R.choose(m.s, m.tracker, viewFor(m, {'gideon'}, {'fenn'}, {legal=only}))
+  local p = R.choose(viewFor(m, {'gideon'}, {'fenn'}, {legal=only}))
   eq(p.type, 'propose'); eq(p.hero, 'fenn'); eq(p.choice.target, 'fenn')
 end
 
 do -- keeping out of the way: a square on the person's walk to its terminal is in the way, one off it isn't
   local m = team('fenn', 'gaarkhan', with(troopersAway, {fenn={9,4}, gaarkhan={6,1}}))
   local view = viewFor(m, {'gaarkhan'}, {'fenn'})
-  yes(R.inTheWay(m.s, view, 11, 4), 'between Fenn and the east terminal')
-  yes(not R.inTheWay(m.s, view, 6, 2), 'well away from it')
+  yes(R.inTheWay(view.state, view, 11, 4), 'between Fenn and the east terminal')
+  yes(not R.inTheWay(view.state, view, 6, 2), 'well away from it')
 end
 
 do -- covering: of two troopers it could shoot as easily, it shoots the one threatening the person's hero
@@ -125,12 +125,11 @@ do -- covering: of two troopers it could shoot as easily, it shoots the one thre
   }}
   s.turn = 'rebel'
   T.act(s, {type='activate', group='fenn', figure='fenn'})
-  local view = IAView.bare(s, 'rebel'); view.own, view.partners = {'fenn'}, {'diala'}
-  local i, random = 0, function(n) return 1 end
+  local random = function(n) return 1 end
   local first
   for _=1,8 do
     if not s.active or s.active.figure~='fenn' then break end
-    local c = R.choose(s, nil, view, COVER_SETTINGS)
+    local c = R.choose(IAView.rebel(s, nil, {own={'fenn'}, partners={'diala'}}), COVER_SETTINGS)
     yes(c.type~='propose', 'its own hero: no proposal')
     yes(keys(T.legal(s))[c.key], 'a legal choice')
     T.act(s, c, {random=random})
@@ -140,28 +139,11 @@ do -- covering: of two troopers it could shoot as easily, it shoots the one thre
   eq(first, 'st-a', 'the trooper next to the hurt Diala')
 end
 
-do -- the Empire's secrets never reach it: the same choice whatever the reserves, events and agenda hand hold
-  local m = team('fenn', 'gaarkhan', with(troopersAway, {fenn={3,3}, gaarkhan={7,2}}))
-  local rv = viewFor(m, {'gaarkhan'}, {'fenn'})
-  eq(rv.hidden, nil, 'no hidden Imperial part in the Rebel view')
-  for step=1,40 do
-    if m.over then break end
-    if T.chooser(m.s)=='rebel' and R.concerns(m.s)~='fenn' then
-      local a = R.choose(m.s, m.tracker, viewFor(m, {'gaarkhan'}, {'fenn'}, {mustAct=true}))
-      local saved = {m.reserve, m.secret.imperial, m.tracker.fired}
-      m.reserve = {'royalGuard', 'atst'}; m.secret.imperial = {agendaHand={'someCard'}, classCards={'other'}}
-      m.tracker.fired = {}
-      local b = R.choose(m.s, m.tracker, viewFor(m, {'gaarkhan'}, {'fenn'}, {mustAct=true}))
-      m.reserve, m.secret.imperial, m.tracker.fired = saved[1], saved[2], saved[3]
-      local ka = a.key or (a.choice and a.choice.key) or a.type
-      local kb = b.key or (b.choice and b.choice.key) or b.type
-      eq(ka, kb, 'step '..step..': hidden Imperial state changes nothing')
-    end
-    M.step(m)
-  end
-end
+-- The Empire's secrets: see test/ia-separation.lua, which varies the real secrets in the real structures and compares
+-- whole outputs, reasons included.
 
-do -- the stage: its own hero's class card it takes itself; credits, the next mission and finishing are proposals
+do -- the stage (behaviour, on hand-made choices; the real record is in test/ia-separation.lua): its own hero's class card it
+   -- takes itself; credits, the next mission and finishing are proposals
   local cards = IACampaignCards.core
   local choices = {
     {kind='classCard', id='class:fenn:x', hero='fenn', card='x', cost=3},

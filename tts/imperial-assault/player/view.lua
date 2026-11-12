@@ -78,3 +78,123 @@ function V.bare(s, side)
   if side=='imperial' then v.hidden = {reserved={}, events={}} else v.secret = {} end
   return v
 end
+
+-- The Rebel view, as a copy of its own ---------------------------------------------------------------------------
+-- IAView.rebel(state, tracker, opts) -> rv: everything a Rebel player may know, copied, so the Rebel Buddy is never
+-- handed the live tactics state or the mission tracker and has no way to reach what the Empire keeps secret.
+--   rv.state     a copy of the tactics state: the board, figures, doors, objects, the activation under way and the
+--                pending step, the mission's door locks and attack bonuses. Only these fields are copied (by name),
+--                the log is left empty, and only the map and the unit cards (public and unchanging) are shared.
+--   rv.legal     the legal choices (opts.legal, copied, or IATactics.legal of the copy)
+--   rv.endings   each ending's id, winner, words and condition: how each side wins is public
+--   rv.goals     what the Rebels are to destroy, read from those endings and the objects on the board
+--   rv.revealed  the events revealed so far, {id=, text=} (opts.revealed, else tracker.revealed)
+--   rv.mission   its id and name
+--   rv.own, rv.partners, rv.declined, rv.mustAct, rv.script, rv.secret   from opts (the Rebels' own)
+-- From the tracker it reads only the mission's id, name and endings, and tracker.revealed: never its events (revealed or
+-- not), setup, reserves or history. Nothing of the match is read at all: the reserves, the hand, the Imperial settings
+-- and the Imperial secrets are not passed in.
+local STATE_FIELDS = {'map', 'round', 'mode', 'initiative', 'turn', 'phase', 'threat', 'threatLevel', 'stalled',
+  'figures', 'order', 'groups', 'groupOrder', 'doors', 'tokens', 'tokenOrder', 'objects', 'objectOrder', 'allow',
+  'active', 'pending', 'queue', 'bonuses', 'uses', 'testTokens'}
+local function deep(v, k)
+  if type(v)~='table' or k=='map' or k=='unit' then return v end
+  local out = {}
+  for kk,x in pairs(v) do out[kk] = deep(x, kk) end
+  return out
+end
+V.deepCopy = deep
+
+function V.redactState(s)
+  local c = {log={}, redacted=true}
+  for _,k in ipairs(STATE_FIELDS) do c[k] = deep(s[k], k) end
+  -- An object's card is its own and can change in play (tougher terminals), so it is copied, not shared.
+  for id,o in pairs(c.objects or {}) do
+    local u = {}
+    for k,v in pairs(o.unit or {}) do u[k] = deep(v) end
+    o.unit = u
+  end
+  return c
+end
+
+local function copyChoice(o)
+  local c = {}
+  for k,v in pairs(o) do c[k] = type(v)=='table' and deep(v) or v end
+  return c
+end
+
+-- What the Rebels must destroy: the objects a Rebel ending needs destroyed, from the endings and the board.
+local function rebelTargets(endings, s)
+  local out = {}
+  local function walk(c, fn) if c.any then for _,x in ipairs(c.any) do walk(x, fn) end else fn(c) end end
+  for _,e in ipairs(endings) do
+    if e.winner=='rebel' and e.when then
+      walk(e.when, function(c)
+        if c.on=='destroyed' then
+          for _,id in ipairs(s.objectOrder or {}) do
+            local o = s.objects[id]
+            if o.alive and ((c.all and o.kind==c.all) or (c.object and o.id==c.object)) then out[#out+1] = id end
+          end
+        end
+      end)
+    end
+  end
+  return out
+end
+
+function V.rebel(s, tracker, opts)
+  opts = opts or {}
+  local rs = V.redactState(s)
+  local rv = {redacted=true, side='rebel', state=rs, round=rs.round, threat=rs.threat, threatLevel=rs.threatLevel,
+    endings={}, revealed={}, objects={}, goals={}}
+  local mission = tracker and tracker.mission
+  if mission then
+    rv.mission = {id=mission.id, name=mission.name}
+    for i,e in ipairs(mission.endings or {}) do rv.endings[i] = {id=e.id, winner=e.winner, text=e.text, when=deep(e.when)} end
+  end
+  rv.goals.destroy = rebelTargets(rv.endings, rs)
+  for _,e in ipairs(rv.endings) do
+    local function walk(c) if c.any then for _,x in ipairs(c.any) do walk(x) end
+      elseif e.winner=='imperial' and c.on=='endOfRound' and c.round then rv.goals.roundLimit = c.round
+      elseif e.winner=='imperial' and c.on=='heroesWounded' then rv.goals.woundAll = true end end
+    if e.when then walk(e.when) end
+  end
+  if not mission then rv.goals.woundAll = true end
+  for i,e in ipairs(opts.revealed or (tracker and tracker.revealed) or {}) do rv.revealed[i] = {id=e.id, text=e.text} end
+  for _,id in ipairs(rs.objectOrder or {}) do
+    local o = rs.objects[id]
+    if o.alive then rv.objects[id] = {kind=o.kind, health=o.unit.health, damage=o.damage} end
+  end
+  if opts.legal then
+    rv.legal = {}
+    for i,o in ipairs(opts.legal) do rv.legal[i] = copyChoice(o) end
+  else
+    rv.legal = IATactics.legal(rs)
+  end
+  rv.own = opts.own and deep(opts.own) or nil
+  rv.partners = opts.partners and deep(opts.partners) or nil
+  rv.declined = deep(opts.declined or {})
+  rv.mustAct, rv.script = opts.mustAct, opts.script
+  rv.secret = opts.secret
+  return rv
+end
+
+-- The stage between missions, for a Rebel player -------------------------------------------------------------------
+-- IAView.stage(campaign, cards, record, opts) -> sv = {redacted=true, record=, choices=, own=, declined=}
+--   record: the campaign layer's Rebel view (IACampaign.rebelView), copied again keeping only the Rebels' side: the
+--   stage, the heroes (their XP, items, class cards and rewards), the shared credits, the allies, the mission under way
+--   and the missions played. No Imperial part, no side deck, no random state.
+--   choices: opts.choices, or the campaign layer's legal Rebel choices now (IACampaign.choices), copied.
+local RECORD_FIELDS = {'schema', 'campaign', 'stage', 'part', 'step', 'heroes', 'credits', 'allies', 'current', 'story',
+  'played', 'activeSide', 'winner'}
+function V.stage(c, cards, r, opts)
+  opts = opts or {}
+  local public = IACampaign.rebelView(r)
+  local rec = {}
+  for _,k in ipairs(RECORD_FIELDS) do rec[k] = deep(public[k]) end
+  if public.upgrade and public.upgrade.side=='rebel' then rec.upgrade = deep(public.upgrade) end
+  local choices = opts.choices or IACampaign.choices(c, cards, r)
+  local out = {}
+  for i,ch in ipairs(choices or {}) do out[i] = deep(ch) end
+  return {redacted=true, record=rec, choices=out, own=deep(opts.own or {}), declined=deep(opts.declined or {})}
+end
