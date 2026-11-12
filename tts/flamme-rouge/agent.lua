@@ -109,7 +109,7 @@ end
 
 -- On-table controls: one button for whatever the human can signal now. Clicks call the global TTSBuddyClick.
 function A.controlsXml(st)
-  local button
+  local button = nil
   if st.phase=='setup' then button = {'start', 'Start race with Buddy'}
   elseif st.phase=='placement' and st.engine and st.engine.placing=='human' then button = {'ready', 'My riders are placed'}
   elseif st.phase=='energy' then button = {'reveal', 'My cards are down: reveal'} end
@@ -224,7 +224,7 @@ local function draw(st, T, P, kind)
       if not pile then break end
     end
     local slot = {x=hand.x+(#cards-1.5)*2.4, y=hand.y, z=hand.z}
-    local card
+    local card = nil
     card, pile = T.takeTop(pile, slot, hand.rotY, false)
     local id = T.cardId(card)
     if not FRT.belongs(P, id, st.teams.buddy, kind) then
@@ -528,7 +528,7 @@ function A.act(st, T, P, req)
   if #st.queue>0 then return outcome(st, false, 'The riders are still moving.') end
   if not st.matchId or req.matchId~=st.matchId then return outcome(st, false, 'That is not the current race.') end
   if req.revision~=st.revision then return outcome(st, false, 'The table has changed since that view.') end
-  local action
+  local action = nil
   for _,a in ipairs(A.legalActions(st)) do if a.id==req.actionId then action = a end end
   if not action then return outcome(st, false, 'That is not one of the moves Buddy can make now.') end
   local ok, reason = true, nil
@@ -543,7 +543,7 @@ end
 function A.control(st, T, P, req)
   A.tick(st, T, P)
   local command = req.command
-  local ok, reason
+  local ok, reason = nil, nil
   if command=='pause' then
     if st.status=='paused' then ok, reason = false, 'Buddy is already paused.'
     else st.resumeStatus = st.status; st.status = 'paused'; bump(st); say(st, T, 'Buddy is paused.'); ok = true end

@@ -325,9 +325,9 @@ function A.legal(s, i, opts)
   local out = {}
   if s.phase~='hero' or not s.heroes[i] then return out end
   local function add(action, rules)
-    local ok, why, consent
+    local ok, why, consent = nil, nil, nil
     if rules.perk then
-      local others
+      local others = nil
       others, why = H.checkPerk(s, i, rules.perk, rules.args)
       ok = others~=nil
       consent = others and others[1]

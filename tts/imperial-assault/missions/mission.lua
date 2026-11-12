@@ -145,7 +145,7 @@ end
 
 local function checkPredicate(p, n, where)
   if type(p)~='table' then return where..': a predicate must be a table' end
-  local key
+  local key = nil
   for k in pairs(p) do if M.PREDICATES[k] then key = k end end
   if not key then return where..': unknown predicate' end
   if key=='all' or key=='any' then return each(p[key], function(x, i) return checkPredicate(x, n, where..' '..key..' '..i) end) end
@@ -250,7 +250,7 @@ local function checkGrid(m, grid)
       for _,p in ipairs(grid.points or {}) do if p.kind==o.kind and p.at==o.at and (o.kind=='crate' or p.id==o.id) then found = true end end
       if not found then return 'object '..o.id..': the grid has no '..o.kind..' '..(o.kind=='terminal' and o.id..' ' or '')..'at '..tostring(o.at) end
     elseif o.kind=='door' then
-      local d
+      local d = nil
       for _,door in ipairs(grid.doors or {}) do if door.id==o.id then d = door end end
       if not d then return 'object '..o.id..': the grid has no such door' end
     end
@@ -490,7 +490,7 @@ end
 function M.countFigures(ms, q, fact)
   local s, T = ms.table, IATactics
   if not s or not T then return nil end
-  local area
+  local area = nil
   if q.area then
     area = {}
     for _,at in ipairs(((ms.grid or {}).areas or {})[q.area] or {}) do area[at] = true end
@@ -603,7 +603,7 @@ local function holds(ms, c, fact)
   return true
 end
 
-local fire -- forward
+local fire = nil -- forward
 
 -- Apply the state effects of a list, keep the table effects, and note the choices; returns the effects that apply.
 local function clamp(ms, name)
@@ -657,7 +657,7 @@ local function apply(ms, list, out, where, fact)
         ms.pending[ref] = {effect=e, key=where..':'..i, fact=fact}
         out.choices[#out.choices+1] = {ref=ref, by=e.by, options=options, text=e.text}
       elseif k=='trigger' then
-        local ev
+        local ev = nil
         for _,x in ipairs(ms.mission.events) do if x.id==e.event then ev = x end end
         if ev and (ev.repeating or (ms.fired[ev.id] or 0)==0) then fire(ms, ev, out, fact) end
       elseif k=='endMission' then
@@ -759,7 +759,7 @@ function M.choose(ms, ref, optionId)
   local out = {events={}, choices={}}
   local p = ms.pending[ref]
   if not p then return nil, 'no such choice' end
-  local option
+  local option = nil
   for _,o in ipairs(p.effect.options) do if o.id==optionId then option = o end end
   if not option then return nil, 'no such option' end
   if p.effect.once and ms.chosen[p.key] and ms.chosen[p.key][optionId] then return nil, 'that option was used already' end

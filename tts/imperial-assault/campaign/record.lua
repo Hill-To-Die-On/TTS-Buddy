@@ -331,7 +331,7 @@ function C.applyResult(c, cards, r, result)
   if type(result)~='table' or result.mission~=r.current.mission then return nil, 'the result is not for '..r.current.mission end
   if result.winner~='rebel' and result.winner~='imperial' then return nil, 'the winner must be rebel or imperial' end
   local id, m = result.mission, c.missions[result.mission]
-  local next, forced
+  local next, forced = nil, nil
   if m.kind=='introduction' or m.kind=='story' then next, forced = C.next(c, id, result.winner, result.facts) end
   local w = copy(r)
   local fine, why = applyEffects(c, cards, w, result, next)

@@ -129,7 +129,7 @@ local function contextFor(s, view, set)
   -- Which objective each person's hero is nearest: the Buddy shares out the others.
   c.claimed = {}
   for _,p in ipairs(c.partners) do
-    local best, bestD
+    local best, bestD = nil, nil
     for _,o in ipairs(c.targets) do
       local d = E.countsFrom(c, o)[key(p.x, p.y)]
       if d and (not bestD or d<bestD) then best, bestD = o, d end
@@ -339,7 +339,7 @@ local function chooseAction(c, legal)
   for _,r in ipairs(rank(c, f, spends, a.actions>0 and mayAttackLater)) do scored[#scored+1] = {o=r.d.o, v=r.v-0.05} end
   local here = posValue(c, f, f.x, f.y, false)
   for _,o in ipairs(legal) do
-    local v, why
+    local v, why = nil, nil
     if o.type=='attack' then
       local t = T.thing(s, o.target)
       local dist = T.distance(s, f.id, o.target, o.space) or 99
@@ -528,7 +528,7 @@ function R.choose(s, tracker, view, settings)
     if #own==1 then return own[1], nameOf(s, own[1].figure)..' goes now.' end
     return chooseActivate(c, own)
   end
-  local choice, why
+  local choice, why = nil, nil
   if #legal==1 then choice, why = legal[1], 'The only choice.' else choice, why = decide(c, legal) end
   why = why or 'Best choice here.'
   local subject = s.figures[who]
@@ -578,7 +578,7 @@ function R.stage(cards, view, choices, settings)
   view = view or {}
   local own, declined = {}, view.declined or {}
   for _,id in ipairs(view.own or {}) do own[id] = true end
-  local best, bestV, buy, buyV, mission, done
+  local best, bestV, buy, buyV, mission, done = nil, nil, nil, nil, nil, nil
   for _,ch in ipairs(choices or {}) do
     if not declined[ch.id] then
       if ch.kind=='classCard' and own[ch.hero] then

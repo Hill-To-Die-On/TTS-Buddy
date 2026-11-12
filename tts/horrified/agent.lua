@@ -551,7 +551,7 @@ local function runMonsterPhase(st, T, P)
     if not need then error(err, 0) end
     local s = mp.base
     local opts = {}
-    local prompt
+    local prompt = nil
     if need.kind=='block' then
       local hero = HA.heroName(s, need.detail.hero)
       prompt = capital(hero)..' is hit '..need.detail.hits..' time'..(need.detail.hits==1 and '' or 's')..'. Discard Items to stay on the board?'
@@ -909,10 +909,10 @@ function A.act(st, T, P, req)
   if #st.queue>0 and not st.guide then return outcome(st, 'rejected', 'The Monsters are still moving.') end
   if req.matchId~=st.matchId then return outcome(st, 'rejected', 'That is not the current game.') end
   if req.revision~=st.revision then return outcome(st, 'rejected', 'The table has changed since that view.') end
-  local action
+  local action = nil
   for _,a in ipairs(legalFor(st, colour)) do if a.id==req.actionId then action = a end end
   if not action then return outcome(st, 'rejected', 'That is not one of '..colour..'\'s moves now.') end
-  local result, reason
+  local result, reason = nil, nil
   if action.type=='next' then
     local ok, why = nextGuide(st, T, colour)
     result, reason = ok and 'applied' or 'rejected', why
@@ -985,7 +985,7 @@ function A.click(st, T, P, clicker, id)
     local host = T.host()
     if host and clicker~=host then say(st, T, 'Only the host chooses the seats.'); return end
     local colour = string.match(id, '^seat:(%a+)$')
-    local res
+    local res = nil
     if id=='tutorial' then res = A.control(st, T, P, {command='tutorial'})
     elseif id=='tnext' then res = A.control(st, T, P, {command='next'})
     elseif id=='tleave' then res = A.control(st, T, P, {command='leave'})
@@ -1002,7 +1002,7 @@ function A.click(st, T, P, clicker, id)
   if not colour then return end
   local allowed = st.takenOver[colour] and (T.host() or colour) or colour
   if clicker~=allowed then say(st, T, 'That panel is for '..colour..'.'); return end
-  local res
+  local res = nil
   if command=='more' then st.pages[colour] = (st.pages[colour] or 1)+1
   elseif command=='done' or command=='yes' or command=='no' or command=='next' then res = A.control(st, T, P, {command=command, seat=colour})
   elseif command=='confirmoff' then res = A.control(st, T, P, {command='confirm', on=false})

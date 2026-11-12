@@ -47,7 +47,7 @@ local function crossesSquare(px, py, qx, qy, x, y)
   local loN, loD, hiN, hiD = 0, 1, 1, 1
   local function limit(p, d, lo, hi)
     if d==0 then return p>lo and p<hi end
-    local enterN, exitN, den
+    local enterN, exitN, den = nil, nil, nil
     if d>0 then enterN, exitN, den = lo-p, hi-p, d else enterN, exitN, den = p-hi, p-lo, -d end
     if enterN*loD>loN*den then loN, loD = enterN, den end
     if exitN*hiD<hiN*den then hiN, hiD = exitN, den end
@@ -103,7 +103,7 @@ function T.clearLine(s, px, py, ux, uy, qx, qy, vx, vy, blockers, ignore)
   for i=0,g do
     local cx, cy = px+i*sx, py+i*sy
     if prep.sightCorners[key(cx, cy)] then
-      local stopped
+      local stopped = nil
       if i==0 then stopped = T.squeezedEnd(s, cx, cy, ux, uy, sx, sy, ignore)
       elseif i==g then stopped = T.squeezedEnd(s, cx, cy, vx, vy, -sx, -sy, ignore)
       else stopped = T.squeezed(s, cx, cy, sx, sy, 'sight', ignore) end

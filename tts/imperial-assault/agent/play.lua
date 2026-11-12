@@ -97,7 +97,7 @@ function P.new(o)
   end
   for i,unit in ipairs(setup.reserved or {}) do p.reserved[#p.reserved+1] = {unit=unit, id=unit..'-reserve-'..i} end
   -- Heroes, on the free squares nearest the entrance. With two heroes each activates twice a round.
-  local ex, ey
+  local ex, ey = nil, nil
   for _,pt in ipairs(grid.points) do if pt.kind=='entrance' then ex, ey = parse(pt.at) end end
   assert(ex, 'the grid has no entrance')
   for _,h in ipairs(o.heroes) do
@@ -207,7 +207,7 @@ local function aimAt(p, f, ob)
     local ok, d = withGhost(s, sq[1], sq[2], T.opposite(f.side), function()
       local near = T.adjacent(s, f.id, GHOST)
       local dist = T.distance(s, f.id, GHOST)
-      local hit
+      local hit = nil
       if w.type=='melee' then
         hit = near or (w.reach and dist~=nil and dist<=2 and T.sight(s, f.id, GHOST))
       else
@@ -359,7 +359,7 @@ local function entryText(p, e)
   if ev=='move' then return n(e.figure)..' moves to '..squareName(e.to)..'.' end
   if ev=='attack' then
     p.lastRoll = {attacker=e.attacker, target=e.target, attack=e.attack, defence=e.defence}
-    local result
+    local result = nil
     if e.missed then result = e.accuracy<e.needed and 'out of range, a miss' or 'a miss'
     else result = e.dealt..' damage' end
     return n(e.attacker)..' attacks '..n(e.target)..'. Attack: '..rollText(e.attack)..'. Defence: '..rollText(e.defence)..'. Result: '..result..'.'
@@ -387,14 +387,14 @@ local function entryText(p, e)
 end
 
 -- Mission effects -------------------------------------------------------------------------------------------------
-local apply
+local apply = nil
 local function freeAreaSquare(p, area)
   local list = p.s.map and IAMap.maps[p.mission.map.grid].areas[area]
   return list and list[1]
 end
 local function deployGroup(p, e, point, news)
   local s = p.s
-  local entry
+  local entry = nil
   for i,r in ipairs(p.reserved) do if r.unit==e.group and not r.used then entry = r; break end end
   if not entry then news[#news+1] = 'There is no reserved '..e.group..' left to deploy.'; return end
   local spec = {id=entry.id, unit=entry.unit, side='imperial'}
@@ -628,7 +628,7 @@ function P.act(p, choice)
   if p.over then return false, 'The mission is over.' end
   if type(choice)~='table' then return false, 'no choice given' end
   local k = choice.key or T.actionKey(choice)
-  local found
+  local found = nil
   for _,c in ipairs(P.legal(p)) do if c.key==k then found = c break end end
   if not found then return false, 'not a legal choice now: '..tostring(k) end
   local news = {}

@@ -277,7 +277,7 @@ local function chooseAction(c, legal)
   local tripod = T.ability(f, 'tripod')
   local mayAttackLater = not f.conditions.stunned and (not a.did.attack or T.attacksAgain(f)) and not tripod
   local scored = {}
-  local afterAttack
+  local afterAttack = nil
   local function after()
     if afterAttack then return afterAttack end
     local r = a.actions-1
@@ -306,7 +306,7 @@ local function chooseAction(c, legal)
   scoreMoves(moves, a.actions-1>0 and mayAttackLater, 0)
   scoreMoves(spends, a.actions>0 and mayAttackLater, -0.05) -- ending beats a move to somewhere no better
   for _,o in ipairs(legal) do
-    local v
+    local v = nil
     if o.type=='attack' then
       local t = T.thing(s, o.target)
       local rem = o.with=='precise-strike' and o.remove or nil
@@ -483,7 +483,7 @@ local LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 local function letter(i) return LETTERS:sub(i, i) end
 
 function P.answer(q, l)
-  local default
+  local default = nil
   for _,o in ipairs(q.options) do
     if o.letter==l then return o end
     if o.letter==q.answer then default = o end
@@ -550,7 +550,7 @@ local function threatQuestion(c, ask)
   local budget = math.max(0, (s.threat or 0)-set.holdThreat)
   local used, plan, texts = {}, {}, {}
   while true do
-    local best, bestV
+    local best, bestV = nil, nil
     for _,cand in ipairs(candidates) do
       local id = cand.kind=='reinforce' and cand.group or cand.card
       if cand.cost<=budget and (used[id] or 0)<cand.max then
@@ -614,7 +614,7 @@ local function chooseQuestion(c, ask)
   local options, best, bestV = {}, 1, -math.huge
   for i,opt in ipairs(ask.effect.options) do
     local v = 0
-    local closes
+    local closes = nil
     for _,e in ipairs(opt.effects or {}) do
       if e.kind=='setHealth' then
         for _,o in ipairs(c.protect) do
