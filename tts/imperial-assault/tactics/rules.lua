@@ -67,8 +67,8 @@ end
 -- w=, h=, damage=, strain=, conditions={...}, wounded=}}}}. o.figures: the same one figure at a time, with group= to put
 -- several in one group (each figure is its own group otherwise). o.mode: 'campaign' (the Rebels always activate first)
 -- or 'skirmish' (initiative passes each round). o.initiative: who activates first in round one. o.threat and
--- o.threatLevel: the threat track, raised by the threat level at the end of each round. o.allow: the doors and points
--- Imperial figures may interact with in a campaign ({['door-1']=true}); the mission script may change s.allow later.
+-- o.threatLevel: the threat track, raised by the threat level at the end of each round. o.allow: tokens Imperial figures
+-- may interact with in a campaign ({['terminal-1']=true}), and doors locked to them ({['door-1']=false}); the mission script may change s.allow later.
 function T.new(o)
   local s = {map=T.buildMap(o.map), round=o.round or 1, mode=o.mode or 'campaign', initiative=o.initiative or 'rebel',
     figures={}, order={}, groups={}, groupOrder={}, doors={}, tokens={}, tokenOrder={}, log={}, phase='activation',
@@ -117,11 +117,18 @@ local function livingIn(s, gid)
   for _,id in ipairs(s.groups[gid].figures) do if s.figures[id].alive then out[#out+1] = id end end
   return out
 end
+-- Groups of one side that may activate now. A group with more than one activation a round (a hero in a two-hero
+-- campaign) takes its second only once every other group of its side has had a first (Learn to Play).
 function T.readyGroups(s, side)
-  local out = {}
+  local out, live = {}, {}
   for _,gid in ipairs(s.groupOrder) do
     local g = s.groups[gid]
-    if g.side==side and g.used<g.activations and #livingIn(s, gid)>0 then out[#out+1] = gid end
+    if g.side==side and g.used<g.activations and #livingIn(s, gid)>0 then live[#live+1] = g end
+  end
+  for _,g in ipairs(live) do
+    local waits = false
+    for _,o in ipairs(live) do if o.used<g.used then waits = true end end
+    if not waits then out[#out+1] = g.id end
   end
   return out
 end
@@ -167,9 +174,10 @@ function T.surgeAbilities(f)
   return out
 end
 
--- May figure f use a second action to attack in the same activation? Only with Assault (keywords.assault).
+-- May figure f use a second action to attack in the same activation? Heroes may (Learn to Play: only heroes can use
+-- more than one action to attack); any other figure only with Assault (keywords.assault).
 function T.attacksAgain(f)
-  return (f.unit.keywords and f.unit.keywords.assault) == true
+  return isHero(f) or (f.unit.keywords and f.unit.keywords.assault) == true
 end
 
 -- Who figure id may attack: hostile figures in line of sight for a ranged attack; next to it for a melee attack, or
@@ -292,16 +300,16 @@ end
 -- Activations ------------------------------------------------------------------------------------------------------
 local endFigure
 
--- The status phase (R7): ready every card, then the end-of-round effects (the mission script's opts.endOfRound, where
--- it may deploy and reinforce; groups deployed then are ready for the next round), then threat rises by the threat
--- level, then the round counter goes up and the side with initiative starts.
+-- The status phase (R7), in the Learn to Play's order: threat rises by the threat level, every card is readied, then
+-- the mission script's opts.endOfRound runs for the deploy and reinforce step and the end-of-round effects (groups
+-- deployed then are ready for the next round), then the round counter goes up and the side with initiative starts.
 local currentOpts = {}
 local function statusPhase(s)
-  for _,gid in ipairs(s.groupOrder) do s.groups[gid].used = 0 end
   s.phase = 'status'
   log(s, {event='roundEnd', round=s.round})
-  if currentOpts.endOfRound then currentOpts.endOfRound(s, s.round) end
   if s.threatLevel then s.threat = (s.threat or 0)+s.threatLevel end
+  for _,gid in ipairs(s.groupOrder) do s.groups[gid].used = 0 end
+  if currentOpts.endOfRound then currentOpts.endOfRound(s, s.round) end
   s.phase = 'activation'
   s.round = s.round+1
   if s.mode=='skirmish' then s.initiative = opposite(s.initiative) end
@@ -370,12 +378,14 @@ function T.actionKey(a)
 end
 
 -- Who may interact with what (I4): Rebel figures with anything; Imperial figures in a skirmish with anything, and in a
--- campaign only with what the mission allows (s.allow). UNSURE: the skirmish half. Crates are taken by heroes (I2),
--- and by other figures only where the mission allows.
+-- campaign with doors (Learn to Play: any figure may open a door) unless the mission locks one to them
+-- (s.allow[id] = false), and with tokens only where the mission allows (s.allow[id] = true). UNSURE: the skirmish
+-- half. Crates are taken by heroes (I2, Learn to Play), and by other figures only where the mission allows.
 local function mayInteract(s, f, id, kind)
   if s.allow[id]==true then return true end
   if kind=='crate' then return T.isHero(f) end
-  return f.side=='rebel' or s.mode=='skirmish'
+  if f.side=='rebel' or s.mode=='skirmish' then return true end
+  return kind=='door' and s.allow[id]~=false
 end
 local function nextToSquare(s, f, x, y)
   for _,sq in ipairs(T.squaresOf(f)) do
@@ -689,6 +699,7 @@ function T.reinforce(s, gid, opts)
   local back
   for _,id in ipairs(g.figures) do if not s.figures[id].alive then back = s.figures[id] break end end
   if not back then return nil, 'the group is at full strength' end
+  if #livingIn(s, gid)==0 then return nil, 'nobody is left in the group: its card is back in the hand (deploy it again)' end
   local at, why = pointAt(s, opts)
   if not at then return nil, why end
   if opts.pay and (s.threat or 0)<(back.unit.reinforce or 0) then return nil, 'not enough threat' end

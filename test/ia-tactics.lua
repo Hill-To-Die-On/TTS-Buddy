@@ -121,15 +121,15 @@ end
 do -- large figures keep their shape, need room for every square, and can turn a quarter for a point (simplified)
   local big = grunt{size={2,2}}
   local r = T.reach(game(open(4,4), {fig('b','imperial',1,1,big)}), 'b', 1)
-  eq(count(r), 3); yes(r['2,1:2x2']); yes(r['1,2:2x2']); yes(r['2,2:2x2'])
+  eq(count(r), 2); yes(r['2,1:2x2']); yes(r['1,2:2x2']); eq(r['2,2:2x2'], nil, 'large figures never move diagonally (Learn to Play)')
   local gap = {rows={'....','....','#.##','....','....'}}
   local r2 = T.reach(game(gap, {fig('b','imperial',1,1,big)}), 'b', 20)
   eq(count(r2), 2, 'a 2x2 base cannot pass a gap one square wide')
   yes(T.reach(game(gap, {fig('a','imperial',1,1)}), 'a', 20)['1,5'], 'a small figure can')
   local long = grunt{size={2,1}}
   local r3 = T.reach(game(open(4,4), {fig('n','imperial',2,2,long)}), 'n', 1)
-  yes(r3['2,2:1x2']); yes(r3['2,1:1x2']); yes(r3['3,2:1x2']); yes(r3['3,1:1x2']); yes(r3['1,1:2x1'])
-  eq(count(r3), 12, 'eight shifts and four turns')
+  yes(r3['2,2:1x2']); yes(r3['2,1:1x2']); yes(r3['3,2:1x2']); yes(r3['3,1:1x2']); eq(r3['1,1:2x1'], nil, 'no diagonal shift')
+  eq(count(r3), 8, 'four shifts and four turns')
   local r4 = T.reach(game(open(4,4), {fig('n','imperial',1,1,long), fig('h','rebel',3,2)}), 'n', 1)
   eq(r4['2,2:2x1'], nil, 'cannot end with a square on a figure'); yes(r4['1,2:2x1'])
   local r5 = T.reach(game({rows={'..d.'}}, {fig('n','imperial',1,1,long)}), 'n', 2)
@@ -171,15 +171,20 @@ do -- two actions; moving twice is allowed; movement points last through the act
   must(T.act(s, {type='end'}))
   eq(s.active, nil); eq(s.groups.h.used, 1); eq(s.turn, 'imperial')
 end
-do -- one attack an activation
+do -- heroes may attack with both actions; any other figure once an activation (Learn to Play)
   local s = game(open(5,1), {fig('h','rebel',1,1,HERO), fig('e','imperial',5,1,grunt{health=99})})
   must(T.act(s, {type='activate', group='h', figure='h'}))
   yes(find(T.legal(s), 'attack', 'target', 'e'))
   must(T.act(s, {type='attack', target='e'}, {random=always(4)})) -- blue 4: 3 accuracy, 2 damage; black 4: an evade
   eq(s.pending, nil, 'no surges to spend'); eq(s.active.actions, 1)
-  eq(find(T.legal(s), 'attack'), nil, 'a second attack is not allowed')
-  no(T.act(s, {type='attack', target='e'}, {random=always(4)}))
-  yes(find(T.legal(s), 'move'))
+  yes(find(T.legal(s), 'attack', 'target', 'e'), 'a hero may attack again')
+  must(T.act(s, {type='attack', target='e'}, {random=always(4)}))
+  local i = game(open(5,1), {fig('e','imperial',1,1,grunt()), fig('h','rebel',5,1,HERO)}, {initiative='imperial'})
+  must(T.act(i, {type='activate', group='e', figure='e'}))
+  must(T.act(i, {type='attack', target='h'}, {random=always(4)})); eq(i.active.actions, 1)
+  eq(find(T.legal(i), 'attack'), nil, 'a second attack is not allowed')
+  no(T.act(i, {type='attack', target='h'}, {random=always(4)}))
+  yes(find(T.legal(i), 'move'))
 end
 do -- the activation ends by itself when there is nothing left to spend
   local s = game(open(5,1), {fig('h','rebel',1,1,HERO), fig('e','imperial',5,1,grunt{health=99})})
@@ -251,6 +256,18 @@ do -- a hero with two activations a round (the two-hero campaign rule, UNSURE) a
   eq(s.turn, 'rebel'); eq(s.round, 1); must(T.act(s, {type='activate', group='h', figure='h'})); must(T.act(s, {type='end'}))
   eq(s.round, 2)
 end
+do -- Learn to Play: a hero's second activation waits until every hero has had a first
+  local s = game(open(6,6), {fig('h','rebel',1,1,HERO,{activations=2}), fig('g','rebel',1,3,HERO), fig('a','imperial',6,1), fig('b','imperial',6,3)})
+  must(T.act(s, {type='activate', group='h', figure='h'})); must(T.act(s, {type='end'}))
+  must(T.act(s, {type='activate', group='a', figure='a'})); must(T.act(s, {type='end'}))
+  eq(s.turn, 'rebel')
+  eq(find(T.legal(s), 'activate', 'group', 'h'), nil, 'not before g has had its first')
+  yes(find(T.legal(s), 'activate', 'group', 'g'))
+  no(T.act(T.copy(s), {type='activate', group='h', figure='h'}), 'refused')
+  must(T.act(s, {type='activate', group='g', figure='g'})); must(T.act(s, {type='end'}))
+  must(T.act(s, {type='activate', group='b', figure='b'})); must(T.act(s, {type='end'}))
+  yes(find(T.legal(s), 'activate', 'group', 'h'), 'now h may take its second')
+end
 
 -- Interacting -------------------------------------------------------------------------------------------------
 do -- doors open by interacting from a square beside them
@@ -266,7 +283,9 @@ do -- doors open by interacting from a square beside them
   yes(seen, 'interacting with a token is reported for the mission script')
   local s2 = game(map, {fig('h','rebel',3,1,HERO), fig('e','imperial',1,1)}, {initiative='imperial'})
   must(T.act(s2, {type='activate', group='e', figure='e'}))
-  eq(find(T.legal(s2), 'interact', 'target', 'side'), nil, 'in a campaign Imperial figures open no door the mission does not allow')
+  yes(find(T.legal(s2), 'interact', 'target', 'side'), 'Learn to Play: any figure may open a door')
+  s2.allow = {side=false}
+  eq(find(T.legal(s2), 'interact', 'target', 'side'), nil, 'unless the mission locks it to Imperial figures')
   s2.allow = {side=true, t=true}
   yes(find(T.legal(s2), 'interact', 'target', 'side'), 'allowed')
   eq(find(T.legal(s2), 'interact', 'target', 't'), nil, 'diagonally past a closed door is not next to it')

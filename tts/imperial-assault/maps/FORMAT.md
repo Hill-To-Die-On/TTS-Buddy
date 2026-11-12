@@ -42,7 +42,7 @@ IAMap.define{
 | `.` | Open floor | Costs 1 to enter | Clear |
 | `d` | Difficult terrain | Costs 1 more to enter | Clear |
 | `b` | Blocking terrain | Can't enter | Blocked |
-| `x` | Impassable terrain | Can't enter | Clear |
+| `x` | Impassable terrain (a square; for a border between two squares, see impassable edges below) | Can't enter | Clear |
 | `#` | Not a square (outside the map, or solid) | Can't enter | Blocked |
 
 Anything not listed is an error, so a mistake is caught by the map test rather than played.
@@ -51,7 +51,8 @@ Anything not listed is an error, so a mistake is caught by the map test rather t
 
 - **Map edges.** The edge between a square and `#`, or the outside of the grid, is always a wall. You don't write those down.
 - **Walls** (`walls`) are written `'x,y S'`, where the side is `N`, `E`, `S` or `W` of that square. `'3,2 E'` and `'4,2 W'` are the same wall, and listing both is an error. A wall blocks movement and line of sight along that edge.
-- **Doors** (`doors`) sit on an edge in the same way: `{id, at='x,y S', colour}`. A closed door works like a wall. Opening one is game state, kept by the tactics engine, not in the map file.
+- **Impassable edges** (`impassable`) are written like walls, `{'9,6 S', '10,6 S'}`: the Learn to Play's dotted red border between two spaces, such as a railing or a ledge. Figures can't move across one, but the two squares stay adjacent and line of sight passes. An edge is a wall, an impassable edge or a door, never two of them.
+- **Doors** (`doors`) sit on an edge in the same way: `{id, at='x,y S', colour}`. A door wider than one square lists its edges, `at={'5,2 S', '6,2 S'}`, and opens and closes as one. A closed door works like a wall. Opening one is game state, kept by the tactics engine, not in the map file.
 
 Whether a figure may move or see diagonally past the corner of a wall is a rule, not map data, so the tactics engine decides it (see `../rules-coverage.md`).
 
@@ -78,4 +79,4 @@ Whether a figure may move or see diagonally past the corner of a wall is a rule,
 
 ## Checking a map
 
-`IAMap.validate(def)` lists every problem: rows of different lengths, unknown characters, walls or doors that aren't on a real edge or are listed twice, points that are off the map or on a square that can't be entered, and squares that can't be reached. `test/ia-maps.lua` runs it on every map in this folder. A square counts as reachable if a figure can walk to it from the entrance by orthogonal steps, with every door open and ignoring figures. A map that fails isn't loaded.
+`IAMap.validate(def)` lists every problem: rows of different lengths, unknown characters, walls, impassable edges or doors that aren't on a real edge or are listed twice, points that are off the map or on a square that can't be entered, and squares that can't be reached. `test/ia-maps.lua` runs it on every map in this folder. A square counts as reachable if a figure can walk to it from the entrance by orthogonal steps, with every door open and ignoring figures; impassable edges stop that walk. A map that fails isn't loaded.

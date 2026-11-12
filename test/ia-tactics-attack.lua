@@ -225,7 +225,8 @@ do -- Reach: a melee attack up to 2 spaces away, in sight
   local s = duel(w, 3); yes(find(T.legal(s), 'attack', 'target', 't'), 'two spaces away')
   s = duel(w, 4); eq(find(T.legal(s), 'attack'), nil, 'three is too far')
   s = duel(w, 3, nil, {{id='x', side='rebel', at={2,1}, unit=unit()}, {id='y', side='rebel', at={2,2}, unit=unit()}}, {map=open(7,2)})
-  yes(find(T.legal(s), 'attack', 'target', 'x')); yes(find(T.legal(s), 'attack', 'target', 't'), 'along the edge between two figures')
+  yes(find(T.legal(s), 'attack', 'target', 'x'))
+  eq(find(T.legal(s), 'attack', 'target', 't'), nil, 'the lines along the edge between two figures overlap (Learn to Play), so no sight')
 end
 do -- a group whose figures are all defeated is not offered again
   local s = T.new{map=open(4,1), figures={{id='h', side='rebel', at={1,1}, unit=unit{attack={type='melee', dice={'red'}, surges={}}}}, {id='e', side='imperial', at={2,1}, unit=unit{health=1, defence={'white'}}}, {id='f', side='imperial', at={4,1}, unit=unit()}}}

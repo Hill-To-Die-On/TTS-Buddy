@@ -33,8 +33,8 @@ Tests, all Lua suites run with Fengari:
 
 Maps are written in **Buddy's map format, `../maps/FORMAT.md`**, and read through its loader `IAMap`. `IATactics.buildMap` is a thin adapter: it takes a definition as given to `IAMap.define` (only `rows` is required) and builds the rules' own map. `IATactics.new{map=IAMap.maps['training-yard'], ...}` works as it is.
 
-Two additions the format does not have yet, written in its own notation, **proposed for FORMAT.md**:
-- `impassable = {'9,6 S', '10,6 S'}`: impassable edges, such as a railing or a ledge. They stop movement but not sight.
+Two additions this engine asked for are now in FORMAT.md and checked by `IAMap.validate`:
+- `impassable = {'9,6 S', '10,6 S'}`: impassable edges, such as a railing or a ledge. They stop movement but not sight, and the squares stay adjacent (Learn to Play).
 - A door's `at` may be a list, `{'5,2 S', '6,2 S'}`, for a door wider than one square.
 
 How the rules read a map:
@@ -55,46 +55,46 @@ IATactics.act(s, choices[1], {random=myRandom, endOfRound=missionEndOfRound})
 assert(IATactics.check(s) == nil)                          -- nil means the state is legal
 ```
 
-Choice types: `activate`, `move`, `spend`, `strain`, `attack`, `interact`, `rest`, `recover`, `special`, `surges`, `ordered`, `end` (described at the top of `rules.lua`). Also: `reach`, `sight`, `distance`, `adjacent`, `targets`, `place`, `deploy`, `reinforce`, `heroesDown`, `addGroup`, `point`, `copy`, `lastSide`. `random(n)` returns 1 to n. `endOfRound(s, round)` runs during the status phase, after cards are readied and before threat rises. `s.allow` lists what Imperial figures may interact with in a campaign.
+Choice types: `activate`, `move`, `spend`, `strain`, `attack`, `interact`, `rest`, `recover`, `special`, `surges`, `ordered`, `end` (described at the top of `rules.lua`). Also: `reach`, `sight`, `distance`, `adjacent`, `targets`, `place`, `deploy`, `reinforce`, `heroesDown`, `addGroup`, `point`, `copy`, `lastSide`. `random(n)` returns 1 to n. `endOfRound(s, round)` runs during the status phase, after threat rises and cards are readied (the Learn to Play's order), for the deploy and reinforce step and the end-of-round effects. `s.allow` lists the tokens Imperial figures may interact with in a campaign (`true`) and the doors a mission locks to them (`false`).
 
 ## Rules covered by passing tests
 
 Every rule id in `../rules-coverage.md` has a test in `test/ia-tactics-coverage.lua`, except R6 (Assault is tested in `test/ia-units.lua`), A9 (rerolls), A11 (attribute tests) and S1 to S4 (the mission layer). Beyond the list, the other suites cover:
 - **Movement**: hostile figures costing 1 more to enter and never charging for being next to them; walls, closed doors, impassable edges; Mobile and Massive; large figures sliding, turning, blocked by narrow gaps and figures.
-- **Line of sight**: walls crossed, grazed at their end, or run along; lines starting or ending on a wall; lines along edges and through corners of figures; round the inside corner of an L-shaped room; diagonal neighbours across a wall end; large targets partly in view; the quick wall test checked against the general one in 9,280 cases.
+- **Line of sight**: walls crossed, grazed at their end, or run along; lines starting or ending on a wall; lines along edges and through corners of figures; two lines that overlap never counting together; opposite target corners; round the inside corner of an L-shaped room; diagonal neighbours across a wall end; large targets partly in view; the quick wall test checked against the general one in 9,280 cases.
 - **Attacks**: every affordable set of surge abilities, costs over 1, pierce from the weapon and from surges, blast on every other adjacent figure, conditions only with damage, focus gained from a surge, heroes recovering strain with a surge.
 - **Legal choices**: every offered choice accepted and leaving a legal state, keys all different, illegal choices refused without changing anything; ten seeded skirmishes on two maps, random and aggressive, light and heavy, checked after every choice, with a seed replaying exactly.
 
-## UNSURE: our readings, to confirm
+## Our readings, and what the Learn to Play settled
 
-Where the coverage list marks a rule "check", or says nothing, this is what the rules do now.
+Where the coverage list marks a rule "check", or says nothing, this is what the rules do now. On 12 November 2026 the Learn to Play guide (cached from the mod) settled some of them: **settled** means it agrees with what the engine did; **changed** means the engine and its test were changed to match it; **open** still waits for the Rules Reference Guide, which is not cached yet.
 
-1. **Hostile figures and movement.** The original brief asked for extra cost for squares *next to* hostile figures. Imperial Assault (and the list, M8) charges 1 more to *enter* a hostile figure's square; a figure may pass through, and no figure ends on another. Being next to one costs nothing.
-2. **Diagonals (M6).** Refused when any wall touches the shared corner, even one that only ends there; and, by default, refused past a square the step could not enter (blocking, impassable, no square). `IATactics.RULES.diagonalPastTerrain = true` switches to the other reading, where only walls stop a diagonal. Figures never stop a diagonal step.
-3. **Impassable terrain (M5, L5)** stops movement, not sight. Counting spaces passes over it (G1 leaves this open).
-4. **Counting spaces (G1)** goes as a figure would move: round walls, closed doors and blocking terrain, and not diagonally past them; through figures and other terrain.
-5. **Sight lines touching figures (L4).** A line along the edge of a figure's or blocking square, or through its corner, is clear, even between two such squares, so three figures in a column do not block sight past them. This follows the rule literally; the consequence is surprising and worth checking first.
-6. **Sight lines touching walls** are blocked anywhere between their ends, including grazing the end of a wall. A line may start or end on a wall; it is judged as leaving or entering the figure's square from just inside the corner.
-7. **The two target corners (L1)** must share an edge of one target square.
-8. **Symmetry (L7) does not hold.** Corner to two corners is not reciprocal: on the yard, 4 of 91 sampled pairs see one way only (5,3 and 12,4; 5,3 and 3,6; 5,7 and 8,3; 7,6 and 9,8). From 7,6 the attacker's south-west corner lies west of the wall end at corner (7,6) and both lines pass under the wall; from 9,8 every pair of 7,6's corners includes that wall end. If the game means sight to be symmetric, the reading of L1 or of touching walls must change.
-9. **Adjacent figures always have sight** of each other unless a wall separates them (L6).
-10. **Reach (G3)** needs sight as well as 2 spaces.
-11. **Stunned (C3)** stops attacks and movement points; other actions are allowed.
-12. **Bleeding (C4)** strikes after each action, except the action that discards it.
-13. **Weakened (C5)** is 1 fewer surge attacking and 1 fewer block defending. The least certain condition.
-14. **Hidden (C2)** takes 2 off the accuracy of attacks against it, which does nothing to melee; a hidden attacker gains 1 surge and is then revealed.
-15. **What needs damage (A8):** stun, bleed, weaken and blast need at least 1 damage dealt; focus and recovering strain need only a hit.
-16. **Blast (A10)** hits every other figure next to the target, friend or foe, the attacker included.
-17. **Heroes recovering strain** with 1 surge is always open to heroes, once an attack.
-18. **Repeating actions (R5):** any action twice except attack, so rest and special actions too.
-19. **Wounded heroes (H2, H3)** keep their conditions and their strain (up to the wounded endurance), and keep two actions. A withdrawn hero leaves the map.
-20. **Two-hero campaigns**: a group may have two activations a round; sides alternate between them. Whether each of two heroes really activates twice is to confirm.
-21. **Large figures (M12, L8)**, simplified: they slide a square at a time keeping their shape, each square making a legal step, paying the extra costs once if any square entered is difficult or holds a hostile figure; a 2 by 1 base can turn a quarter about one of its squares for 1 point. Sight from and to any of their squares.
-22. **Massive** is treated like Mobile for movement: no extra costs, may pass through figures and blocking terrain, may not stop there. Pushing is not modelled.
-23. **Interacting (I2 to I4)**: Rebel figures with anything; crates by heroes; Imperial figures in a campaign only with what the mission allows (`s.allow`), and in a skirmish with anything (that half UNSURE). Crates are taken (removed); terminals and tokens are reported to the mission.
-24. **Terminals that block** (`blocks=true`): no figure may enter, sight passes over.
-25. **Deploying (D1, D2, D5)**: figures go on the free squares nearest the point, counted as spaces are, ties north then west. A group deployed in the activation phase waits for the next round; one deployed in the end-of-round effects is ready for it.
-26. **The Imperial Officer's order** is our reading of the card: another friendly figure within 2 spaces moves at once with movement points equal to its speed.
+1. **Hostile figures and movement. Settled.** Entering a hostile figure's square costs 1 more; friendly figures cost nothing extra; no figure ends its move on another. Being next to one costs nothing.
+2. **Diagonals (M6). Open.** The guide allows diagonal moves but says nothing of corners. Refused when any wall touches the shared corner, even one that only ends there; and, by default, refused past a square the step could not enter (blocking, impassable, no square). `IATactics.RULES.diagonalPastTerrain = true` switches to the other reading. Figures never stop a diagonal step.
+3. **Impassable terrain (M5, L5). Settled, one part open.** An impassable border stops movement, the squares on either side stay adjacent, and sight passes. Whether counting spaces passes over it (G1) is open.
+4. **Counting spaces (G1). Open.** Goes as a figure would move: round walls, closed doors and blocking terrain, and not diagonally past them; through figures and other terrain.
+5. **Sight lines touching figures (L4). Partly changed.** The guide's two lines may not overlap, so two lines from one corner along the same grid line never count together: a figure straight between two others now blocks, and so do three in a column (the first draft let the lines along their edges through). Whether a line that only touches a figure's or blocking square is clear is still open.
+6. **Sight lines touching walls. Open.** Blocked anywhere between their ends, including grazing the end of a wall. A line may start or end on a wall; it is judged as leaving or entering the figure's square from just inside the corner.
+7. **The two target corners (L1). Changed.** Any two different corners of one target square, opposite corners included, as long as the two lines do not overlap. The first draft wanted two corners on one edge; `IATactics.RULES.sightCornersShareEdge = true` brings it back.
+8. **Symmetry (L7). Open, better.** Under the new L1, 2 of 91 sampled pairs on the yard see one way only (5,3 and 3,6; 5,7 and 8,3), down from 4. Both turn on lines grazing a wall end (reading 6).
+9. **Adjacent figures always have sight** of each other unless a wall separates them (L6). **Open.**
+10. **Reach (G3)** needs sight as well as 2 spaces. **Open.**
+11. **Stunned (C3)** stops attacks and movement points; other actions are allowed. **Open.**
+12. **Bleeding (C4)** strikes after each action, except the action that discards it. **Open.**
+13. **Weakened (C5)** is 1 fewer surge attacking and 1 fewer block defending. **Open**, and the least certain.
+14. **Hidden (C2)** takes 2 off the accuracy of attacks against it; a hidden attacker gains 1 surge and is then revealed. **Open.**
+15. **What needs damage (A8). Settled.** Conditions from surges, and Blast, need the target to suffer at least 1 damage. Focus, recovering strain and recovering damage need only a hit (that half open).
+16. **Blast (A10). Settled.** Every figure (and object) next to the targeted square, friend or foe, the attacker included. Objects are not modelled.
+17. **Heroes recovering strain** with 1 surge is always open to heroes, once an attack. **Open.** The guide confirms Recover removes damage or strain; Imperial cards' recover surges now heal damage (`heal`).
+18. **Repeating actions (R5). Changed.** Any two actions, the same one twice included, but only heroes may attack twice; other figures attack once unless they have Assault.
+19. **Wounded heroes (H2, H3). Settled.** A wounded hero discards strain past its wounded endurance and keeps the normal activation rules (two actions). A withdrawn hero leaves the map and never activates again. Whether conditions stay on wounding is open.
+20. **Two-hero campaigns. Changed.** Each hero may have two activation tokens (a reward card gives them); a hero's second activation waits until every hero has had a first. Sides still alternate.
+21. **Large figures (M12, L8). Changed.** They no longer move diagonally. They slide a square at a time keeping their shape, paying the extra costs once if any square entered is difficult or holds a hostile figure; a 2 by 1 base turns a quarter about one of its squares for 1 point, keeping half its squares (settled). Sight from and to any single square (settled).
+22. **Massive** is treated like Mobile for movement: no extra costs, may pass through figures and blocking terrain, may not stop there. Pushing is not modelled. **Open.**
+23. **Interacting (I1 to I4). Changed.** Any figure may open a door, Imperial figures included, unless the mission locks it (`s.allow[door] = false`, as Aftermath does); crates by heroes only (settled); tokens as the mission says, so Imperial figures only with `s.allow[token] = true`. In a skirmish anyone may (open). Crates are taken (removed); terminals and tokens are reported to the mission.
+24. **Terminals that block** (`blocks=true`): no figure may enter, sight passes over. **Open.**
+25. **Deploying (D1 to D5). Partly settled.** Figures go on the free squares nearest the point, the point's own square included (settled); ties north then west are ours. Deploying and reinforcing happen in the status phase after threat rises (changed; see R7), and those groups are ready next round. A group whose last figure is defeated cannot be reinforced: its card goes back to the hand (changed). When a group deployed by a mission event in the activation phase may first activate is open.
+26. **The Imperial Officer's order. Settled** against the card: in a campaign another friendly figure within 2 spaces may interrupt to perform a move, so it gains movement points equal to its speed. The skirmish version (2 movement points) is not built.
 
 Not covered yet: pushing, Cleave, rerolls (so Squad Training and Targeting Computer), attribute tests (A11), hero abilities, class and command cards, hazardous terrain, and every card ability marked `implemented=false` in `units.lua`.
 
