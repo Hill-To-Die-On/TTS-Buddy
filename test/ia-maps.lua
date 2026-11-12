@@ -39,6 +39,24 @@ eq(M.edge(m, 2, 2, 3, 2), 'door:gate'); eq(M.edge(m, 3, 2, 2, 2), 'door:gate', '
 eq(M.reachable(m, 1, 1)['5,1'], nil, 'with the door shut the far side is out of reach')
 assert(M.reachable(m, 1, 1, {open={gate=true}})['5,1'], 'and in reach once it opens')
 local ok = pcall(M.load, sealed); assert(not ok, 'a map with problems is not loaded')
+-- Impassable edges (the Learn to Play: a dotted red border between spaces; no movement across it, but the squares stay
+-- adjacent and sight passes) and doors wider than one square.
+assert(mentions(problems(base{impassable={'3,1 E'}}), 'map edge'), 'an impassable edge on the map edge')
+assert(mentions(problems(base{walls={'1,1 E'}, impassable={'2,1 W'}}), 'already listed'), 'an edge is a wall or impassable, not both')
+local railed = base{rows={'.....', '.....', '.....'}, impassable={'2,1 E', '2,2 E'}}
+eq(#problems(railed), 0, 'a railing with a gap')
+local rm = M.load(railed)
+eq(M.edge(rm, 2, 1, 3, 1), 'impassable'); eq(M.edge(rm, 3, 2, 2, 2), 'impassable', 'either way round')
+eq(M.edge(rm, 2, 3, 3, 3), nil, 'the gap is open')
+local fenced = base{rows={'.....', '.....', '.....'}, impassable={'2,1 E', '2,2 E', '2,3 E'}}
+assert(mentions(problems(fenced), 'cannot be reached'), 'impassable edges stop movement, so they can cut a map in two')
+local wide = base{rows={'.....', '.....', '.....'}, walls={'2,1 E'}, doors={{id='gate', at={'2,2 E', '2,3 E'}}}}
+eq(#problems(wide), 0, 'a door two squares wide')
+local wm = M.load(wide)
+eq(M.edge(wm, 2, 2, 3, 2), 'door:gate'); eq(M.edge(wm, 2, 3, 3, 3), 'door:gate', 'both edges are the one door')
+eq(M.reachable(wm, 1, 1)['5,1'], nil, 'shut'); assert(M.reachable(wm, 1, 1, {open={gate=true}})['5,1'], 'open')
+eq(#wm.doors.gate.edges, 2, 'the door knows both its edges')
+assert(mentions(problems(base{doors={{id='g', at={}}}}), 'door g'), 'a wide door needs at least one edge')
 print('Imperial Assault map format tests passed')
 
 -- Every map in the folder.

@@ -1,8 +1,8 @@
 -- Imperial Assault tactics against the rules coverage list (tts/imperial-assault/rules-coverage.md): one test per rule
 -- id, on the list's own test positions. 'yard' is the practice map tts/imperial-assault/maps/training-yard.lua.
 -- Rules marked "check" there are tested as we read them; the README lists our readings.
--- Not covered here: R6 (no extra-attack ability is built), A9 (rerolls), A11 (attribute tests) and S1 to S4 (the
--- mission script layer, which is not part of the tactics).
+-- Not covered here: A9 (rerolls), A11 (attribute tests) and S1 to S4 (the mission layer: see test/ia-missions.lua).
+-- R6's heroes are tested with R5 below; Assault is in test/ia-units.lua.
 dofile('tts/imperial-assault/maps/map.lua')
 dofile('tts/imperial-assault/maps/training-yard.lua')
 for _,f in ipairs({'dice','units','map','sight','rules'}) do dofile('tts/imperial-assault/tactics/'..f..'.lua') end
@@ -57,7 +57,15 @@ do -- R4 and R5: two actions; moving twice and resting twice allowed; a second a
   local r = game(line(10), {fig('h','rebel',1,1,HERO,{strain=3, damage=5}), fig('e','imperial',10,1)})
   activate(r, 'h'); must(T.act(r, {type='rest'})); must(T.act(r, {type='rest'})); eq(r.figures.h.damage, 0, 'rest twice')
   local a = game(line(4), {fig('h','rebel',1,1,HERO), fig('e','imperial',4,1,unit{health=99})})
-  activate(a, 'h'); must(attack(a, 'e', {4, 6})); no(T.act(a, {type='attack', target='e'}, {random=script({4, 6})}), 'a second attack')
+  activate(a, 'h'); must(attack(a, 'e', {4, 6})); must(attack(a, 'e', {4, 6}), 'R6: a hero may attack with both actions')
+  local b = game(line(4), {fig('e','imperial',1,1,unit{health=99}), fig('h','rebel',4,1,HERO)}, {initiative='imperial'})
+  activate(b, 'e'); must(attack(b, 'h', {4, 6})); no(T.act(b, {type='attack', target='h'}, {random=script({4, 6})}), 'R6: any other figure only once')
+end
+do -- R7, the Learn to Play's order: threat rises first, so the same status phase can spend it (5 + 2 = 7, deploy for 6)
+  local s = game(YARD, {fig('h','rebel',1,4,HERO), fig('i','imperial',12,4)}, {threat=5, threatLevel=2})
+  local opts = {endOfRound=function(st) assert(T.deploy(st, {id='st', unit='stormtrooper', point='green', pay=true})) end}
+  activate(s, 'h'); endTurn(s); activate(s, 'i'); must(T.act(s, {type='end'}, opts))
+  eq(s.threat, 1); yes(s.groups.st, 'deployed in the status phase'); eq(s.groups.st.used, 0, 'and ready for round 2')
 end
 do -- R7: ready every card, threat gains the threat level, the round goes up
   local s = game(YARD, {fig('h','rebel',1,4,HERO), fig('i','imperial',7,1)}, {threat=2, threatLevel=3})
@@ -67,7 +75,7 @@ end
 do -- R8: the mission script is told of the end of each round, once, during the status phase
   local s = game(YARD, {fig('h','rebel',1,4,HERO), fig('i','imperial',7,1)}, {threat=0, threatLevel=1})
   local fired = {}
-  local opts = {endOfRound=function(st, round) fired[#fired+1] = round; eq(st.phase, 'status'); eq(st.threat, round-1, 'before the threat rises') end}
+  local opts = {endOfRound=function(st, round) fired[#fired+1] = round; eq(st.phase, 'status'); eq(st.threat, round, 'after the threat rises') end}
   for _=1,3 do
     must(T.act(s, T.legal(s)[1], opts)); must(T.act(s, {type='end'}, opts))
     must(T.act(s, T.legal(s)[1], opts)); must(T.act(s, {type='end'}, opts))
@@ -170,7 +178,9 @@ do -- L7 (check): symmetry for small figures, over every pair in a sample of the
     if ab~=ba then asymmetric[#asymmetric+1] = table.concat(spots[i], ',')..' and '..table.concat(spots[j], ',') end
   end end
   print('L7: '..pairs_..' pairs on the yard, '..#asymmetric..' not symmetric'..(#asymmetric>0 and (': '..table.concat(asymmetric, '; ')) or ''))
-  eq(table.concat(asymmetric, '; '), '5,3 and 12,4; 5,3 and 3,6; 5,7 and 8,3; 7,6 and 9,8', 'the pairs that are not symmetric')
+  -- Under the Learn to Play's reading (any two corners, no overlapping lines) two of the first draft's four pairs
+  -- become symmetric (5,3 and 12,4; 7,6 and 9,8); two remain.
+  eq(table.concat(asymmetric, '; '), '5,3 and 3,6; 5,7 and 8,3', 'the pairs that are not symmetric')
 end
 do -- L8: a large attacker may trace from any of its squares
   local m = {rows=line(6,3).rows, walls={'1,1 S', '2,1 S', '3,1 S', '4,1 S'}}
@@ -323,7 +333,7 @@ do -- I3: the red terminal (which no one may stand on) is used from beside it, a
   eq(T.reach(s, 'h', 1)['10,2'], nil, 'the terminal blocks its square')
   activate(s, 'h'); must(T.act(s, {type='interact', target='terminal-red'})); eq(last(s, 'interact').token, 'terminal-red')
 end
-do -- I4: Imperial figures interact only where the mission allows
+do -- I4: Imperial figures interact with tokens and crates only where the mission allows (doors: see test/ia-tactics.lua)
   local s = game(YARD, {fig('h','rebel',1,4,HERO), fig('st','imperial',4,7,'stormtrooper')}, {initiative='imperial'})
   activate(s, 'st'); eq(find(T.legal(s), 'interact', 'target', 'crate-5,7'), nil, 'refused')
   s.allow['crate-5,7'] = true; yes(find(T.legal(s), 'interact', 'target', 'crate-5,7'), 'allowed by the mission')
@@ -347,6 +357,11 @@ do -- D3 and D4: reinforcing a defeated stormtrooper for 2 threat; never past th
   T.harm(s, s.figures['st-2'], 3)
   eq(T.reinforce(s, 'st', {point='green', pay=true}), 'st-2'); eq(s.threat, 0); eq(s.figures['st-2'].alive, true); eq(s.figures['st-2'].damage, 0)
   eq(T.check(s), nil)
+  -- Learn to Play: when a group's last figure is defeated its card goes back to the hand, so the group is not reinforced
+  local w = game(YARD, {fig('h','rebel',1,4,HERO)}, {threat=10})
+  T.deploy(w, {id='o', unit='officer', point='green'})
+  T.harm(w, w.figures['o-1'], 3)
+  no(T.reinforce(w, 'o', {point='green', pay=true}), 'D3: a group with nobody left'); eq(w.threat, 10)
 end
 do -- D5: deployed in the activation phase, a group waits for the next round; deployed at the end of the round, it is ready
   local s = game(YARD, {fig('h','rebel',1,4,HERO), fig('i','imperial',12,4)})

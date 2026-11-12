@@ -61,12 +61,18 @@ function M.validate(def)
     seen[key] = true
   end
   for _,at in ipairs(def.walls or {}) do edge(at, 'wall') end
+  for _,at in ipairs(def.impassable or {}) do edge(at, 'impassable edge') end
   local doorIds = {}
   for _,d in ipairs(def.doors or {}) do
     if type(d)~='table' or type(d.id)~='string' then bad('a door needs an id') else
       if doorIds[d.id] then bad('door id '..d.id..' is used twice') end
       doorIds[d.id] = true
-      edge(d.at, 'door '..d.id)
+      if type(d.at)=='table' then
+        if #d.at==0 then bad('door '..d.id..' lists no edges') end
+        for _,at in ipairs(d.at) do edge(at, 'door '..d.id) end
+      else
+        edge(d.at, 'door '..d.id)
+      end
     end
   end
   local entrance = nil
@@ -91,7 +97,7 @@ function M.validate(def)
   return problems
 end
 
--- A loaded map: squares[y][x] is the terrain name (nil for no square), edges[key] is 'wall' or 'door:<id>'.
+-- A loaded map: squares[y][x] is the terrain name (nil for no square), edges[key] is 'wall', 'impassable' or 'door:<id>'.
 function M.load(def, skipCheck)
   if not skipCheck then
     local problems = M.validate(def)
@@ -106,10 +112,19 @@ function M.load(def, skipCheck)
     local x, y, side = parseEdge(at); local x2, y2 = neighbour(x, y, side)
     m.edges[edgeKey(x, y, x2, y2)] = 'wall'
   end
+  for _,at in ipairs(def.impassable or {}) do
+    local x, y, side = parseEdge(at); local x2, y2 = neighbour(x, y, side)
+    m.edges[edgeKey(x, y, x2, y2)] = 'impassable'
+  end
   for _,d in ipairs(def.doors or {}) do
-    local x, y, side = parseEdge(d.at); local x2, y2 = neighbour(x, y, side)
-    m.edges[edgeKey(x, y, x2, y2)] = 'door:'..d.id
-    m.doors[d.id] = {id=d.id, colour=d.colour, a={x, y}, b={x2, y2}}
+    local door = {id=d.id, colour=d.colour, edges={}}
+    for _,at in ipairs(type(d.at)=='table' and d.at or {d.at}) do
+      local x, y, side = parseEdge(at); local x2, y2 = neighbour(x, y, side)
+      m.edges[edgeKey(x, y, x2, y2)] = 'door:'..d.id
+      door.edges[#door.edges+1] = {a={x, y}, b={x2, y2}}
+    end
+    door.a, door.b = door.edges[1].a, door.edges[1].b
+    m.doors[d.id] = door
   end
   for _,p in ipairs(def.points or {}) do
     local x, y = parseAt(p.at)
@@ -125,7 +140,7 @@ end
 
 -- The terrain of a square, or nil if there is no square there.
 function M.square(m, x, y) return m.squares[y] and m.squares[y][x] end
--- What lies between two orthogonally adjacent squares: nil (open), 'wall', 'edge' (the map edge) or 'door:<id>'.
+-- What lies between two orthogonally adjacent squares: nil (open), 'wall', 'impassable', 'edge' (the map edge) or 'door:<id>'.
 function M.edge(m, x, y, x2, y2)
   if math.abs(x-x2)+math.abs(y-y2)~=1 then error('not orthogonal neighbours', 2) end
   if not M.square(m, x, y) or not M.square(m, x2, y2) then return 'edge' end

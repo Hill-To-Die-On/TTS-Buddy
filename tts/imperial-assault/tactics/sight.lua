@@ -2,8 +2,9 @@
 -- Lua 5.2 compatible. Trust: drafted; the rules are from memory, in our own words, with UNSURE marking our choices.
 --
 -- LINE OF SIGHT, as we read the game:
---   The attacker picks one corner of a square it stands in and traces two straight lines to two corners of one of
---   the target's squares that share an edge. If both lines are clear, the attacker has line of sight.
+--   The attacker picks one corner of a square it stands in and traces two straight lines to two different corners of
+--   one of the target's squares; the lines may not overlap (Learn to Play; T.RULES.sightCornersShareEdge brings back
+--   the first draft, which wanted two corners on one edge). If both lines are clear, the attacker has line of sight.
 --   A line is blocked by:
 --   * a wall (or closed door, or the map edge) that it crosses, runs along, or even touches between its two ends,
 --     such as grazing the end of a wall;
@@ -173,6 +174,16 @@ function T.adjacent(s, aid, bid)
   return false
 end
 
+-- May the two lines from corner p to target corners q and r count together? They must not overlap (p, q and r in one
+-- straight line, a line of no length aside), and under the first draft's reading q and r must share an edge (apart
+-- is how far apart the two corners are round the square: 1 or 3 for an edge, 2 for opposite corners).
+local function pairAllowed(p, q, r, apart)
+  if T.RULES.sightCornersShareEdge and apart==2 then return false end
+  local ax, ay, bx, by = q[1]-p[1], q[2]-p[2], r[1]-p[1], r[2]-p[2]
+  if (ax==0 and ay==0) or (bx==0 and by==0) then return true end
+  return ax*by-ay*bx~=0
+end
+
 -- Line of sight from figure aid to figure bid. Returns true and the lines used ({from={x,y}, to={{x,y},{x,y}}}),
 -- or false.
 function T.sight(s, aid, bid)
@@ -193,10 +204,11 @@ function T.sight(s, aid, bid)
         local cs = corners(sb[1], sb[2])
         local ok = {}
         for i,q in ipairs(cs) do ok[i] = clear(p, q) end
-        for i=1,4 do
-          local j = i%4+1
-          if ok[i] and ok[j] then return true, {from={p[1], p[2]}, to={{cs[i][1], cs[i][2]}, {cs[j][1], cs[j][2]}}} end
-        end
+        for i=1,3 do for j=i+1,4 do
+          if ok[i] and ok[j] and pairAllowed(p, cs[i], cs[j], j-i) then
+            return true, {from={p[1], p[2]}, to={{cs[i][1], cs[i][2]}, {cs[j][1], cs[j][2]}}}
+          end
+        end end
       end
     end
   end

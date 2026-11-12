@@ -2,7 +2,9 @@
 
 Notes for the orchestrating session to fold into `docs/imperial-assault.md`. Everything here comes from the cached save of **Imperial Assault 3D** (Workshop 1595192931): its scripts, object names, descriptions and positions. It's in Buddy's own words, and nothing from the books or images is stored.
 
-**The big finding:** the mod has never been loaded on this PC. Only its save file was downloaded. None of its 1,553 assets are in TTS's caches: no map models or textures, no card or tile images, and none of the five PDFs. So nothing that lives in an image or a PDF can be read offline: rules text, mission texts, card abilities, or the shapes of map tiles. One live load (TTS caches everything it shows) would make all of it readable, for viewing only.
+**The big finding:** on 11 November none of the key files were cached: no PDFs, no Aftermath map, no card images. Nothing that lives in an image or a PDF could be read offline: rules text, mission texts, card abilities or the shapes of map tiles.
+
+**Correction, 12 November.** The first count said none of the 1,553 assets were cached. That was wrong: the file names in TTS's cache put the numeric ugc id directly before the hash, and the matcher picked up the wrong 40 characters. Counted properly, 84 assets were cached before The User loaded the mod. 335 of 1,555 were cached just after the load. See "Update after the live load" below.
 
 ## The plan's questions
 
@@ -73,3 +75,21 @@ The table has 143 top-level objects; 1,579 counting everything inside bags and d
   - the unit cards' speed, costs and abilities.
 - **Or, with the user's OK,** fetch those few files from the mod's own links. Downloads need the user's explicit permission, so none was made.
 - **Driving the mod as Black:** calling the threat and round functions, loading a map from the story card, and whether the campaign log can be filled in by script.
+
+## Update after the live load (12 November)
+
+The User loaded the mod in TTS on the host, which cached 335 of the save's 1,555 assets. Now cached:
+- Learn to Play, and both unnamed PDFs;
+- the deployment card sheets for every Core Set unit;
+- most of the table's own models.
+
+Still missing:
+- **the Rules Reference Guide and Legends of the Alliance.** They are other states of the Learn to Play PDF object, so they cache only once that object is switched to them;
+- **the Aftermath map model and its tile models**, which cache when the story card's button loads the map;
+- **the flat Aftermath image** in the Maps bag.
+
+**The two unnamed PDFs**, viewed, neither is the Campaign Guide:
+- `26245a` (three pages) is the mod's own guide to its on-screen controls.
+- `c80a66` (two pages) is a map sheet for one extra mission.
+
+The Campaign Guide is not in the mod. But the Learn to Play guide prints Aftermath's whole mission entry, so the mission script was drafted from it after all: see `imperial-assault-live-load.md`.

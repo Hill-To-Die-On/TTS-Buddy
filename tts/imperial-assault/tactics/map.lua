@@ -167,7 +167,10 @@ function T.square(s, x, y) return s.map.squares[key(x, y)] end
 --   diagonalPastTerrain (M6): false, the default, refuses a diagonal step (moving or counting) past a square that the
 --   step could not enter itself, so neither orthogonal route between the two squares is open; true allows it, and
 --   only walls then stop a diagonal.
-T.RULES = T.RULES or {diagonalPastTerrain=false}
+--   sightCornersShareEdge (L1): false, the default and the Learn to Play's reading, lets the two sight lines go to any
+--   two different corners of a target square, as long as they do not overlap; true is the first draft's reading, two
+--   corners on one edge.
+T.RULES = T.RULES or {diagonalPastTerrain=false, sightCornersShareEdge=false}
 
 -- A square that a step of this mode may not enter: off the map always; blocking or impassable terrain for movement
 -- (Mobile and Massive figures are let through elsewhere); blocking terrain for counting spaces.
@@ -337,9 +340,10 @@ local function steps(s, f, x, y, w, h, occ, free, prep)
     if not free then cost = cost+(extraTerrain and 1 or 0)+(extraHostile and 1 or 0) end
     out[#out+1] = {x=nx, y=ny, w=nw, h=nh, cost=cost}
   end
+  local large = w>1 or h>1
   for _,d in ipairs(DIRECTIONS) do
     local dx, dy = d[1], d[2]
-    local okAll = true
+    local okAll = not (large and dx~=0 and dy~=0) -- Learn to Play: a large figure cannot move diagonally
     for _,sq in ipairs(T.footprint(x, y, w, h)) do
       if not canMove(prep, sq[1], sq[2], dx, dy) then okAll = false break end
     end

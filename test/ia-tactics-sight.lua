@@ -83,9 +83,18 @@ end
 do -- a wall right across
   eq(sees({rows=open(6,3).rows, walls={'3,1 E', '3,2 E', '3,3 E'}}, {1,2}, {6,2}), false)
 end
-do -- one figure in between in an open room does not block: the lines run along its edges
-  eq(sees(open(6,6), {1,3}, {6,3}, {{3,3}}), true)
-  eq(sees(open(6,6), {1,3}, {6,3}, {{3,2}, {3,3}, {3,4}}), true, 'three in a column still leave the edges between them (UNSURE)')
+do -- one figure straight in between blocks: the only clear lines run along its edge, from one corner to two corners
+   -- on the same grid line, and such lines overlap (Learn to Play). The first draft let them count.
+  eq(sees(open(6,6), {1,3}, {6,3}, {{3,3}}), false)
+  eq(sees(open(6,6), {1,3}, {6,3}, {{3,2}, {3,3}, {3,4}}), false, 'nor do three in a column leave a way between them')
+  eq(sees(open(6,6), {1,3}, {6,4}, {{3,3}}), true, 'one row over, the lines pass along its edge without overlapping')
+end
+do -- the two lines may go to opposite corners of the target square (Learn to Play: any two different corners). With
+   -- figures on 3,2 and 3,4, only the target's opposite corners are both in clear view from 1,1.
+  eq(sees(open(6,6), {1,1}, {5,4}, {{3,2}, {3,4}}), true, 'opposite corners')
+  T.RULES.sightCornersShareEdge = true
+  eq(sees(open(6,6), {1,1}, {5,4}, {{3,2}, {3,4}}), false, 'the first draft wanted two corners on one edge')
+  T.RULES.sightCornersShareEdge = false
 end
 do -- a corridor one square wide
   local corridor = open(6,1)
