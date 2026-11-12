@@ -29,7 +29,7 @@ do -- the mission against its grid, and its agenda card
 end
 
 do -- the rules
-  local c = M.rule(B, 'attack-caches'); eq(c.by, 'imperial'); eq(c.health.threatLevel, 2); eq(c.defencePer.die, 'black'); eq(c.defencePer.per, 'adjacent Rebel figure')
+  local c = M.rule(B, 'attack-caches'); eq(c.by, 'imperial'); eq(c.health.threatLevel, 2); eq(c.defencePer.die, 'black'); eq(c.defencePer.side, 'rebel', 'a die for each adjacent Rebel figure')
   local bar = M.rule(B, 'barricades'); eq(bar.as, 'impassable'); eq(#bar.tokens, 4)
   local d = M.rule(B, 'attack-doors'); eq(d.by, 'imperial'); eq(d.health, 5); eq(list(d.defence), 'black')
   eq(M.rule(B, 'door-no-block').side, 'rebel'); eq(M.rule(B, 'imperial-first').side, 'imperial')

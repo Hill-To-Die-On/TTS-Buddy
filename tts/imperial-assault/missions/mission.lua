@@ -316,13 +316,35 @@ function M.validate(m, units, grid)
       for _,k in ipairs({'unless', 'keepIf', 'if'}) do
         if r[k] then local why = checkPredicate(r[k], n, 'rule '..r.id..' '..k); if why then return why end end
       end
-      if r.defencePer and (type(r.defencePer)~='table' or not (r.defencePer.die=='black' or r.defencePer.die=='white') or not r.defencePer.per) then
-        return 'rule '..r.id..': defencePer needs a die (black or white) and per' end
+      -- defencePer, allow and bonus go to the tactics engine as they are (IATactics.addObject, s.allow, addBonus).
+      if r.defencePer and (type(r.defencePer)~='table' or not (r.defencePer.die=='black' or r.defencePer.die=='white')
+          or not (r.defencePer.side=='rebel' or r.defencePer.side=='imperial')) then
+        return 'rule '..r.id..': defencePer needs a side (rebel or imperial) and a die (black or white)' end
       if r.block~=nil and type(r.block)~='number' then return 'rule '..r.id..': block must be a number' end
       if type(r.except)=='table' and not n.tokens[r.except.carrier or ''] then return 'rule '..r.id..': except carrier names no token' end
       for k,v in pairs(r.allow or {}) do
-        local ok = type(v)=='boolean' or type(v)=='string' or (type(v)=='table' and (v.carrier==nil or n.tokens[v.carrier]))
-        if not ok then return 'rule '..r.id..': allow '..tostring(k)..' must be true, false, a side table, a figure id or {carrier=token}' end
+        local ok = type(v)=='boolean'
+        if type(v)=='table' then
+          if v.carrier~=nil then ok = n.tokens[v.carrier]~=nil
+          elseif v.figures~=nil then
+            ok = type(v.figures)=='table' and next(v.figures)~=nil
+            for id,on in pairs(type(v.figures)=='table' and v.figures or {}) do if type(id)~='string' or on~=true then ok = false end end
+          else
+            ok = next(v)~=nil
+            for side,on in pairs(v) do if not ((side=='rebel' or side=='imperial') and type(on)=='boolean') then ok = false end end
+          end
+        end
+        if not ok then return 'rule '..r.id..': allow '..tostring(k)..' must be true, false, a side table ({imperial=false}), {figures={id=true}} or {carrier=token}' end
+      end
+      if r.bonus~=nil then
+        local b = r.bonus
+        local ok = type(b)=='table' and type(b.target)=='string'
+        local any = false
+        for k,v in pairs(type(b)=='table' and b or {}) do
+          if k=='damage' or k=='accuracy' or k=='surge' or k=='pierce' then any = true; if type(v)~='number' then ok = false end
+          elseif not (k=='target' or k=='side' or k=='attacker' or k=='unless') then ok = false end
+        end
+        if not (ok and any) then return 'rule '..r.id..': bonus needs a target and damage, accuracy, surge or pierce (as IATactics.addBonus takes them)' end
       end
     end)()
     if fieldWhy then return fieldWhy end

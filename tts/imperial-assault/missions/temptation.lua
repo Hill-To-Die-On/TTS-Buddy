@@ -53,7 +53,7 @@ IAMissions.temptation = {
       text='Eight Rebel mission tokens in Diala\'s play area stand for her inner strength. Each status phase she discards one, then tests Insight and discards one more if she fails.'},
     -- allow opens the door to Diala alone.
     {id='chamber-door-locked', kind='locked', to='all', doors={'chamber-door'}, except='diala',
-      allow={['chamber-door']='diala'},
+      allow={['chamber-door']={figures={diala=true}}},
       text='The Holocron Chamber door is locked to every figure except Diala.'},
     {id='wounds-drain',
       text='When any hero is wounded, Diala discards one token for each activation token that hero has.'},

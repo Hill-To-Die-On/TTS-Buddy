@@ -63,7 +63,7 @@ do -- the tactics engine can set the starting position up
   end
   local s = T.new{map=IAMap.maps.temptation, threat=0, threatLevel=P.setup.threatLevel, groups=groups, allow=M.rule(P, 'chamber-door-locked').allow}
   eq(T.check(s), nil, 'a legal starting position')
-  eq(s.allow['chamber-door'], 'diala', 'the door opens to Diala alone')
+  eq(s.allow['chamber-door'].figures.diala, true, 'the door opens to Diala alone')
 end
 
 local function fresh() return M.new(P) end

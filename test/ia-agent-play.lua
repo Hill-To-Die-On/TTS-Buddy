@@ -133,7 +133,7 @@ eq(p.tracker.history[#p.tracker.history].on, 'destroyed')
 local g = fresh(nil, function() return 3 end)
 put(g, 'fenn', 4, 6); put(g, 'probeDroid-1', 2, 6)
 act(g, function(c) return c.type=='activate' and c.figure=='fenn' end)
-eq(g.s.figures['terminal-3'].unit.block, 1, 'guarded')
+eq(g.s.figures['terminal-3'].unit.block, 2, 'its fixed block and 1 more, guarded')
 act(g, function(c) return c.type=='attack' and c.target=='terminal-3' end)
 while g.s.pending do act(g, function(c) return c.type=='surges' or c.type=='reroll' end) end
 eq(g.s.figures['terminal-3'].damage, 2)

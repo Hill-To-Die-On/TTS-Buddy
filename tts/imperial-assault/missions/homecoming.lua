@@ -60,7 +60,7 @@ IAMissions.homecoming = {
       allow={['west-door']=false, ['east-door']=false, ['south-door']=false},
       text='Every door is locked to every figure.'},
     -- allow names the one figure the tactics state lets use it.
-    {id='terminal', kind='interact', target='terminal-1', by='luke', actions=1, allow={['terminal-1']='luke'},
+    {id='terminal', kind='interact', target='terminal-1', by='luke', actions=1, allow={['terminal-1']={figures={luke=true}}},
       text='Luke may interact with the terminal to open every door at once. No other figure may use it.'},
     -- if counts the Imperial figures in the Garage on the table (IAMission.attach). Buddy reports the escape as an
     -- escaped fact for Luke.

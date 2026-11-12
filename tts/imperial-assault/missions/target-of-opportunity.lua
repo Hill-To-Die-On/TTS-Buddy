@@ -76,7 +76,7 @@ IAMissions['target-of-opportunity'] = {
     {id='saboteurs-incapacitated', kind='incapacitate', who=SABOTEURS, actions=1, active=false,
       text='A Saboteur who would be defeated is incapacitated instead, and takes only 1 action when activated.'},
     -- bonus: the tactics engine adds it (an attack bonus against one target).
-    {id='saboteurs-door-surge', kind='modify', figure=SABOTEURS, bonus={surges=1, against='archive-door', unless='incapacitated'},
+    {id='saboteurs-door-surge', kind='modify', figure=SABOTEURS, bonus={target='archive-door', surge=1, unless='incapacitated'},
       active=false,
       text='While a Saboteur who is not incapacitated attacks the Archive door, add 1 surge to the results.'},
   },

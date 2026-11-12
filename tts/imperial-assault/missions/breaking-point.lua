@@ -66,7 +66,7 @@ IAMissions['breaking-point'] = {
 
   rules = {
     {id='attack-caches', kind='attackable', target='cache', by='imperial', health={threatLevel=2}, defence={'black'},
-      defencePer={die='black', per='adjacent Rebel figure'},
+      defencePer={side='rebel', die='black'},
       text='The Rebel mission tokens are supply caches. An Imperial figure may attack one: health twice the threat level, and one black defence die for each Rebel figure next to it.'},
     {id='barricades', kind='terrain', tokens={'barricade-1', 'barricade-2', 'barricade-3', 'barricade-4'}, as='impassable',
       text='The neutral mission tokens are barricades: impassable terrain.'},
