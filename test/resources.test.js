@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   GB, Strain, defaultResources, gbText, hardwareLine, measureHardware, modelNeed, nvidiaSmiArgs, nvidiaSmiCommand,
-  parseNvidiaSmi, planBudget, runCommand, startTableWatch,
+  parseNvidiaSmi, planBudget, processorLine, runCommand, startTableWatch,
 } from '../src/resources.js';
 
 const MiB = 2 ** 20;
@@ -195,12 +195,68 @@ test('the table watch reports two slow answers in a row while a model is thinkin
 test('the table watch stays quiet for a quick table and counts a failed answer by its time', async () => {
   let now = 0;
   let pings = 0;
-  const quick = startTableWatch({ ping: async () => { pings++; now += 50; }, now: () => now, intervalMs: 0 });
+  const quick = startTableWatch({ ping: async () => { pings++; now += 50; }, now: () => now, intervalMs: 0, cpus: () => cpuTimes(0, 0) });
   await new Promise(resolve => setTimeout(resolve, 20));
-  assert.deepEqual(await quick.stop(), { slow: false, answers: pings });
+  assert.deepEqual(await quick.stop(), { slow: false, answers: pings, busy: false });
   assert.ok(pings > 2);
 
   const timedOut = startTableWatch({ ping: async () => { now += 5000; throw Error('Table response timed out'); }, now: () => now, intervalMs: 0 });
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal((await timedOut.stop()).slow, true);
+});
+
+// Processor load: a short sample at start-up and in the table watch. A busy processor rules out a large local model.
+const cpuTimes = (busy, idle) => [{ times: { user: busy * 0.8, nice: 0, sys: busy * 0.2, idle, irq: 0 } }];
+function fakeCpus(...readings) {
+  let at = 0;
+  return () => readings[Math.min(at++, readings.length - 1)];
+}
+
+test('Buddy samples processor load at start-up beside the graphics reading', async () => {
+  const waits = [];
+  const hardware = await measureHardware({
+    run: fakeRun(busyCard).run, command: 'nvidia-smi', ...system,
+    cpus: fakeCpus(cpuTimes(0, 0), cpuTimes(75, 25)), wait: async ms => { waits.push(ms); },
+  });
+  assert.deepEqual(hardware.processor, { busy: 0.75 });
+  assert.deepEqual(waits, [1000], 'a one-second sample');
+  const quick = await measureHardware({ run: fakeRun(busyCard).run, command: 'nvidia-smi', ...system, processorMs: 0, cpus: assert.fail });
+  assert.equal(quick.processor, null, 'a graphics-only reading takes no processor sample');
+  const flat = await measureHardware({ run: fakeRun(busyCard).run, command: 'nvidia-smi', ...system, cpus: fakeCpus(cpuTimes(5, 5)), wait: async () => {} });
+  assert.equal(flat.processor, null, 'no time passed, so no reading');
+});
+
+test('a busy processor rules out a large model but not a small one', () => {
+  const busy = { ...measured(20), processor: { busy: 0.9 } };
+  const plan = planBudget(busy);
+  assert.equal(plan.processorBusy, true);
+  assert.equal(plan.fits(2.5e9), true);
+  assert.equal(plan.fits(9e9), false, 'over 6 GB is large');
+  assert.equal(plan.heavy(9e9), true);
+  assert.equal(planBudget({ ...measured(20), processor: { busy: 0.84 } }).fits(9e9), true, 'under 85% is not busy');
+  assert.equal(planBudget({ graphics: null, problem: 'x', system: measured(20).system, processor: { busy: 0.9 } }).fits(5 * GB), true);
+  assert.equal(processorLine({ busy: 0.934 }),
+    'The processor is at 93% over the last second, so Buddy won\'t use a local model over 6 GB, which would slow the game down.');
+  assert.equal(hardwareLine(measured(20), defaultResources, []),
+    '24 GB graphics card, 20 GB free. Buddy keeps 3 GB free for Tabletop Simulator and Windows, so it can load a model of up to 16 GB.', 'no processor reading, no change');
+});
+
+test('the table watch reports a processor that stays busy while a model is thinking', async () => {
+  let now = 0;
+  const high = startTableWatch({
+    ping: async () => { now += 1000; }, now: () => now, intervalMs: 0,
+    cpus: fakeCpus(cpuTimes(0, 0), cpuTimes(90, 10), cpuTimes(180, 20), cpuTimes(270, 30)),
+  });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const verdict = await high.stop();
+  assert.equal(verdict.slow, false);
+  assert.equal(verdict.busy, true);
+
+  now = 0;
+  const once = startTableWatch({
+    ping: async () => { now += 1000; }, now: () => now, intervalMs: 0,
+    cpus: fakeCpus(cpuTimes(0, 0), cpuTimes(90, 10), cpuTimes(100, 100), cpuTimes(190, 110), cpuTimes(200, 200)),
+  });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal((await once.stop()).busy, false, 'one busy reading at a time is not sustained');
 });

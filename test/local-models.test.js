@@ -739,3 +739,188 @@ test('a pinned model is unloaded at the end only if it was not loaded when Buddy
   mockServers(t, {});
   assert.equal(await pinnedRelease({ model: pinned, baseUrl: ollama }), undefined, 'Buddy could not tell, so it leaves the model alone');
 });
+
+// Choosing from live resources (docs/resource-awareness.md, "How a model is chosen"). Among models that need loading,
+// the game's tested models come first, then the larger (stronger) ones that fit.
+test('among models to load that fit, the larger ones come first after the tested ones', async t => {
+  const logs = [];
+  mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [
+      { ...model, name: 'llama3.2:3b', size: 2000000000 }, { ...model, name: 'qwen3:14b', size: 9000000000 }, model,
+    ] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [ollama + '/api/generate']: () => ({ response: '{"choice":"A"}' }),
+  });
+  await selectLocalPlayer({ hardware: freeCard(20), resources: defaultResources, report: line => logs.push(line), confirmDownload: async () => false });
+  assert.deepEqual(logs.filter(line => line.startsWith('Testing ')), [
+    'Testing Ollama qwen3:14b on a sample turn.',
+    `Testing Ollama ${defaultModel} on a sample turn.`,
+    'Testing Ollama llama3.2:3b on a sample turn.',
+  ]);
+});
+
+// Processor load: a busy processor rules out a large local model, so a smaller one (or an assistant) is used.
+test('with the processor busy at start-up a large model is passed over for a smaller one', async t => {
+  const logs = [];
+  const generated = [];
+  const requests = mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [{ ...model, name: 'qwen3:14b', size: 9000000000 }, model] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [ollama + '/api/generate']: body => {
+      generated.push(body.model);
+      return { response: '{"choice":"B"}' };
+    },
+    [lmStudio + '/api/v1/models']: () => ({ models: [{ ...bigModel, type: 'llm' }] }),
+    [lmStudio + '/v1/chat/completions']: () => assert.fail('the loaded large model is not asked while the processor is busy'),
+  });
+  const player = await selectLocalPlayer({
+    hardware: { ...freeCard(20), processor: { busy: 0.95 } }, resources: defaultResources, report: line => logs.push(line), confirmDownload: assert.fail,
+  });
+  assert.equal(player.label, `Ollama ${defaultModel}`);
+  assert.deepEqual(generated, [defaultModel]);
+  assert.equal(asked(requests).filter(({ url }) => url.startsWith(lmStudio)).length, 0);
+  assert.equal(logs.filter(line => line === 'The processor is at 95% over the last second, so Buddy won\'t use a local model over 6 GB, which would slow the game down.').length, 1, logs.join('\n'));
+});
+
+test('a large model that keeps the processor busy while it thinks is dropped, and a small one is kept', async t => {
+  const logs = [];
+  mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [{ ...model, name: 'qwen3:14b', size: 9000000000 }, model] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [ollama + '/api/generate']: () => ({ response: '{"choice":"B"}' }),
+  });
+  const player = await selectLocalPlayer({
+    hardware: freeCard(20), resources: defaultResources, report: line => logs.push(line), confirmDownload: assert.fail,
+    watchTable: () => ({ stop: async () => ({ slow: false, answers: 3, busy: true }) }),
+  });
+  assert.equal(player.label, `Ollama ${defaultModel}`);
+  assert.ok(logs.includes('Buddy won\'t use Ollama qwen3:14b: the processor stayed above 85% while it was thinking, so it is too heavy for this PC right now.'), logs.join('\n'));
+});
+
+// Replacing another app's model (docs/resource-awareness.md, "Making room"). Buddy only offers: the unload happens
+// when the launcher runs the offer, which it does only with the player's permission. All fakes.
+const codexModel = { ...bigModel, loaded_instances: [{ id: 'codex-27b', config: { context_length: 32768 } }] };
+function replaceServers(t, { chat = okChat } = {}) {
+  const state = { freed: false };
+  const requests = mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [lmStudio + '/api/v1/models']: () => ({ models: [codexModel, lmModel] }),
+    [lmStudio + '/api/v1/models/unload']: body => {
+      if (body.instance_id === 'codex-27b') state.freed = true;
+      return { instance_id: body.instance_id };
+    },
+    [lmStudio + '/api/v1/models/load']: body => ({ status: 'loaded', instance_id: body.model === lmModel.key ? 'buddy-4b' : 'codex-27b-again' }),
+    [lmStudio + '/v1/chat/completions']: chat,
+  });
+  const select = logs => selectLocalPlayer({
+    hardware: busyCard, resources: defaultResources, report: line => logs.push(line), confirmDownload: assert.fail, pull: assert.fail,
+    measure: async () => (state.freed ? freeCard(13) : busyCard), sleep: async () => {},
+  });
+  const calls = () => requests.filter(({ url }) => /\/(load|unload|chat\/completions)$/.test(url))
+    .map(({ url, body }) => url.replace(/^http:\/\/127\.0\.0\.1:\d+/, '') + ' ' + (body.instance_id ?? body.model ?? ''));
+  return { requests, select, calls, state };
+}
+
+test('another app\'s model that takes the room is offered for replacement, and nothing is unloaded until Buddy runs the offer', async t => {
+  const logs = [];
+  const { select, calls } = replaceServers(t);
+  const selected = await select(logs);
+  assert.equal(selected.refused, true);
+  assert.equal(selected.choose, undefined, 'not a player yet');
+  assert.deepEqual(calls(), [], 'nothing was unloaded, loaded or asked');
+  assert.deepEqual([selected.replace.provider, selected.replace.name, selected.replace.label], ['LM Studio', 'qwen3.5-27b', 'LM Studio qwen3-4b-instruct-2507']);
+
+  const player = await selected.replace.run({ report: line => logs.push(line) });
+  assert.equal(player.label, 'LM Studio qwen3-4b-instruct-2507');
+  assert.deepEqual(calls(), ['/api/v1/models/unload codex-27b', '/api/v1/models/load qwen3-4b-instruct-2507', '/v1/chat/completions buddy-4b']);
+  assert.ok(logs.includes('Buddy unloaded qwen3.5-27b from LM Studio to make room for LM Studio qwen3-4b-instruct-2507.'), logs.join('\n'));
+});
+
+test('when Buddy stops it reloads the model it unloaded, with the provider\'s own call, once', async t => {
+  const logs = [];
+  const { requests, select } = replaceServers(t);
+  const player = await (await select([])).replace.run({ report: () => {} });
+  await player.release(line => logs.push(line));
+  await player.restore({ report: line => logs.push(line), permitted: true });
+  await player.restore({ report: line => logs.push(line), permitted: true });
+  const reloads = requests.filter(({ url, body }) => url.endsWith('/models/load') && body.model === 'qwen3.5-27b').map(({ body }) => body);
+  assert.deepEqual(reloads, [{ model: 'qwen3.5-27b', context_length: 32768 }], 'reloaded once, with the context it had');
+  assert.deepEqual(logs, [
+    'Buddy unloaded qwen3-4b-instruct-2507 from LM Studio to free graphics memory.',
+    'Buddy reloaded qwen3.5-27b in LM Studio, as it was before Buddy started.',
+  ]);
+});
+
+test('without the saved setting Buddy asks before it reloads, and leaves the model unloaded without a yes', async t => {
+  for (const [answer, reloaded] of [[undefined, false], ['', false], ['y', true]]) {
+    const logs = [];
+    const questions = [];
+    const { requests, select } = replaceServers(t);
+    const player = await (await select([])).replace.run({ report: () => {} });
+    const ask = answer === undefined ? undefined : async question => { questions.push(question); return answer; };
+    await player.restore({ report: line => logs.push(line), permitted: false, ask });
+    assert.equal(requests.some(({ url, body }) => url.endsWith('/models/load') && body.model === 'qwen3.5-27b'), reloaded, String(answer));
+    if (ask) assert.deepEqual(questions, ['Buddy unloaded qwen3.5-27b from LM Studio when it started. Reload it now? [y/N] ']);
+    assert.deepEqual(logs, [reloaded
+      ? 'Buddy reloaded qwen3.5-27b in LM Studio, as it was before Buddy started.'
+      : 'Buddy left qwen3.5-27b unloaded. Load it again in LM Studio if another app needs it.']);
+  }
+});
+
+test('if the replacement fails its sample turn, Buddy unloads its own model and reloads the other app\'s straight away', async t => {
+  const logs = [];
+  const { select, calls } = replaceServers(t, { chat: () => chatReply('A') });
+  const selected = await select(logs);
+  assert.equal(await selected.replace.run({ report: line => logs.push(line) }), undefined);
+  assert.deepEqual(calls().filter(call => /load/.test(call)), [
+    '/api/v1/models/unload codex-27b', '/api/v1/models/load qwen3-4b-instruct-2507', '/api/v1/models/unload buddy-4b', '/api/v1/models/load qwen3.5-27b',
+  ]);
+  assert.ok(logs.includes('Buddy reloaded qwen3.5-27b in LM Studio, because LM Studio qwen3-4b-instruct-2507 could not be used.'), logs.join('\n'));
+});
+
+test('an Ollama model another app loaded is replaced and reloaded through Ollama\'s own calls', async t => {
+  const logs = [];
+  const gemma = { name: 'gemma3:27b', model: 'gemma3:27b', size: 17000000000, details: { family: 'gemma3' } };
+  let freed = false;
+  const generated = [];
+  mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [gemma, model] }),
+    [ollama + '/api/ps']: () => ({ models: freed ? [] : [gemma] }),
+    [ollama + '/api/generate']: body => {
+      generated.push(body);
+      if (body.keep_alive === 0) freed = true;
+      return { response: '{"choice":"B"}' };
+    },
+  });
+  const selected = await selectLocalPlayer({
+    hardware: freeCard(2), resources: defaultResources, report: line => logs.push(line), confirmDownload: assert.fail,
+    measure: async () => (freed ? freeCard(18) : freeCard(2)), sleep: async () => {},
+  });
+  assert.deepEqual([selected.replace.provider, selected.replace.name, selected.replace.label], ['Ollama', 'gemma3:27b', `Ollama ${defaultModel}`]);
+  const player = await selected.replace.run({ report: line => logs.push(line) });
+  assert.equal(player.label, `Ollama ${defaultModel}`);
+  assert.deepEqual(generated[0], { model: 'gemma3:27b', keep_alive: 0 });
+  await player.restore({ report: line => logs.push(line), permitted: true });
+  assert.deepEqual(generated.at(-1), { model: 'gemma3:27b' }, 'an empty request loads it again');
+  assert.ok(logs.includes(`Buddy unloaded gemma3:27b from Ollama to make room for Ollama ${defaultModel}.`), logs.join('\n'));
+  assert.ok(logs.includes('Buddy reloaded gemma3:27b in Ollama, as it was before Buddy started.'), logs.join('\n'));
+});
+
+test('no replacement is offered when unloading would not make room, or the model is in Unsloth Studio', async t => {
+  mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [{ ...model, name: 'qwen3:14b', size: 9000000000 }] }),
+    [ollama + '/api/ps']: () => ({ models: [{ name: 'llama3.2:1b', size: 1000000000 }] }),
+  });
+  const small = await selectLocalPlayer({ hardware: freeCard(1), resources: defaultResources, confirmDownload: assert.fail });
+  assert.equal(small?.replace, undefined, 'a 1 GB model makes too little room for a 9 GB one');
+
+  mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [unsloth + '/v1/models']: () => ({ data: [{ id: 'unsloth/big-GGUF', loaded: true }] }),
+    [unsloth + '/v1/chat/completions']: () => chatReply('A'),
+  });
+  const unslothOnly = await selectLocalPlayer({ hardware: freeCard(1), resources: defaultResources, confirmDownload: assert.fail });
+  assert.equal(unslothOnly?.replace, undefined);
+});

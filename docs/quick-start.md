@@ -11,6 +11,7 @@ If you have the personal-use MVP ZIP, start with its `START HERE.txt` and use th
 - Close other TTS external editors and Buddy instances. One program can listen on port 39998 at a time.
 - No local model, or not enough room for one? Start with `--assistant` to let a desktop assistant such as Claude or Codex choose Buddy's moves on your own subscription. It hasn't been tried with a real assistant yet. See [desktop assistants](desktop-assistants.md).
 - Keep graphics memory free for the game. When Buddy starts with a local model it measures what the PC can spare and says so in one line. It keeps 3 GB of graphics memory free for Tabletop Simulator and Windows, and only loads or uses a model that leaves that much. If there isn't room, it tells you what is loaded and suggests unloading it or starting with `--baseline`. If the game gets slow while you play, Buddy pauses and says why. Type `resume` when things are running smoothly again. See [resource awareness](resource-awareness.md).
+- Another app's model in the way? If a model another app loaded (in Ollama or LM Studio) leaves no room and no desktop assistant is connected, Buddy can unload it and load one that fits, but only with your permission. It asks first, naming the model. To allow it without the question, start with `start-buddy.cmd --may-unload-models`, set `TTS_BUDDY_MAY_UNLOAD=1`, or answer `always` once. When Buddy stops it reloads that model, or asks first if you only said yes for that time. See [making room](resource-awareness.md#making-room).
 
 | Provider | Setup |
 | --- | --- |

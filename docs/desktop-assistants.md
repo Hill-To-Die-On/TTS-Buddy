@@ -65,11 +65,14 @@ Built on 11 November 2026. No real assistant has been connected yet, so everythi
 
 **How Buddy chooses its player.** It says which it chose and why, in one line:
 1. What was asked for: `--baseline`, `--assistant` or `TTS_BUDDY_MODEL`.
-2. A local model that fits and passes its sample turn.
+2. A local model that fits without unloading anything and passes its sample turn.
 3. An assistant that is already connected.
-4. The rules-based player.
+4. A local model that fits once another app's model is unloaded, only with the player's permission (built 12 November 2026, see [making room](resource-awareness.md#making-room)).
+5. The rules-based player.
 
-Buddy no longer stops when no local model can be used. It carries on down that list. A game can be marked as needing an assistant, and Buddy then waits for one to connect. Signal Run and Flamme Rouge accept any player.
+Buddy no longer stops when no local model can be used. It carries on down that list. An assistant comes before unloading another app's model because it costs the PC no graphics memory and leaves the other app alone. When Buddy picks it for that reason, it says "because no local model fits without unloading another app's model, and one is connected". A busy processor also rules out a large local model, which can leave the assistant as the best player. A game can be marked as needing an assistant, and Buddy then waits for one to connect. Signal Run and Flamme Rouge accept any player.
+
+When Buddy ends up with the rules-based player, a second line says how to connect an assistant: "To let a desktop assistant such as Claude or ChatGPT play instead, start Buddy with --assistant and connect it through the tool helper (node src\brain-mcp.js) or the question page. See docs/desktop-assistants.md."
 
 **When an assistant goes quiet or answers wrongly.** After 60 seconds without an answer, or an answer that wasn't one of the letters, Buddy pauses and says so. Type `resume` to ask again, or `baseline` to finish the game with the rules-based player.
 

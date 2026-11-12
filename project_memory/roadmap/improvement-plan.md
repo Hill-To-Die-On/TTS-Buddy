@@ -61,7 +61,7 @@ The private 0.1.0 ZIP contains the exact runtime and save that finished a script
 - [x] Workshop tables · Attach Buddy to a loaded Workshop table at runtime and recognise it from a table profile, starting with Flamme Rouge. #post-mvp <!-- rm:workshop-attach-survey -->
 - [ ] Workshop tables · Survey a table Buddy has no profile for, with the player confirming the mapping. #post-mvp <!-- rm:workshop-survey-unknown-table -->
 - [x] Resources · Check graphics and system memory before using a local model, keep a reserve for the game and Windows, and pause when the table slows down. #post-mvp <!-- rm:resource-awareness -->
-- [ ] Resources · Check the reserve, the slow-table pause and model unloading with Tabletop Simulator running. #post-mvp <!-- rm:resource-awareness-live -->
+- [ ] Resources · Check the reserve, the slow-table pause, model unloading, making room by replacing another app's model (and reloading it) and the 85% processor threshold with Tabletop Simulator running. #post-mvp <!-- rm:resource-awareness-live -->
 - [x] Models · Benchmark models against the rules-based Buddy in Flamme Rouge. #post-mvp <!-- rm:model-benchmark -->
 - [ ] Models · Give the model a preview of each option in Flamme Rouge. The rules-based Buddy now beats "always the biggest card" after tuning. #post-mvp <!-- rm:flamme-rouge-stronger-player -->
 - [ ] Workshop tables · Show on the table when Buddy isn't connected, and don't offer the race buttons until it is. #post-mvp <!-- rm:workshop-buddy-connected -->

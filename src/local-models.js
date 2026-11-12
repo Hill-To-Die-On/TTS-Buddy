@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { chooseChatModel, chooseOllama, pickChat, pickOllama, signalRunSampleTurns } from './player.js';
 import {
-  GB, defaultResources, gbText, hardwareLine, noFitLine, noRoomAdvice, pinnedLines, planBudget, skipLine, slowCallMs,
-  systemShortText,
+  defaultResources, gbText, hardwareLine, highProcessorLoad, largeModelBytes, modelNeed, noFitLine, noRoomAdvice, pinnedLines,
+  planBudget, processorLine, skipLine, slowCallMs, systemShortText,
 } from './resources.js';
 import { explainChat, explainOllama } from './tutor.js';
 
@@ -16,7 +17,7 @@ const unsloth = 'http://127.0.0.1:8888';
 const contextLength = 2048;
 // The cautious fixed rule, only for a PC where graphics memory can't be measured (docs/resource-awareness.md).
 // GB is 2^30 bytes, as in every message, so "over 6 GB" means what Buddy says.
-const maxModelBytes = 6 * GB;
+const maxModelBytes = largeModelBytes;
 const probeTimeout = 60_000;
 const unloadTimeout = 15_000;
 const withTimeout = timeoutMs => (timeoutMs ? { timeoutMs } : {});
@@ -65,6 +66,59 @@ async function unloadLmStudio(instanceId, key) {
   return true;
 }
 
+// A model another app loaded, unloaded only with the player's permission to make room (docs/resource-awareness.md,
+// "Making room"), and reloaded the same way: with the provider's own calls.
+async function unloadEntry(entry, lmStudioKey) {
+  if (entry.provider === 'LM Studio') {
+    for (const id of entry.instances) await unloadLmStudio(id, lmStudioKey);
+    return;
+  }
+  await unloadOllama(entry.key);
+}
+
+async function reloadEntry(entry, lmStudioKey) {
+  if (entry.provider === 'LM Studio') {
+    const loaded = await request(lmStudio + '/api/v1/models/load', {
+      body: { model: entry.key, ...(entry.contextLength && { context_length: entry.contextLength }) }, key: lmStudioKey, timeout: probeTimeout,
+    });
+    if (loaded?.status !== 'loaded') throw Error('model did not load');
+    return;
+  }
+  // Ollama loads a model on a request with no prompt.
+  await request(ollama + '/api/generate', { body: { model: entry.key }, timeout: probeTimeout });
+}
+
+// Puts back a model Buddy unloaded to make room, at most once. When Buddy stops it reloads it with the player's
+// permission (the saved setting) or after a yes; now() reloads it at once, when the replacement could not be used.
+function restorer(entry, lmStudioKey) {
+  let done = false;
+  const reload = async (say, why) => {
+    try {
+      await reloadEntry(entry, lmStudioKey);
+      say(`Buddy reloaded ${entry.name} in ${entry.provider}, ${why}.`);
+    } catch (error) {
+      say(`Buddy could not reload ${entry.name} in ${entry.provider} (${problem(error)}). Load it again there yourself if another app needs it.`);
+    }
+  };
+  const restore = async ({ report: say = () => {}, permitted = false, ask } = {}) => {
+    if (done) return;
+    done = true;
+    let yes = permitted === true;
+    if (!yes && ask) {
+      const answer = await ask(`Buddy unloaded ${entry.name} from ${entry.provider} when it started. Reload it now? [y/N] `);
+      yes = /^(y|yes)$/i.test(String(answer ?? '').trim());
+    }
+    if (yes) await reload(say, 'as it was before Buddy started');
+    else say(`Buddy left ${entry.name} unloaded. Load it again in ${entry.provider} if another app needs it.`);
+  };
+  restore.now = async (say, why) => {
+    if (done) return;
+    done = true;
+    await reload(say, why);
+  };
+  return restore;
+}
+
 // One release per model Buddy loaded. It runs at most once and reports what happened in one line.
 function releaser(name, provider, unload) {
   let done = false;
@@ -99,16 +153,15 @@ const knownSize = size => Number.isFinite(size) && size > 0;
 const smallEnough = size => knownSize(size) && size <= maxModelBytes;
 
 // Preference among the models that fit: one the player already has loaded (the Ollama default first, then
-// LM Studio, then Unsloth Studio), then the models this game has been tested with (best first, from its resources
-// block, which a later benchmark will fill), then the Ollama default, then LM Studio's copy of it, then the rest,
-// smaller first.
+// LM Studio, then Unsloth Studio), then the models this game has been tested with (best first, from its game
+// memory), then the rest, larger first, because a larger model is usually the stronger player. Between models of
+// the same size, the Ollama default comes first, then LM Studio's copy of it.
 function rank(candidate, testedModels = []) {
   if (!candidate.needsLoad) return candidate.loadedRank;
   const tested = testedModels.indexOf(candidate.name);
-  if (tested >= 0) return 1 + tested / 1000;
-  if (candidate.name === defaultModel) return 2;
-  return candidate.defaultCopy ? 2.5 : 3;
+  return tested >= 0 ? 1 + tested / 1000 : 2;
 }
+const sameSizePreference = candidate => (candidate.name === defaultModel ? 0 : candidate.defaultCopy ? 1 : 2);
 
 function ollamaCandidate(model, size, loaded = false) {
   return {
@@ -190,11 +243,20 @@ function pullOllama(model) {
 
 // Models already in memory in any provider, with names safe to print.
 const plainName = value => String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 100);
+// Each keeps what its provider needs to unload and reload it: the model's own name (key), LM Studio's instance ids
+// and the context it was loaded with.
 function loadedModels(ollamaLoaded = [], lmModels = [], unslothModels = []) {
+  const contextOf = entry => entry.loaded_instances.map(item => Number(item?.config?.context_length)).find(value => Number.isInteger(value) && value > 0);
   return [
-    ...ollamaLoaded.map(entry => ({ provider: 'Ollama', name: plainName(entry?.name ?? entry?.model), size: Number(entry?.size) || 0 })),
+    ...ollamaLoaded.map(entry => ({
+      provider: 'Ollama', name: plainName(entry?.name ?? entry?.model), key: entry?.name ?? entry?.model, size: Number(entry?.size) || 0,
+    })),
     ...lmModels.filter(entry => entry?.loaded_instances?.some(item => item?.id))
-      .map(entry => ({ provider: 'LM Studio', name: plainName(entry.key), size: Number(entry.size_bytes) || 0 })),
+      .map(entry => ({
+        provider: 'LM Studio', name: plainName(entry.key), key: entry.key, size: Number(entry.size_bytes) || 0,
+        instances: entry.loaded_instances.map(item => item?.id).filter(id => typeof id === 'string' && id),
+        contextLength: contextOf(entry),
+      })),
     ...unslothModels.filter(entry => entry?.loaded === true).map(entry => ({ provider: 'Unsloth Studio', name: plainName(entry.id), size: 0 })),
   ].filter(entry => entry.name);
 }
@@ -212,10 +274,15 @@ const refused = Object.freeze({ refused: true });
 // - watchTable: starts timing the table's answers while a model takes its sample turns (decision 8), and returns
 //   { stop() } that resolves to { slow }.
 // - sampleTurns: the game's sample turns, each a lettered question with its best answer.
+//
+// It never unloads a model it did not load. When no model can be used and another app's model takes the room a
+// model would need, the result (refused or not) carries replace: { provider, name, label, run() }. The launcher
+// runs it only with the player's permission: run() unloads that model, loads the one named by label and returns
+// the player, whose restore() puts the other app's model back when Buddy stops.
 export async function selectLocalPlayer({
   report = () => {}, progress = () => () => {}, confirmDownload, pull = pullOllama,
   lmStudioKey, unslothKey, hardware = null, resources = defaultResources, measure, watchTable,
-  sampleTurns = signalRunSampleTurns,
+  sampleTurns = signalRunSampleTurns, sleep = delay,
 } = {}) {
   const [ollamaModels, ollamaLoaded, lmModels, unslothModels] = await Promise.all([
     inventory('Ollama', ollama + '/api/tags', 'models', undefined, report),
@@ -248,7 +315,20 @@ export async function selectLocalPlayer({
     if (model.loaded === true && textModel(model.id)) candidates.push(unslothCandidate(model, unslothKey));
   }
 
+  // A busy processor rules out a large model (docs/resource-awareness.md). Buddy says so once.
+  let processorSaid = false;
+  const sayProcessor = plan => {
+    if (processorSaid || !plan.processorBusy) return;
+    processorSaid = true;
+    report(processorLine(plan.hardware.processor));
+  };
+  const attempted = new Set();
+
+  const order = (a, b) => rank(a, resources?.testedModels) - rank(b, resources?.testedModels) ||
+    (a.needsLoad && b.needsLoad ? b.size - a.size : 0) || sameSizePreference(a) - sameSizePreference(b);
+
   async function tryModel(candidate) {
+    attempted.add(candidate);
     report('Testing ' + candidate.label + ' on a sample turn.');
     const stop = progress();
     const watch = watchTable?.();
@@ -268,10 +348,15 @@ export async function selectLocalPlayer({
     } finally {
       stop();
     }
-    // A model that slows the table while it thinks is too heavy for this PC right now, whatever the figures say.
-    if ((await watch?.stop())?.slow) {
+    // A model that slows the table while it thinks is too heavy for this PC right now, whatever the figures say. So is
+    // a large model that keeps the processor busy.
+    const verdict = await watch?.stop();
+    if (verdict?.slow) {
       report(`Buddy won't use ${candidate.label}: the table took more than ${slowCallMs / 1000} seconds to answer twice in a row ` +
         'while it was thinking, so it is too heavy for this PC right now.');
+    } else if (verdict?.busy && candidate.size > largeModelBytes) {
+      report(`Buddy won't use ${candidate.label}: the processor stayed above ${Math.round(highProcessorLoad * 100)}% while it was thinking, ` +
+        'so it is too heavy for this PC right now.');
     } else if (player) {
       return player;
     } else {
@@ -288,10 +373,67 @@ export async function selectLocalPlayer({
   if (hardware) {
     report(hardwareLine(hardware, resources, inMemory));
     if (!start.measured && start.systemShort) report(systemShortText(hardware.system));
+    sayProcessor({ ...start, hardware });
   }
+
+  // Making room: the smallest model another app loaded in Ollama or LM Studio whose memory would let the best
+  // untried model fit. Unsloth Studio has no unload call Buddy uses. Without a measurement the cautious rule
+  // applies: only when that model is the one model loaded, and only for a small model.
+  let latest = { ...start, hardware };
+  const replaceable = inMemory.filter(entry => entry.provider !== 'Unsloth Studio' && entry.size > 0 && entry.key);
+  const roomAfter = (entry, size) => (latest.measured
+    ? !latest.systemShort && !latest.heavy(size) && latest.spare + entry.size >= modelNeed(size)
+    : inMemory.length === 1 && smallEnough(size) && !latest.systemShort);
+  function replacement() {
+    for (const candidate of candidates) {
+      if (!candidate.needsLoad || attempted.has(candidate) || (latest.measured && latest.fits(candidate.size))) continue;
+      const entry = replaceable.filter(item => roomAfter(item, candidate.size)).sort((a, b) => a.size - b.size)[0];
+      if (entry) return replacementFor(entry, candidate);
+    }
+    return undefined;
+  }
+  const fitsNow = async size => {
+    const plan = measure ? planBudget(await measure().catch(() => null), resources) : latest;
+    return plan.measured ? plan.fits(size) : smallEnough(size) && !plan.systemShort;
+  };
+  function replacementFor(entry, candidate) {
+    return {
+      provider: entry.provider,
+      name: entry.name,
+      label: candidate.label,
+      run: async () => {
+        try {
+          await unloadEntry(entry, lmStudioKey);
+        } catch (error) {
+          report(`Buddy could not unload ${entry.name} from ${entry.provider} (${problem(error)}), so it left it as it was.`);
+          return undefined;
+        }
+        report(`Buddy unloaded ${entry.name} from ${entry.provider} to make room for ${candidate.label}.`);
+        const restore = restorer(entry, lmStudioKey);
+        // The provider can take a moment to free the memory, so Buddy reads it a few times.
+        let room = false;
+        for (let reading = 0; reading < 5 && !room; reading++) {
+          if (reading) await sleep(1000);
+          room = await fitsNow(candidate.size);
+        }
+        const player = room ? await tryModel(candidate) : undefined;
+        if (player) return { ...player, restore };
+        if (!room) report(`${candidate.label} still does not fit after Buddy unloaded ${entry.name}.`);
+        await restore.now(report, `because ${candidate.label} could not be used`);
+        return undefined;
+      },
+    };
+  }
+  // A failed search carries the replacement offer, when there is one.
+  const fail = result => {
+    const replace = replacement();
+    return replace ? { refused: result === refused, replace } : result;
+  };
+
   if (!start.roomForGame) {
     report(noRoomAdvice(inMemory));
-    return refused;
+    candidates.sort(order);
+    return fail(refused);
   }
 
   // Before each load Buddy measures again (decision 9) and loads only if free memory covers the model's need and
@@ -299,7 +441,17 @@ export async function selectLocalPlayer({
   let besideLoaded = false;
   let skipped = false;
   async function mayLoad(label, size) {
-    const plan = measure ? planBudget(await measure().catch(() => null), resources) : start;
+    let plan = start;
+    if (measure) {
+      const reading = await measure().catch(() => null);
+      plan = planBudget(reading, resources);
+      latest = { ...plan, hardware: reading };
+    }
+    if (plan.heavy(size)) {
+      sayProcessor(latest);
+      skipped = true;
+      return false;
+    }
     if (!plan.measured) {
       if (inMemory.length) besideLoaded = true;
       if (!inMemory.length && smallEnough(size) && !plan.systemShort) return true;
@@ -312,10 +464,15 @@ export async function selectLocalPlayer({
     return false;
   }
 
-  candidates.sort((a, b) => rank(a, resources?.testedModels) - rank(b, resources?.testedModels) || a.size - b.size);
+  candidates.sort(order);
   let tried = 0;
   for (const candidate of candidates) {
     if (tried >= 3) break;
+    // A large model that is already loaded is still unsuitable while the processor is busy.
+    if (!candidate.needsLoad && start.heavy(candidate.size)) {
+      skipped = true;
+      continue;
+    }
     if (candidate.needsLoad && !await mayLoad(candidate.label, candidate.size)) continue;
     tried++;
     const player = await tryModel(candidate);
@@ -327,14 +484,14 @@ export async function selectLocalPlayer({
     const named = inMemory.reduce((largest, entry) => (entry.size > largest.size ? entry : largest));
     report(`${named.provider} has ${named.name} loaded (about ${gbText(named.size)}). Buddy won't load another model beside it, because that can freeze Tabletop Simulator.`);
     report('Unload that model, load a small one such as qwen3-4b-instruct-2507 yourself, or start with --baseline.');
-    return refused;
+    return fail(refused);
   }
   if (!offer) {
     if (skipped && !tried) {
-      if (!start.systemShort) report(noFitLine);
-      return refused;
+      if (!start.systemShort && !start.processorBusy) report(noFitLine);
+      return fail(refused);
     }
-    return undefined;
+    return fail(undefined);
   }
   if (await confirmDownload?.(offer) === true) {
     try {
@@ -342,11 +499,12 @@ export async function selectLocalPlayer({
     } catch (error) {
       report('Download failed (' + problem(error) + ').');
       report('To retry manually, run ollama pull ' + offer.model);
-      return undefined;
+      return fail(undefined);
     }
-    return tryModel(ollamaCandidate(offer.model, offer.bytes));
+    return await tryModel(ollamaCandidate(offer.model, offer.bytes)) ?? fail(undefined);
   }
   report('To install a suggested local model manually, run ollama pull ' + offer.model);
+  return fail(undefined);
 }
 
 // A model pinned with TTS_BUDDY_MODEL is unloaded when Buddy stops only if it wasn't loaded when Buddy started,
