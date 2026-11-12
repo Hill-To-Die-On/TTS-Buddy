@@ -146,7 +146,7 @@ for seed=1,10 do
     events[e.event] = true
   end
   assert(ends==s.round-1, 'seed '..seed..': every finished round is in the log')
-  assert(s.threat==2*(s.round-1), 'seed '..seed..': threat rose by the threat level each round')
+  assert(s.threat==math.min(20, 2*(s.round-1)), 'seed '..seed..': threat rose by the threat level each round, up to 20 (Threat)')
 end
 for _,line in ipairs(results) do print(line) end
 assert(decisive>=3, 'some skirmishes end with a side wiped out ('..decisive..')')

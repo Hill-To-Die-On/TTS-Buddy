@@ -65,8 +65,8 @@ do -- blue face 4: 3 accuracy, 2 damage; white face 6: blank
   s = duel({type='melee', dice={'red'}, surges={}}, 3)
   eq(find(T.legal(s), 'attack'), nil, 'melee needs the target next to it')
 end
-do -- accuracy against spaces counted round a wall corner: in an L-shaped room (1,1) sees (4,4), but the count is 4,
-   -- not 3, because the last diagonal step from (3,3) to (4,4) would cut the corner of the wall
+do -- accuracy against counted spaces in an L-shaped room: (1,1) sees (4,4) and the count is 3, the last diagonal step
+   -- passing the room's inside corner with the walls on one side only (Movement, Counting Spaces)
   local L = {rows={'...###', '...###', '...###', '......', '......', '......'}}
   local function lduel()
     local s = T.new{map=L, initiative='imperial', figures={{id='a', side='imperial', at={1,1}, unit=unit()}, {id='t', side='rebel', at={4,4}, unit=unit{defence={'white'}}}}}
@@ -74,10 +74,10 @@ do -- accuracy against spaces counted round a wall corner: in an L-shaped room (
     return s
   end
   local s = lduel()
-  eq(T.distance(s, 'a', 't'), 4); yes(find(T.legal(s), 'attack', 'target', 't'), 'in sight')
-  must(attack(s, {3, 6})); eq(lastEvent(s, 'attack').missed, false, '4 accuracy reaches 4 spaces')
+  eq(T.distance(s, 'a', 't'), 3); yes(find(T.legal(s), 'attack', 'target', 't'), 'in sight')
+  must(attack(s, {4, 6})); eq(lastEvent(s, 'attack').missed, false, '3 accuracy reaches 3 spaces')
   s = lduel()
-  must(attack(s, {4, 6})); eq(lastEvent(s, 'attack').missed, true, '3 accuracy does not')
+  must(attack(s, {6, 6})); eq(lastEvent(s, 'attack').missed, true, '2 accuracy does not')
 end
 
 -- Surges -------------------------------------------------------------------------------------------------------
@@ -85,7 +85,7 @@ do -- blue face 2: 3 accuracy, 1 damage, 1 surge; target 4 spaces away with a bl
   local w = {type='ranged', dice={'blue'}, surges={{cost=1, damage=1}, {cost=1, accuracy=2}}}
   local s = duel(w, 5)
   must(attack(s, {2, 6}))
-  eq(s.pending.kind, 'surges'); eq(s.pending.result.surge, 1)
+  eq(s.pending.kind, 'attack'); eq(s.pending.stage, 'surges'); eq(s.pending.result.surge, 1)
   local opts = T.legal(s)
   eq(#opts, 3, 'none, the damage, or the accuracy'); yes(find(opts, 'surges'))
   no(T.act(T.copy(s), {type='surges', spend={1, 2}}), 'two abilities for one surge')
@@ -154,11 +154,14 @@ do -- hidden: a ranged attack against a hidden figure has 2 less accuracy; a hid
   s = duel({type='melee', dice={'red'}, surges={}}, 2, nil, nil, {targetConditions={'hidden'}})
   must(attack(s, {3, 6})); eq(lastEvent(s, 'attack').missed, false, 'melee does not check accuracy')
 end
-do -- weakened (UNSURE): 1 fewer surge attacking, 1 fewer block defending
+do -- weakened (its condition card): 1 fewer surge attacking, 1 fewer evade defending
   local s = duel({type='ranged', dice={'blue'}, surges={{cost=1, damage=1}}}, 2, nil, nil, {attackerConditions={'weakened'}})
   must(attack(s, {2, 6})); eq(s.pending, nil, 'its only surge is lost'); eq(lastEvent(s, 'attack').dealt, 1)
+  s = duel({type='ranged', dice={'blue'}, surges={{cost=1, damage=1}}}, 2, nil, nil, {targetConditions={'weakened'}})
+  must(attack(s, {2, 5})) -- blue 2: a3 d1 s1; white 5: an evade, lost to Weakened
+  eq(s.pending.stage, 'surges', 'the surge survives'); must(T.act(s, {type='surges', spend={1}})); eq(lastEvent(s, 'attack').dealt, 2)
   s = duel({type='melee', dice={'red'}, surges={}}, 2, unit{defence={'black'}}, nil, {targetConditions={'weakened'}})
-  must(attack(s, {3, 2})); eq(lastEvent(s, 'attack').dealt, 1, '3 damage against 3 block less 1')
+  must(attack(s, {3, 2})); eq(lastEvent(s, 'attack').dealt, 0, 'its block stays: 3 damage against 3 block')
 end
 do -- blast damages every other figure next to the target, friend or foe, when the attack deals damage
   local w = {type='ranged', dice={'red'}, surges={{cost=1, blast=1}}}

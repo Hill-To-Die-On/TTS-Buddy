@@ -125,7 +125,7 @@ end
 do -- recovering damage with a surge: blue face 2 is 3 accuracy, 1 damage and 1 surge
   local w = {type='ranged', dice={'blue'}, surges={{cost=1, heal=2}}}
   local s = duel(unit{attack=w}, 3, nil, {damage=3})
-  must(attack(s, {2, 6})); eq(s.pending.kind, 'surges')
+  must(attack(s, {2, 6})); eq(s.pending.stage, 'surges')
   must(T.act(s, {type='surges', spend={1}}))
   eq(s.figures.a.damage, 1, 'the attacker recovers 2 damage'); eq(s.figures.t.damage, 1)
   s = duel(unit{attack=w}, 3, nil, {damage=1})
