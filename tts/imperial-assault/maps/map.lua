@@ -93,9 +93,13 @@ function M.validate(def)
     else
       local t = terrainAt(def, x, y)
       if not t then bad('point '..n..' ('..tostring(p.kind)..') at '..p.at..' is off the map')
-      elseif not M.ENTER[t] then bad('point '..n..' ('..tostring(p.kind)..') at '..p.at..' is on '..t..' terrain') end
+      elseif not M.ENTER[t] and not (p.onTerrain and p.kind~='entrance') then bad('point '..n..' ('..tostring(p.kind)..') at '..p.at..' is on '..t..' terrain (onTerrain=true if it really sits there)') end
       if p.kind=='entrance' and not entrance then entrance = {x, y} end
     end
+  end
+  for i,at in ipairs(def.interior or {}) do
+    local x, y = parseAt(at)
+    if not (x and terrainAt(def, x, y)) and not (def.areas and def.areas[at]) then bad('interior '..i..': '..tostring(at)..' is neither a square on the map nor an area') end
   end
   if #problems>0 then return problems end
   if not entrance and def.reachFrom then -- a map with no entrance (heroes deploy anywhere) names a square to walk from
@@ -155,7 +159,7 @@ function M.load(def, skipCheck)
   end
   for _,p in ipairs(def.points or {}) do
     local x, y = parseAt(p.at)
-    m.points[#m.points+1] = {kind=p.kind, id=p.id, colour=p.colour, size=p.size, blocks=p.blocks==true, x=x, y=y}
+    m.points[#m.points+1] = {kind=p.kind, id=p.id, colour=p.colour, size=p.size, blocks=p.blocks==true, onTerrain=p.onTerrain==true, x=x, y=y}
   end
   return m
 end
@@ -173,6 +177,16 @@ function M.edge(m, x, y, x2, y2)
   if not M.square(m, x, y) or not M.square(m, x2, y2) then return 'edge' end
   return m.edges[edgeKey(x, y, x2, y2)]
 end
+-- Is a square interior (Massive figures cannot enter interior spaces in a campaign)? def.interior lists squares or
+-- area names.
+function M.isInterior(m, x, y)
+  for _,at in ipairs(m.def.interior or {}) do
+    if at==x..','..y then return true end
+    for _,sq in ipairs((m.areas or {})[at] or {}) do if sq.x==x and sq.y==y then return true end end
+  end
+  return false
+end
+
 -- The named area a square belongs to (a mission's "Storage Room"), or nil.
 function M.areaOf(m, x, y) return m.areaAt and m.areaAt[x..','..y] end
 -- Points of one kind (all points if kind is nil).

@@ -63,7 +63,7 @@ do -- the tactics engine can set the starting position up (the elite Nexu stands
   end
   local s = T.new{map=IAMap.maps.temptation, threat=0, threatLevel=P.setup.threatLevel, groups=groups, allow=M.rule(P, 'chamber-door-locked').allow}
   eq(T.check(s), nil, 'a legal starting position')
-  eq(s.allow['chamber-door'].imperial, false, 'no Imperial figure opens the door')
+  eq(s.allow['chamber-door'], 'diala', 'the door opens to Diala alone')
 end
 
 local function fresh() return M.new(P) end

@@ -145,7 +145,7 @@ local C, CG = IAMissions['chain-of-command'], IAMap.maps['chain-of-command']
 do -- checked against its grid
   eq(M.validate(C, T.UNITS), nil, 'Chain of Command is a valid mission')
   eq(M.validate(C, T.UNITS, CG), nil, 'Chain of Command agrees with its grid')
-  eq(list(C.setup.reserved), 'weiss'); eq(M.unitIds(T.UNITS).weiss, 'pending', 'General Weiss is still pending')
+  eq(list(C.setup.reserved), 'weiss'); yes(T.UNITS.weiss, 'General Weiss is in the roster')
   eq(C.setup.open, 2); eq(list(C.setup.openExclude), 'hunter')
   local r = M.rule(C, 'open-door'); eq(r.by, 'rebel', 'FAQ: any Rebel figure'); eq(r.test.successes, 2, 'two successes, Strength or Tech')
   eq(M.rule(C, 'door-locked').to, 'rebel')

@@ -69,9 +69,10 @@ IAMissions.brushfire = {
   rules = {
     {id='disarm-test', kind='interact', target='explosive', by='hero', test={attributes={'tech'}, successes=1},
       text='A hero may interact with an explosive and test Tech: on a pass it is disarmed and discarded. Report the result as an interacted fact with kind explosive.'},
-    -- FORMAT GAP: no predicate for distance from a named hero, so who carries is left to Buddy. When it happens, report
-    -- tokenTaken (kind explosive); tokenDropped when a carrier drops one.
+    -- keepIf reads the table (IAMission.attach): the hero disarming is Fenn or within 3 spaces of him. Report
+    -- tokenTaken (kind explosive) when a hero keeps one; tokenDropped when a carrier drops one.
     {id='carry-explosives', kind='carry', tokens={'explosive'}, by='rebel', dropOnDefeat=true,
+      keepIf={any={{figures={self=true, figure='fenn'}}, {figures={self=true, near={target='fenn', spaces=3}}}}},
       text='If the hero disarming is Fenn, or is within 3 spaces of Fenn, the hero keeps the explosive instead of discarding it. A dropped explosive goes down Rebel side up, stays disarmed, and any Rebel figure may pick it up.'},
     {id='plant-on-atst', kind='interact', target='atst', by='hero',
       text='A hero carrying an explosive may interact with the AT-ST to put one explosive on the AT-ST\'s deployment card. Report it as tokenDelivered to atst.'},
@@ -101,9 +102,9 @@ IAMissions.brushfire = {
     {id='small-victory', when={on='defeated', match={unit='atst'}},
       text='When the AT-ST falls it explodes, and the reserves come in.',
       effects={
-        -- FORMAT GAP: an amount cannot be the result of a roll, so the blast damage is an instruction.
         {kind='roll', dice={'red', 'red'}, text='Roll two red dice.',
-          effects={{kind='instruction', text='Each figure within 2 spaces of where the AT-ST fell suffers damage equal to the damage rolled.'}}},
+          effects={{kind='damage', amount={rolled='damage'}, within=2, of='atst', target='each figure',
+            text='Each figure within 2 spaces of where the AT-ST fell suffers damage equal to the damage rolled.'}}},
         {kind='setCounter', counter='onAtst', value=0, text='Explosives left on the AT-ST\'s card are discarded with it.'},
         {kind='deploy', group='trandoshan', to={points={'green-1', 'green-2', 'green-3'}, choice='imperial'},
           text='The reserved Trandoshan Hunters deploy at a green point of the Imperial player\'s choosing.'},

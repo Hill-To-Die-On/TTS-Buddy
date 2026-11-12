@@ -11,8 +11,7 @@
 local function bombard(why)
   return {
     {kind='addCounter', counter='bombardments', by=1},
-    -- Format gap: placing one of several identical tokens on a square chosen at the table, and a blast whose effect
-    -- the Imperial player picks for each figure, are written as an instruction.
+    -- Where the rubble goes, and damage or Stun for each figure, are the Imperial player's choices at the table.
     {kind='instruction', text=why..': place 1 rubble token (an Imperial mission token) on any interior space in line of sight of an Imperial figure; each figure of any side within 3 spaces of it suffers 2 damage or becomes Stunned, as the Imperial player picks.'},
   }
 end
@@ -55,7 +54,8 @@ IAMissions.incoming = {
       stormtrooper = {'6,12', '9,13', '7,14'},
       trandoshan = {'3,13', '1,14'},
     },
-    -- Format gap: no field for terminals of hidden random colours, so the special setup is text.
+    -- The terminals' colours are dealt at random, face down (setup.deal with colours).
+    deal = {{tokens={'terminal-1', 'terminal-2', 'terminal-3', 'terminal-4'}, colours={'yellow', 'yellow', 'other', 'other'}, random=true}},
     special = 'Take 2 yellow terminals and 2 terminals of other colours, shuffle them and place one face down on each terminal space. Set aside 8 Imperial mission tokens (rubble) and 1 neutral mission token (the blast door).',
     terminalColours = {'yellow', 'yellow', 'other', 'other'},
   },
@@ -74,8 +74,7 @@ IAMissions.incoming = {
       text='A hero may interact with a terminal and pass a 3-success Tech or Insight test to turn it face up; with an Imperial figure within 2 spaces of that hero, the result has 1 success fewer.'},
     {id='rubble-terrain', kind='terrain', tokens='rubble', as='difficult', active=false,
       text='Imperial mission tokens are rubble, which is difficult terrain.'},
-    -- Format gap: tokens that become deployment points where they touch the map edge.
-    {id='rubble-deployment', active=false,
+    {id='rubble-deployment', kind='terrain', tokens='rubble', as='deployment', where='next to the map edge', active=false,
       text='Rubble next to the outside edge of the map counts as an active deployment point.'},
     {id='blast-door', kind='interact', target='blast-door', by='hero', test={attributes={'strength'}, successes=3}, active=false,
       text='A hero may interact with the blast door and pass a 3-success Strength test to open the passage, which ends the mission.'},

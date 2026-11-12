@@ -27,7 +27,7 @@ IAMissions['breaking-point'] = {
       {id='south-east-door', kind='door', at={'11,6 S', '12,6 S'}, locked='all'},
       {id='crate-1', kind='crate', at='2,2'}, {id='crate-2', kind='crate', at='10,7'},
     },
-    -- No entrance: the grid's entrance point at 7,7 only anchors the map format's reachability check (a format gap).
+    -- No entrance: the heroes start anywhere. (Its grid may name reachFrom instead of the placeholder entrance at 7,7.)
     points = {
       {id='green-south-west', kind='deployment', colour='green', at='3,10'},
       {id='green-south-east', kind='deployment', colour='green', at='11,9'},
@@ -42,7 +42,10 @@ IAMissions['breaking-point'] = {
     initial = {},
     reserved = {'royalGuard', 'royalGuardChampion'},
     open = 2,
-    special = 'The reserved Royal Guards deploy during setup (event royal-guard-arrives). The heroes control the Rebel Troopers as an ally at no cost.',
+    special = 'The heroes control the Rebel Troopers as an ally at no cost.',
+    -- the reserved Royal Guards deploy during setup (IAMission.start)
+    effects = {{kind='deploy', group='royalGuard', to={points={'green-south-west', 'green-south-east'}, choice='imperial'},
+      text='The Royal Guards deploy at a green point of the Imperial player\'s choosing.'}},
   },
 
   -- The caches' ring colours carry no rules of their own.
@@ -63,7 +66,7 @@ IAMissions['breaking-point'] = {
 
   rules = {
     {id='attack-caches', kind='attackable', target='cache', by='imperial', health={threatLevel=2}, defence={'black'},
-      defencePer='adjacent rebel figure',
+      defencePer={die='black', per='adjacent Rebel figure'},
       text='The Rebel mission tokens are supply caches. An Imperial figure may attack one: health twice the threat level, and one black defence die for each Rebel figure next to it.'},
     {id='barricades', kind='terrain', tokens={'barricade-1', 'barricade-2', 'barricade-3', 'barricade-4'}, as='impassable',
       text='The neutral mission tokens are barricades: impassable terrain.'},
@@ -84,10 +87,6 @@ IAMissions['breaking-point'] = {
   flags = {['artillery-used']=false},
 
   events = {
-    {id='royal-guard-arrives', when={on='startOfRound', round=1},
-      text='During setup the reserved Royal Guards deploy.',
-      effects={{kind='deploy', group='royalGuard', to={points={'green-south-west', 'green-south-east'}, choice='imperial'},
-        text='The Royal Guards deploy at a green point of the Imperial player\'s choosing.'}}},
     {id='leave-no-survivors', when={on='endOfRound', round=1},
       text='At the end of round 1 the Royal Guard Champion arrives.',
       effects={

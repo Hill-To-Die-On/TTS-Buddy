@@ -50,7 +50,9 @@ do -- setup, as the entry lists it
   local colours = {}
   for i,t in ipairs(F.tokens) do colours[i] = t.colour; yes(t.facedown, t.id..' starts face down'); eq(t.side, 'neutral'); eq(t.at, nil, 'placed at random') end
   eq(list(colours), 'red blue green yellow')
-  eq(list(F.map.tokenSpaces), '4,2 7,7 10,12 1,13')
+  eq(list(F.setup.deal[1].spaces), '4,2 7,7 10,12 1,13', 'dealt at random over the marked spaces')
+  local ms = M.new(F); local dealt = M.start(ms, {random=function(n) return n end}).dealt
+  for _,id in ipairs(F.setup.deal[1].tokens) do yes(dealt[id] and ms.tokens[id].at==dealt[id], id..' is on a marked space') end
   local r = M.rule(F, 'hidden-rebels'); eq(r.kind, 'interact'); eq(list(r.test.attributes), 'insight'); eq(r.test.successes, 1)
   eq(M.rule(F, 'trooper-allies').kind, 'ally'); eq(M.rule(F, 'trooper-escape').kind, 'escape'); eq(M.rule(F, 'trooper-escape').via, 'entrance')
   eq(M.rule(F, 'trooper-limits').mods.health.threatLevel, 1)

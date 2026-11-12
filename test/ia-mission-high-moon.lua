@@ -97,12 +97,12 @@ do -- calling Szark out: the Gunfight, once
   eq(#out.events, 0, 'the Gunfight happens once')
 end
 
-do -- Szark's healing at the start of each round, after the Gunfight, as often as the Empire pays
+do -- Szark's healing each time he activates, after the Gunfight, as often as the Empire pays
   local ms = M.new(H)
-  eq(#M.notify(ms, {on='startOfRound', round=2}).events, 0, 'no healing before Szark is out')
+  eq(#M.notify(ms, {on='activationStarted', named='szark', round=2}).events, 0, 'no healing before Szark is out')
   M.notify(ms, {on='interacted', target='comlink', hero='jyn', round=2})
   for r=3,5 do
-    local out = M.notify(ms, {on='startOfRound', round=r})
+    local out = M.notify(ms, {on='activationStarted', named='szark', round=r})
     eq(ids(out.events), 'szark-recovers', 'round '..r)
     eq(#out.choices, 1); local c = out.choices[1]; eq(c.by, 'imperial'); eq(ids(c.options), 'heal pass')
     local got = M.choose(ms, c.ref, r==4 and 'pass' or 'heal')

@@ -50,7 +50,7 @@ do -- the mission is valid, also against its grid
   local sab = {}
   for _,f in ipairs(O.figures) do if f.unit=='rebelSaboteur' then sab[#sab+1] = f end end
   eq(#sab, 2, 'two Rebel Saboteurs'); eq(sab[1].side, 'neutral', 'neutral at the start'); eq(sab[1].at, '4,10'); eq(sab[2].at, '4,11')
-  eq(M.unitIds(T.UNITS).rebelSaboteur, 'pending')
+  yes(T.UNITS.rebelSaboteur, 'the Saboteurs are in the roster'); yes(sab[1].start, 'on the map from the start')
   local term = M.rule(O, 'cell-terminal'); eq(term.kind, 'interact'); eq(term.target, 'terminal'); eq(term.by, 'hero')
   eq(list(term.test.attributes), 'tech'); eq(term.test.successes, 2, 'two Tech successes')
   local door = M.rule(O, 'archive-door-attackable'); eq(door.kind, 'attackable'); eq(door.target, 'archive-door'); eq(door.by, 'rebel')

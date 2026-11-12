@@ -52,11 +52,12 @@ do -- the mission is valid, also against its grid
   local chewie
   for _,f in ipairs(S.figures) do if f.id=='chewbacca' then chewie = f end end
   yes(chewie, 'Chewbacca is a mission figure'); eq(chewie.unit, 'chewbacca'); eq(chewie.side, 'rebel'); eq(chewie.at, '10,1')
-  eq(M.unitIds(T.UNITS).chewbacca, 'pending', 'still waiting for the tactics session')
+  yes(T.UNITS.chewbacca, 'Chewbacca is in the roster'); yes(chewie.start, 'on the map from the start')
+  eq(list(S.setup.deal[1].under), 'trandoshanElite trandoshanElite probeDroid', 'the hidden tokens go under three figures')
   eq(M.rule(S, 'chewbacca-ally').kind, 'ally'); eq(M.rule(S, 'chewbacca-ally').cost, 0, 'at no threat cost')
   local held = M.rule(S, 'hidden-tokens'); eq(held.kind, 'carry'); eq(list(held.tokens), 'keycard decoy-1 decoy-2'); yes(held.dropOnDefeat)
   local claim = M.rule(S, 'claim-spice'); eq(claim.kind, 'interact'); eq(claim.target, 'spice'); eq(list(claim.test.attributes), 'strength')
-  local locked = M.rule(S, 'doors-locked'); eq(locked.kind, 'locked'); eq(locked.allow['spice-north'], false); eq(locked.allow['spice-east'], false)
+  local locked = M.rule(S, 'doors-locked'); eq(locked.kind, 'locked'); eq(locked.allow['spice-north'].carrier, 'keycard'); eq(locked.allow['spice-east'].carrier, 'keycard'); eq(locked.except.carrier, 'keycard')
   local tokens = {}
   for _,t in ipairs(S.tokens) do tokens[t.id] = t end
   eq(tokens.keycard.colour, 'yellow'); yes(tokens.keycard.facedown); eq(tokens['decoy-1'].colour, 'red'); eq(tokens['decoy-2'].colour, 'red')

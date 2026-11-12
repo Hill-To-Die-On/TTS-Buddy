@@ -74,7 +74,7 @@ do -- the tactics engine can set the mission up on its grid
   local s = T.new{map=IAMap.maps['sorry-about-the-mess'], mode='campaign', threat=S.setup.threat, threatLevel=S.setup.threatLevel,
     groups=groups, allow=M.rule(S, 'garage-door-locked').allow}
   eq(T.check(s), nil, 'a legal starting position')
-  eq(s.allow['garage-door'], false, 'the door is locked to the tactics engine; Buddy opens it for Han')
+  eq(s.allow['garage-door'], 'han', 'the door opens to Han alone')
   yes(T.deploy(s, {id='eweb', unit='eweb', point='red', ready=true}), 'Old Friends: the E-Web at the red point')
   eq(s.figures['eweb-1'].x, 1); eq(s.figures['eweb-1'].y, 4)
   eq(T.check(s), nil)

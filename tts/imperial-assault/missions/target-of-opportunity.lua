@@ -51,10 +51,10 @@ IAMissions['target-of-opportunity'] = {
   },
 
   figures = {
-    -- FORMAT GAP: a mission figure has no starting square in the format; `at` is ours, read from the map, unchecked.
-    {id='saboteur-1', name='Rebel Saboteur', unit='rebelSaboteur', side='neutral', at='4,10',
+    -- Mission figures on the map from the start, each at its own square (checked against the grid).
+    {id='saboteur-1', name='Rebel Saboteur', unit='rebelSaboteur', side='neutral', at='4,10', start=true,
       text='A captured saboteur in the Cell, neutral until the Cell door opens.'},
-    {id='saboteur-2', name='Rebel Saboteur', unit='rebelSaboteur', side='neutral', at='4,11',
+    {id='saboteur-2', name='Rebel Saboteur', unit='rebelSaboteur', side='neutral', at='4,11', start=true,
       text='A captured saboteur in the Cell, neutral until the Cell door opens.'},
   },
 
@@ -64,7 +64,7 @@ IAMissions['target-of-opportunity'] = {
     {id='cell-terminal', kind='interact', target='terminal', by='hero', test={attributes={'tech'}, successes=2},
       unlocks='cell-door',
       text='A hero may interact with the terminal and needs 2 Tech successes to unlock the Cell door.'},
-    -- FORMAT GAP: `defence` lists dice only; this door rolls none and has 5 block of its own. `block` is ours, unchecked.
+    -- No defence dice, and 5 block of its own (block).
     {id='archive-door-attackable', kind='attackable', target='archive-door', by='rebel', health=8, defence={}, block=5,
       text='A Rebel figure may attack the Archive door: 8 health, no defence dice, 5 block of its own.'},
     {id='saboteurs-neutral', figure=SABOTEURS,
@@ -75,9 +75,8 @@ IAMissions['target-of-opportunity'] = {
       text='The heroes control the Rebel Saboteurs as allies and pay no threat for them.'},
     {id='saboteurs-incapacitated', kind='incapacitate', who=SABOTEURS, actions=1, active=false,
       text='A Saboteur who would be defeated is incapacitated instead, and takes only 1 action when activated.'},
-    -- FORMAT GAP: no field for an attack bonus that holds only against one target and only while the attacker is not
-    -- incapacitated; written as a modify rule with our own summary in `abilities`.
-    {id='saboteurs-door-surge', kind='modify', figure=SABOTEURS, abilities={'+1 surge attacking the Archive door while not incapacitated'},
+    -- bonus: the tactics engine adds it (an attack bonus against one target).
+    {id='saboteurs-door-surge', kind='modify', figure=SABOTEURS, bonus={surges=1, against='archive-door', unless='incapacitated'},
       active=false,
       text='While a Saboteur who is not incapacitated attacks the Archive door, add 1 surge to the results.'},
   },

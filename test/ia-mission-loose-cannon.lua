@@ -58,13 +58,12 @@ do -- setup, as the entry lists it
   eq(M.rule(L, 'no-threat-gain').kind, 'threatCap'); eq(M.rule(L, 'no-threat-gain').active, false, 'off until Strategic Withdrawal')
 end
 
-do -- Mak takes the walker before anyone acts
+do -- Mak takes the walker at setup, before anyone acts
   local ms = M.new(L)
-  local out = M.notify(ms, {on='startOfRound', round=1})
-  eq(ids(out.events), 'mak-takes-the-walker')
-  local fx = out.events[1].effects[1]
+  local out = M.start(ms)
+  local fx = out.effects[1]
   eq(fx.kind, 'switchSide'); eq(fx.to, 'rebel'); eq(fx.group, 'atst'); eq(fx.controller, 'mak')
-  eq(#M.notify(ms, {on='startOfRound', round=2}).events, 0, 'once only')
+  eq(#M.notify(ms, {on='startOfRound', round=1}).events, 0, 'nothing more at the first round')
 end
 
 do -- Chaos at the end of round 1, Strategic Withdrawal at the end of round 3, each once
@@ -107,7 +106,7 @@ end
 do -- endings: every Imperial figure defeated for the Rebels; round 7 or every hero wounded for the Empire
   local ms = M.new(L)
   eq(M.notify(ms, {on='defeated', figure='stormtrooperElite-1', group='stormtrooperElite', side='imperial', round=2}).ending, nil, 'one trooper is not all')
-  local out = M.notify(ms, {on='defeated', figure='eweb-1', group='all', side='imperial', round=4})
+  local out = M.notify(ms, {on='allDefeated', side='imperial', round=4})
   eq(out.ending.id, 'facility-cleared'); eq(out.ending.winner, 'rebel')
   eq(out.ending.effects[1].kind, 'rewardCard'); eq(out.ending.effects[1].card, 'Shadow Suit'); eq(out.ending.effects[1].hero, 'mak')
   eq(kinds(out.ending.rewards), 'xp credits influence'); eq(out.ending.rewards[2].perHero, 100); eq(out.ending.rewards[3].amount, 1)

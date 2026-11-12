@@ -38,6 +38,8 @@ IAMissions['the-spice-job'] = {
   },
 
   setup = {
+    -- the keycard and the two decoys go under both elite Trandoshans and the Probe Droid, as the Imperial player picks in secret
+    deal = {{tokens=HIDDEN, under={'trandoshanElite', 'trandoshanElite', 'probeDroid'}, by='imperial', secret=true, random=false}},
     threat = 0, round = 1,
     threatLevel = 2,        -- the first side mission slot's; Buddy passes the campaign's own (IAMission.new opts.threatLevel)
     threatGain = {threatLevel=2}, optionalDeployment = true,
@@ -69,25 +71,23 @@ IAMissions['the-spice-job'] = {
   },
 
   figures = {
-    -- FORMAT GAP: a mission figure has no starting square in the format; `at` is ours, read from the map, unchecked.
-    {id='chewbacca', name='Chewbacca', unit='chewbacca', side='rebel', at='10,1',
+    -- A Rebel ally the mission provides, on the map from the start at his own square.
+    {id='chewbacca', name='Chewbacca', unit='chewbacca', side='rebel', at='10,1', start=true,
       text='Chewbacca (Loyal Wookiee) starts beside the entrance and fights for the heroes as a free ally.'},
   },
 
   rules = {
     {id='chewbacca-ally', kind='ally', figure='chewbacca', cost=0,
       text='The heroes control Chewbacca as an ally and pay no threat for him.'},
-    -- FORMAT GAP: tokens that start under figures, placed in secret by the Imperial player at setup, have no field in
-    -- the format (no holder for a token, no setup choice). `holders` is ours and unchecked; Buddy settles it at setup.
-    {id='hidden-tokens', kind='carry', tokens=HIDDEN, by='imperial', holders={'trandoshanElite', 'trandoshanElite', 'probeDroid'},
+    -- Who holds which is dealt in secret at setup (setup.deal).
+    {id='hidden-tokens', kind='carry', tokens=HIDDEN, by='imperial',
       dropOnDefeat=true, facedown=true,
       text='The keycard and two decoys start in secret under both Trandoshan Hunters and the Probe Droid, one each. When one of them is defeated, its token goes face down in its square.'},
     {id='retrieve-tokens', kind='interact', target=HIDDEN, by='rebel', reveal=true,
       text='A Rebel figure may interact with a dropped token to turn it over and take it.'},
-    -- FORMAT GAP: `locked.except` names a figure; it cannot say "whichever Rebel figure carries the keycard".
-    -- `exceptCarrier` is ours and unchecked; Buddy lifts the lock for the keycard's carrier.
-    {id='doors-locked', kind='locked', to='all', doors='all', exceptCarrier='keycard',
-      allow={['spice-north']=false, ['spice-east']=false},
+    -- Whichever Rebel figure carries the keycard may open them.
+    {id='doors-locked', kind='locked', to='all', doors='all', except={carrier='keycard'},
+      allow={['spice-north']={carrier='keycard'}, ['spice-east']={carrier='keycard'}},
       text='Both doors are locked. A Rebel figure carrying the keycard may open them.'},
     {id='claim-spice', kind='interact', target='spice', by={'healthy hero', 'chewbacca'},
       test={attributes={'strength'}, successes=1},

@@ -59,7 +59,10 @@ do -- Reactive Defences at the end of each round: eight tokens, two of each colo
   eq(ms.health['core-door'], 12, 'two blue tokens on one door')
   out = M.notify(ms, {on='endOfRound', round=3})
   local green = place(ms, out.choices[1], 'green-1', 'hangar-east-door')
-  yes(ms.flags['green-hangar-east-door'], 'the door bites back'); eq(green.effects[#green.effects].kind, 'instruction')
+  yes(ms.flags['green-hangar-east-door'], 'the door bites back'); eq(green.effects[#green.effects].kind, 'setFlag')
+  local burn = M.notify(ms, {on='doorAttacked', door='hangar-east-door', round=4})
+  eq(burn.events[1].id, 'burn-hangar-east-door'); eq(burn.events[1].effects[1].amount, 2, 'the attacker suffers 2 damage')
+  eq(#M.notify(ms, {on='doorAttacked', door='core-door', round=4}).events, 0, 'a door without a green token does not')
 end
 
 do -- Guarded: the first Hangar door to open; red and yellow tokens fire when their door opens
