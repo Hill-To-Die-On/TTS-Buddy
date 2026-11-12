@@ -245,15 +245,45 @@ end
 
 -- Decisions ------------------------------------------------------------------------------------------------------------
 -- The tracker as a Rebel player may see it: the mission without its unrevealed events, and what has happened.
+-- What the Rebels may know of the mission: the rules switched on, the endings revealed, the open points, and the events
+-- that have fired. Everything else (rules switched off, endings an event reveals, closed points, the reserves, tokens
+-- dealt in secret, events to come) stays out.
+local function ruleOn(p, r) local on = p.tracker.rules and p.tracker.rules[r.id]; if on==nil then return r.active~=false end return on end
+local function endingShown(p, e)
+  local by = e.revealedBy or e.reveal
+  if by==true or e.hidden then return p.revealed and p.revealed[e.id] or false end
+  if type(by)=='string' then return (p.tracker.fired[by] or 0)~=0 end
+  return true
+end
+P.endingShown = endingShown
+function P.publicRules(p)
+  local out = {}
+  for _,r in ipairs(p.mission.rules or {}) do if ruleOn(p, r) and r.text then out[#out+1] = r.text end end
+  return out
+end
+function P.publicEndings(p)
+  local out = {}
+  for _,e in ipairs(p.mission.endings or {}) do if endingShown(p, e) and e.text then out[#out+1] = e.text end end
+  return out
+end
+function P.openPoints(p)
+  local out = {}
+  for _,pt in ipairs(p.mission.map.points or {}) do
+    if pt.kind~='deployment' or p.activePoints[pt.id] then out[#out+1] = pt.id end
+  end
+  return out
+end
 function P.publicTracker(p)
   local m = p.mission
-  local pub = {}
-  for k,v in pairs(m) do if k~='events' then pub[k] = v end end
-  pub.events = {}
-  for _,e in ipairs(m.events or {}) do if p.tracker.fired[e.id] then pub.events[#pub.events+1] = e end end
-  local setup = {}
-  for k,v in pairs(m.setup or {}) do if k~='reserved' then setup[k] = v end end
-  pub.setup = setup
+  local pub = {id=m.id, name=m.name, campaign=m.campaign, kind=m.kind, story={intro=m.story and m.story.intro}}
+  pub.rules, pub.endings, pub.events = {}, {}, {}
+  for _,r in ipairs(m.rules or {}) do if ruleOn(p, r) then pub.rules[#pub.rules+1] = r end end
+  for _,e in ipairs(m.endings or {}) do if endingShown(p, e) then pub.endings[#pub.endings+1] = e end end
+  for _,e in ipairs(m.events or {}) do if (p.tracker.fired[e.id] or 0)~=0 then pub.events[#pub.events+1] = e end end
+  local map = {grid=m.map.grid, areas=m.map.areas, objects=m.map.objects, points={}}
+  for _,pt in ipairs(m.map.points or {}) do if pt.kind~='deployment' or p.activePoints[pt.id] then map.points[#map.points+1] = pt end end
+  pub.map = map
+  pub.setup = {threat=m.setup.threat, round=m.setup.round, threatLevel=m.setup.threatLevel, heroes=m.setup.heroes, initial=m.setup.initial, positions=m.setup.positions}
   return {mission=pub, history=p.tracker.history, fired=p.tracker.fired, over=p.tracker.over}
 end
 
@@ -432,6 +462,8 @@ local function entryText(p, e)
 end
 
 -- Mission effects -------------------------------------------------------------------------------------------------
+-- The effects the campaign applies after the mission (IACampaign.applyResult): the only ones a result carries.
+P.CAMPAIGN_EFFECTS = {xp=true, credits=true, influence=true, missionCard=true, reward=true, ally=true, villain=true, forced=true}
 local apply = nil
 local function unitName(unit) return T.UNITS[unit] and T.UNITS[unit].name or unit end
 local function deployGroup(p, e, spec, news)
@@ -488,11 +520,73 @@ apply = function(p, list, news)
     elseif k=='activatePoint' then
       p.activePoints[e.point] = true
       news[#news+1] = string.gsub(pointName(e.point), '^%l', string.upper)..' is open to the Empire now.'
+    elseif k=='deactivatePoint' then
+      p.activePoints[e.point] = false
+      news[#news+1] = string.gsub(pointName(e.point), '^%l', string.upper)..' is closed to the Empire now.'
+    elseif k=='enableRule' then
+      -- A rule the mission kept back until now: said as it comes into play.
+      local r = IAMission.rule(p.mission, e.rule)
+      if r and r.text then news[#news+1] = 'A new mission rule: '..r.text end
+    elseif k=='disableRule' then
+      local r = IAMission.rule(p.mission, e.rule)
+      if r and r.text then news[#news+1] = 'This mission rule no longer applies: '..r.text end
+    elseif k=='openDoor' or k=='removeDoor' then
+      if s.doors[e.door] then s.doors[e.door].open = true end
+      p.lockedToRebel[e.door] = nil; p.lockedToImperial[e.door] = nil; s.allow[e.door] = nil
+      news[#news+1] = string.gsub(objectName(p, e.door), '^%l', string.upper)..' opens.'
+    elseif k=='unlockDoor' then
+      p.lockedToRebel[e.door] = nil; p.lockedToImperial[e.door] = nil; s.allow[e.door] = nil
     elseif k=='choose' then
-      decision(p, {by=e.by, kind='choose', effect=e, ask={kind='choose', effect=e}})
-    else
+      -- The tracker hands the choice back separately (with its reference); the play asks it from there.
+    elseif P.CAMPAIGN_EFFECTS[k] then
       p.rewards[#p.rewards+1] = e -- missionCard, credits, influence, xp and the rest: the campaign's business
+    elseif IAMission.EFFECTS[k] and IAMission.EFFECTS[k].state then
+      -- the tracker's own state (counters, flags, tokens and the rest): nothing to do on the table
+    elseif e.text then
+      news[#news+1] = e.text -- a table effect the play can't carry out itself: said for the players to do
     end
+  end
+end
+
+-- What the tracker handed back (from notify, choose or endWith): events said and carried out, endings an event reveals
+-- said, the mission's choices asked through the tracker, a tie put to the side that breaks it, and the ending.
+local function process(p, out, news, fact)
+  if not out then return end
+  if out.effects then apply(p, out.effects, news) end
+  for _,ev in ipairs(out.events or {}) do
+    p.fired[#p.fired+1] = ev.id
+    if ev.text then news[#news+1] = ev.text end
+    apply(p, ev.effects, news)
+    for _,en in ipairs(p.mission.endings or {}) do
+      if (en.revealedBy==ev.id or en.reveal==ev.id) and en.text then news[#news+1] = 'A new way to end the mission: '..en.text end
+    end
+  end
+  for _,c in ipairs(out.choices or {}) do
+    local effect = {kind='choose', by=c.by, text=c.text, options=c.options}
+    decision(p, {by=c.by or 'imperial', kind='choose', ref=c.ref, effect=effect, ask={kind='choose', effect=effect}})
+  end
+  if out.tie then
+    local options = {}
+    for _,id in ipairs(out.tie.endings) do
+      for _,en in ipairs(p.mission.endings or {}) do if en.id==id then options[#options+1] = {id=id, text=en.text or id, effects={}} end end
+    end
+    local effect = {kind='choose', by=out.tie.by, text='Two endings hold at once. Which ends the mission?', options=options}
+    decision(p, {by=out.tie.by, kind='ending', effect=effect, ask={kind='choose', effect=effect}})
+  end
+  if out.ending then
+    local en = out.ending
+    local round = (fact and fact.round) or p.s.round
+    p.over = {winner=en.winner, id=en.id, text=en.text}
+    p.decisions = {}
+    if en.text then news[#news+1] = en.text end
+    -- Only the campaign's effects go on: the tracker's own state and the table's are done with.
+    local effects = {}
+    local function add(list) for _,e in ipairs(list or {}) do if P.CAMPAIGN_EFFECTS[e.kind] then effects[#effects+1] = e end end end
+    add(en.effects); add(en.rewards); add(p.rewards)
+    local facts = {roundsPlayed=round, ending=en.id}
+    for i,id in ipairs(p.chosen) do facts['chosen'..i] = id end
+    p.result = {mission=p.mission.id, winner=en.winner, ending=en.id, round=round, effects=effects,
+      heroes=p.heroes, crates=p.crates, facts=facts}
   end
 end
 
@@ -500,26 +594,7 @@ local function report(p, fact, news)
   if p.over then return end
   fact.round = fact.round or p.s.round
   p.facts[#p.facts+1] = fact
-  local fired = IAMission.notify(p.tracker, fact)
-  for _,ev in ipairs(fired.events) do
-    p.fired[#p.fired+1] = ev.id
-    news[#news+1] = ev.text
-    apply(p, ev.effects, news)
-  end
-  if fired.ending then
-    local en = fired.ending
-    p.over = {winner=en.winner, id=en.id, text=en.text}
-    p.decisions = {}
-    news[#news+1] = en.text
-    local effects = {}
-    for _,e in ipairs(en.effects or {}) do effects[#effects+1] = e end
-    for _,e in ipairs(p.mission.rewards or {}) do effects[#effects+1] = e end
-    for _,e in ipairs(p.rewards) do effects[#effects+1] = e end
-    local facts = {roundsPlayed=fact.round or p.s.round, ending=en.id}
-    for i,id in ipairs(p.chosen) do facts['chosen'..i] = id end
-    p.result = {mission=p.mission.id, winner=en.winner, ending=en.id, round=fact.round or p.s.round, effects=effects,
-      heroes=p.heroes, crates=p.crates, facts=facts}
-  end
+  process(p, IAMission.notify(p.tracker, fact), news, fact)
 end
 P.report = report
 
@@ -583,7 +658,16 @@ local function decide(p, option, news)
   if d.kind=='choose' then
     news[#news+1] = 'The '..(d.by=='imperial' and 'Empire' or 'Rebels')..' choose: '..o.text
     p.chosen[#p.chosen+1] = o.id
-    apply(p, o.effects, news)
+    if d.ref then
+      local out, why = IAMission.choose(p.tracker, d.ref, o.id)
+      if not out then error('the mission would not take that choice: '..tostring(why), 0) end
+      process(p, out, news)
+    else
+      apply(p, o.effects, news)
+    end
+  elseif d.kind=='ending' then
+    news[#news+1] = 'The '..(d.by=='imperial' and 'Empire' or 'Rebels')..' choose how the mission ends.'
+    process(p, IAMission.endWith(p.tracker, o.id), news)
   elseif d.kind=='deployPoint' then deployGroup(p, d.effect, {point=o.point}, news)
   elseif d.kind=='deployArea' then local x, y = xy(o.square); deployGroup(p, d.effect, {at={x, y}}, news)
   elseif d.kind=='threat' then

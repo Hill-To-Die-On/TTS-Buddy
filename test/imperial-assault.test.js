@@ -90,6 +90,7 @@ test('Black plays its player\'s pick, and puts a bigger choice to a stronger mod
   assert.deepEqual(q.letters, ['A', 'B']);
   assert.match(q.prompt, /Buddy's rules-based player would choose B/);
   assert.match(q.prompt, /A: Deploy at yellow 1/);
+  assert.match(q.prompt, /Keep the Empire's secrets/, 'the assistant is asked to keep them');
   assert.equal(await chooseImperial(asked, async () => 'A'), '5:1', 'the model\'s letter');
   assert.equal(await chooseImperial(asked, async () => 'Z'), '5:2', 'an answer off the list keeps the rules-based one');
   assert.equal(await chooseImperial(asked, async () => { throw Error('busy'); }), '5:2');
@@ -140,6 +141,42 @@ test('a Rebel Buddy plays its own hero from its own view, and asks the person be
   assert.ok(lines.some(l => l.includes('Blue says no, so Red (Buddy, Gideon Argus) chooses again.')), lines.join('\n'));
   assert.ok(sent.filter(r => r.op === 'view').every(r => r.seat === 'Red' || r.seat === 'Black'));
   for (const v of seenRed) secretFree(v, 'Red\'s view');
+});
+
+// Whatever Black's own view says the Empire keeps back (still in reserve, events to come, rules switched off, endings
+// not yet revealed) appears nowhere a Rebel can read: the Buddy window, the history, the public view or a Rebel view.
+// A mission with one of each is put on the table, so the list doesn't hang on Aftermath's own words.
+const blackSecrets = (black, pub) => {
+  // A unit kept in reserve is a secret only when none of its kind is on the map already.
+  const onMap = name => pub.state.figures.some(f => f.name.startsWith(name));
+  return [
+    ...black.you.reserved.map(r => r.name).filter(name => !onMap(name)),
+    ...black.you.events.filter(e => !e.fired).map(e => e.text),
+    ...black.you.keptRules.map(r => r.text),
+    ...black.you.keptEndings.map(e => e.text),
+  ].filter(Boolean);
+};
+test('nothing Black\'s view keeps back reaches the Buddy window, the history or a Rebel', async () => {
+  const run = await setup({ assign: { Blue: 'buddy', Red: 'buddy' }, seed: 9, options: { heroes: { Blue: 'fenn', Red: 'gaarkhan' } } });
+  run.real.run(`local function deep(v) if type(v)~='table' then return v end local out = {} for k,x in pairs(v) do out[k] = deep(x) end return out end
+    local m = deep(IAMissions.aftermath)
+    m.rules[#m.rules+1] = {id='held-rule', active=false, text='Held rule: Imperial figures recover 2 damage at the start of each round.'}
+    m.events[#m.events+1] = {id='held-event', when={on='endOfRound', round=99}, text='Held event: the hangar doors grind open.', effects={}}
+    m.endings[#m.endings+1] = {id='held-end', winner='imperial', revealedBy='held-event', when={on='endOfRound', round=98}, text='Held ending: the Empire wins while the hangar holds.', effects={}}
+    IAMissions.aftermath = m`);
+  await run.session.tick();
+  run.session.command('start');
+  const rebelViews = [];
+  for (let i = 0; i < 60; i++) {
+    await run.session.tick();
+    rebelViews.push(JSON.stringify(run.real.view('Blue')), JSON.stringify(run.real.view('Red')), JSON.stringify(run.real.public()));
+  }
+  const pub = validateImperialAssaultPublic(run.real.public());
+  const secretsNow = blackSecrets(validateImperialAssaultSeatView(run.real.view('Black'), 'Black'), pub);
+  assert.ok(secretsNow.some(s => s.startsWith('Held rule')) && secretsNow.some(s => s.startsWith('Held ending')) && secretsNow.some(s => s.startsWith('Held event')), secretsNow.join(' | '));
+  const where = [...run.lines.map(l => ['the Buddy window', l]), ...run.records.map(r => ['the history', JSON.stringify(r)]), ...rebelViews.map(v => ['a Rebel view', v])];
+  for (const [label, text] of where) for (const secret of secretsNow) assert.ok(!text.includes(secret), `${label} gives away "${secret}": ${text.slice(0, 200)}`);
+  assert.ok(run.lines.some(l => l.includes('Aftermath begins')), run.lines.join('\n'));
 });
 
 test('the campaign: Buddy saves the play group\'s record and loads the next mission onto the table', async t => {

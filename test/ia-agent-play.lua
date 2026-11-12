@@ -185,6 +185,72 @@ for _,h in ipairs({'fenn', 'gaarkhan', 'diala'}) do if s.groups[h].activations==
 eq(holders, 1, 'one hero holds the second token')
 print('Imperial Assault play status phase tests passed')
 
+-- What the mission keeps back: rules switched off, endings an event reveals, points not yet open --------------------------
+-- A copy of Aftermath with one of each, and the Fortified event switching the rule on, revealing the ending and closing a
+-- yellow point.
+local function deep(v) if type(v)~='table' then return v end local out = {} for k,x in pairs(v) do out[k] = deep(x) end return out end
+local function secretive()
+  local m = deep(IAMissions.aftermath)
+  m.id = 'secretive'
+  m.rules[#m.rules+1] = {id='hidden-rule', active=false, text='SECRET-RULE: the reserves fight twice as hard.'}
+  m.map.points[#m.map.points+1] = {id='hidden-point', kind='deployment', colour='blue', at='11,7', active=false}
+  m.endings[#m.endings+1] = {id='secret-win', winner='imperial', revealedBy='fortified', when={on='endOfRound', round=99},
+    text='SECRET-ENDING: the Empire also wins if the base stands at round 99.', effects={}}
+  local fortified = m.events[1]
+  fortified.effects[#fortified.effects+1] = {kind='enableRule', rule='hidden-rule'}
+  fortified.effects[#fortified.effects+1] = {kind='deactivatePoint', point='yellow-1'}
+  fortified.effects[#fortified.effects+1] = {kind='setFlag', flag='alarm', value=true}
+  return m
+end
+IAMissions.secretive = secretive()
+p = P.new{mission=IAMissions.secretive, heroes=TWO}; s = p.s
+local rulesNow = table.concat(P.publicRules(p), ' | ')
+assert(not string.find(rulesNow, 'SECRET-RULE', 1, true), 'a rule switched off is not shown: '..rulesNow)
+has(rulesNow, 'Rebel figures may attack the terminals')
+local endingsNow = table.concat(P.publicEndings(p), ' | ')
+assert(not string.find(endingsNow, 'SECRET-ENDING', 1, true), 'an ending an event reveals is not shown before it')
+has(endingsNow, 'Every terminal is destroyed')
+local pointsNow = {} for _,id in ipairs(P.openPoints(p)) do pointsNow[id] = true end
+assert(pointsNow.green and pointsNow['yellow-1'] and not pointsNow.red and not pointsNow['hidden-point'], 'only open points')
+-- The Rebels' tracker is a whitelist: nothing switched off, unrevealed, closed or dealt in secret.
+local pub = P.publicTracker(p)
+for _,r in ipairs(pub.mission.rules) do assert(r.id~='hidden-rule', 'no rule switched off in the Rebels\' tracker') end
+for _,e in ipairs(pub.mission.endings) do assert(e.id~='secret-win', 'no unrevealed ending in the Rebels\' tracker') end
+for _,pt in ipairs(pub.mission.map.points) do assert(pt.active~=false, 'no closed point in the Rebels\' tracker') end
+eq(pub.mission.setup.reserved, nil); eq(pub.mission.setup.deal, nil); eq(#pub.mission.events, 0)
+-- Fortified switches the rule on (said then), reveals the ending and closes a point; none of it is a reward.
+put(p, 'fenn', 6, 6); put(p, 'gaarkhan', 4, 6)
+act(p, function(c) return c.type=='activate' and c.figure=='fenn' end)
+news = act(p, function(c) return c.type=='interact' and c.target=='atrium-door' end)
+assert(any(news, 'SECRET-RULE'), 'the rule is announced when it is switched on: '..table.concat(news, ' | '))
+assert(any(news, 'SECRET-ENDING'), 'and the ending when it is revealed')
+has(table.concat(P.publicRules(p), ' | '), 'SECRET-RULE')
+has(table.concat(P.publicEndings(p), ' | '), 'SECRET-ENDING')
+eq(p.activePoints['yellow-1'], false, 'the point closes')
+eq(p.tracker.flags.alarm, true, 'the tracker keeps its own state')
+for _,e in ipairs(p.rewards) do assert(e.kind~='enableRule' and e.kind~='deactivatePoint' and e.kind~='setFlag', 'not a reward: '..e.kind) end
+while p.decisions[1] do act(p, function(c) return c.type=='decide' end) end
+-- The result carries only campaign effects.
+P.fact(p, {on='heroesWounded'})
+for _,e in ipairs(p.result.effects) do
+  assert(({xp=1, credits=1, influence=1, missionCard=1, reward=1, ally=1, villain=1, forced=1})[e.kind], 'a campaign effect: '..tostring(e.kind))
+end
+print('Imperial Assault play hidden mission text tests passed')
+
+-- A mission's choice goes back to the tracker (IAMission.choose), which keeps its own state and its once-only options.
+p = fresh(); s = p.s
+put(p, 'fenn', 6, 6); put(p, 'gaarkhan', 4, 6)
+act(p, function(c) return c.type=='activate' and c.figure=='fenn' end)
+act(p, function(c) return c.type=='interact' and c.target=='atrium-door' end)
+assert(until_(p, function() return p.decisions[1] and P.question(p).kind=='choose' end), 'Lockdown')
+local d = p.decisions[1]
+assert(d.ref, 'the decision carries the tracker\'s choice reference')
+eq(next(p.tracker.pending)~=nil, true, 'the tracker holds the choice open')
+act(p, function(c) return c.type=='decide' and string.find(c.label, 'shuts', 1, true) end)
+eq(next(p.tracker.pending), nil, 'answered through the tracker')
+eq(s.doors['atrium-door'].open, false)
+print('Imperial Assault play tracker choice tests passed')
+
 -- Every Core campaign mission sets up at the table: per-group positions, attackable doors on a doorway square, health
 -- in threat levels, heroes with no entrance. Impounded's Elite Nexu stands off its map (a mission data error, recorded
 -- in Project Memory's contradictions); this test says so until the mission is fixed.

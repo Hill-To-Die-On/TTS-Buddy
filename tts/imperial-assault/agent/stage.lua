@@ -131,7 +131,7 @@ end
 -- (ia-player's Rebel teammate, when it has one) decides instead. Returns the choice and Buddy's reason in a sentence.
 function S.buddyPick(cs, choices, hero)
   if IARebel and type(IARebel.campaignChoice)=='function' then
-    local ok, pick, why = pcall(IARebel.campaignChoice, cs.record, choices, hero)
+    local ok, pick, why = pcall(IARebel.campaignChoice, S.publicRecord(cs), choices, hero)
     if ok and type(pick)=='table' then return pick, why or 'Buddy\'s Rebel player chose it.' end
   end
   local best, bestCost, kind = nil, nil, nil

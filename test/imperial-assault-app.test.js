@@ -6,6 +6,9 @@ import { PassThrough, Writable } from 'node:stream';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { runBuddy } from '../src/app.js';
+import { assistantPrivacyLine } from '../src/assistant.js';
+import { readConnection } from '../src/brain.js';
+import { imperialBrainLine, imperialPrivacyLine, rebelSeatProblem } from '../src/imperial-assault.js';
 import { Bridge } from '../src/bridge.js';
 import { loadCampaign } from '../src/ia-campaign.js';
 import { tableHandler } from './fake-flamme-rouge.js';
@@ -108,4 +111,77 @@ test('start-buddy --campaign starts a play group\'s campaign, and refuses a name
   await until(() => loadCampaign({ home, group: 'friday' }) !== null, 'the saved record');
   stdin.write('stop\n');
   assert.equal(await run, 0);
+});
+
+// With a desktop assistant as Black's player, the shared Buddy window shows neither the assistant's reasons nor the
+// question page's address (its key opens Black's questions), and says to keep both out of the Rebels' sight. Known
+// from the table here: no --campaign or --heroes.
+test('start-buddy --assistant at Imperial Assault keeps the assistant\'s reasons and the question page out of the shared window', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'tts-buddy-ia-app-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const real = await RealImperialAssault.create();
+  const tts = await mockTts(t, tableHandler({ handle: request => real.handle(request) }));
+  const bridge = new Bridge({ callbackPort: 0, ttsPort: tts.port, timeoutMs: 300 });
+  tts.callbackPort = () => bridge.server.address().port;
+  const stdin = new PassThrough();
+  t.after(() => stdin.write('stop\n'));
+  const lines = [];
+  shown = lines;
+  const brainFile = join(home, 'brain.json');
+  const run = runBuddy({
+    argv: ['--local', '--assistant', '--seats', 'Blue=person,Red=person'], env: {}, stdin,
+    stdout: new Writable({ write: (_chunk, _encoding, done) => done() }), log: line => lines.push(String(line)), error: line => lines.push(String(line)), bridge,
+    loadSource: async () => 'TTSBuddy = TTSBuddy or {}', pollMs: 5, recheckMs: 5, memoryHome: home, oldHistoryFile: join(home, 'h.jsonl'),
+    brainPort: 0, brainFile, assistantTimeoutMs: 20000, selectPlayer: async () => assert.fail('the assistant was asked for'),
+  });
+  await until(() => lines.some(line => /^Buddy joined Imperial Assault/.test(line)), 'joining');
+  const { url, token } = readConnection(brainFile);
+  assert.ok(lines.includes(imperialBrainLine({ url, file: brainFile })), lines.join('\n'));
+  assert.ok(lines.includes(imperialPrivacyLine), 'the Imperial Assault privacy line');
+  assert.ok(!lines.includes(assistantPrivacyLine), 'not the usual one');
+  await until(() => lines.some(line => /^Seats: /.test(line)), 'the seats');
+  stdin.write('start\n');
+  await until(() => lines.includes('The table accepted start.'), 'the start');
+  // A mission choice for the Empire, put to the assistant; it answers with a reason that gives a secret away.
+  real.run(`local st = TTSBuddy.imperialAssault; local p = st.play
+    local e = {kind='choose', by='imperial', text='The Empire chooses.', options={{id='a', text='Hold the line', effects={}}, {id='b', text='Fall back', effects={}}}}
+    p.decisions[#p.decisions+1] = {by='imperial', kind='choose', effect=e, ask={kind='choose', effect=e}}
+    st.revision = st.revision+1`);
+  const asked = await (await fetch(`${url}/api/question?wait=15000&token=${token}`)).json();
+  assert.equal(asked.waiting, true, 'Black\'s question reached the assistant');
+  assert.match(asked.prompt, /Keep the Empire's secrets/);
+  const answered = await fetch(`${url}/api/answer?token=${token}`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: asked.id, letter: 'B', reason: 'SECRET-REASON: the E-Web waits at yellow 2.' }),
+  });
+  assert.equal(answered.status, 200);
+  await until(() => real.eval('return Workshop.json.encode(#TTSBuddy.imperialAssault.play.decisions)') === '0', 'the answer played');
+  assert.equal(real.eval('return TTSBuddy.imperialAssault.play.chosen[1]'), 'b', 'the assistant\'s letter was played');
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+  for (const line of lines) {
+    assert.ok(!line.includes(token), `the key is printed: ${line}`);
+    assert.ok(!/Buddy says:|SECRET-REASON/.test(line), `the assistant's reason is printed: ${line}`);
+  }
+});
+
+test('start-buddy refuses a model or assistant at an Imperial Assault Rebel seat, and says why', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'tts-buddy-ia-app-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const real = await RealImperialAssault.create();
+  const tts = await mockTts(t, tableHandler({ handle: request => real.handle(request) }));
+  const bridge = new Bridge({ callbackPort: 0, ttsPort: tts.port, timeoutMs: 300 });
+  tts.callbackPort = () => bridge.server.address().port;
+  const lines = [];
+  shown = lines;
+  const code = await runBuddy({
+    argv: ['--local', '--baseline', '--seats', 'Blue=person,Red=buddy:assistant'], env: {}, stdin: new PassThrough(),
+    stdout: new Writable({ write: (_chunk, _encoding, done) => done() }), log: line => lines.push(String(line)), error: line => lines.push(String(line)), bridge,
+    loadSource: async () => 'TTSBuddy = TTSBuddy or {}', pollMs: 5, recheckMs: 5, memoryHome: home, oldHistoryFile: join(home, 'h.jsonl'),
+    brainPort: 0, brainFile: join(home, 'brain.json'), selectPlayer: async () => assert.fail('refused before a player is chosen'),
+  });
+  assert.equal(code, 1);
+  assert.ok(lines.includes(rebelSeatProblem({ players: { Red: 'assistant' } })), lines.join('\n'));
+  assert.match(rebelSeatProblem({ players: { Red: 'assistant' } }), /^Red=buddy:assistant can't be used in Imperial Assault: .*plays the Empire.*Write Red=buddy or Red=buddy:rules\.$/);
+  assert.equal(rebelSeatProblem({ players: { Red: 'rules', Black: 'model' } }), null, 'rules at a Rebel seat, and Black\'s own player, are fine');
+  assert.equal(real.public().phase !== 'playing', true, 'nothing started');
 });
