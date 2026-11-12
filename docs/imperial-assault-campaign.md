@@ -9,7 +9,8 @@ The User can start the Core campaign in Tabletop Simulator on the Imperial Assau
 - go through the stage between missions: rewards, experience, credits, buying items, hero and Imperial upgrades, agenda cards and the side mission deck;
 - go on to the next mission the campaign log names, with the campaign record carried over and kept in game memory;
 - find every Core campaign mission drafted and tested, so play isn't blocked wherever the campaign goes;
-- choose to have Buddy play a Rebel hero beside them as well, so at least two heroes are in play. The Rebel Buddy is a separate seat with only the Rebels' view, and it asks before shared choices (added at The User's request, 12 November 2026).
+- choose to have Buddy play a Rebel hero beside them as well, so at least two heroes are in play. The Rebel Buddy is a separate seat with only the Rebels' view, and it asks before shared choices (added at The User's request, 12 November 2026);
+- trust that the Empire's secrets stay with the Empire. A Rebel Buddy is given only a redacted view, and tests fail on any read of a secret. No text reveals them early: hidden rules and endings, inactive points, the Empire's purchases, and an assistant's reasons for Black. An independent audit on 12 November 2026 listed the paths to close.
 
 Before that, offline: a whole campaign played through in the rules logic with Buddy's Imperial player against a scripted Rebel player, every mission reached on some seed, every state checked.
 
