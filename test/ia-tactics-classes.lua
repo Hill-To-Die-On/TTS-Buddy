@@ -561,4 +561,33 @@ do
   end
 end
 
+-- Fewer than four heroes (Rules Reference: Campaign Setup, Reward Cards, Activation; the Legendary and Heroic cards) -------
+do -- Legendary (each hero of two): +10 health and a second activation token every mission
+  local s = game(line(6), {hero('fenn', 1,1, {'legendary'}), hero('diala', 2,1, {'legendary'}), fig('e','imperial',6,1)})
+  eq(T.stat(s.figures.fenn, 'health'), 22); eq(s.groups.fenn.activations, 2, 'two activations a round')
+  s.figures.fenn.wounded = true; eq(T.stat(s.figures.fenn, 'health'), 22, 'on the wounded side too')
+end
+do -- Heroic (each hero of three): +3 health; one hero holds the second token, and passes it on at the end of each round
+  local s = game(line(6), {hero('fenn', 1,1, {'heroic'}, {activations=2}), hero('diala', 2,1, {'heroic'}), hero('jyn', 3,1, {'heroic'}, {strain=3}),
+    fig('e','imperial',6,1)})
+  eq(T.stat(s.figures.diala, 'health'), 15); eq(s.groups.fenn.activations, 2); eq(s.groups.diala.activations, 1)
+  for _=1,6 do
+    if s.pending then break end
+    local o = find(T.legal(s), 'activate')
+    must(T.act(s, o)); must(T.act(s, {type='end'}))
+  end
+  eq(s.pending.kind, 'window'); eq(T.chooser(s), 'rebel', 'the Rebels pass the token')
+  no(find(T.legal(s), 'card', 'card', nil), 'if they can, they must')
+  eq(findCard(s, 'heroic', {target='fenn'}), nil, 'to another hero')
+  must(T.act(s, findCard(s, 'heroic', {target='diala'})))
+  eq(s.groups.fenn.activations, 1); eq(s.groups.diala.activations, 2); eq(s.round, 2)
+end
+do -- A hero readies his class cards at the start of each activation; the Empire's are readied in the status phase
+  local s = game(line(6), {hero('fenn', 1,1, {'trenchFighter', 'legendary'}), fig('t','imperial',3,1,TARGET)}, {imperialCards={'showOfForce'}})
+  activate(s, 'fenn'); must(attack(s, 't', {6, 3, 6})); must(T.act(s, findCard(s, 'trenchFighter'))); settle(s)
+  must(T.act(s, {type='end'}))
+  must(T.act(s, {type='activate', group='t', figure='t'})); must(T.act(s, {type='end'}))
+  activate(s, 'fenn'); must(attack(s, 't', {6, 3, 6})); yes(findCard(s, 'trenchFighter'), 'ready again in his second activation')
+end
+
 print('Imperial Assault class card tests passed')
