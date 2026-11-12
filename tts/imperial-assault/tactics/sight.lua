@@ -113,8 +113,16 @@ function T.clearLine(s, px, py, ux, uy, qx, qy, vx, vy, blockers, ignore)
   return true
 end
 
+-- Covert: figure f (healthy) is hidden from a hostile viewer 4 or more spaces away, which has no line of sight to it,
+-- and f does not block that viewer's lines.
+function T.covertFrom(s, f, viewer)
+  if not (T.ability and T.ability(f, 'covert')) or viewer.object or viewer.side==f.side then return false end
+  local d = T.distance(s, viewer.id, f.id)
+  return d~=nil and d>=4
+end
 -- Squares that block sight for a line between figures a and b: blocking terrain, and every other figure unless a or b
--- is Massive (Massive: figures do not block line of sight to or from it).
+-- is Massive (Massive: figures do not block line of sight to or from it) or a has Priority Target (figures do not block
+-- its line of sight), and but a Covert figure hidden from a.
 function T.blockers(s, a, b)
   local out = {}
   local m = s.map
@@ -123,10 +131,10 @@ function T.blockers(s, a, b)
     for k,sq in pairs(m.squares) do if sq.terrain=='blocking' then m.blocking[#m.blocking+1] = k end end
   end
   for _,k in ipairs(m.blocking) do out[k] = true end
-  if not (T.isMassive(a) or T.isMassive(b)) then
+  if not (T.isMassive(a) or T.isMassive(b) or (T.ability and T.ability(a, 'priority-target'))) then
     for _,id in ipairs(s.order) do
       local f = s.figures[id]
-      if f.alive then for _,sq in ipairs(T.squaresOf(f)) do out[key(sq[1], sq[2])] = true end end
+      if f.alive and not T.covertFrom(s, f, a) then for _,sq in ipairs(T.squaresOf(f)) do out[key(sq[1], sq[2])] = true end end
     end
   end
   for _,f in ipairs({a, b}) do for _,sq in ipairs(T.squaresOf(f)) do out[key(sq[1], sq[2])] = nil end end
@@ -172,6 +180,7 @@ end
 function T.sight(s, aid, bid, space)
   if aid==bid then return false end
   local a, b = T.thing(s, aid), T.thing(s, bid)
+  if not b.object and T.covertFrom(s, b, a) then return false end
   if T.adjacent(s, aid, bid, space) then return true, {adjacent=true} end
   local blockers = T.blockers(s, a, b)
   local ignore = {}
