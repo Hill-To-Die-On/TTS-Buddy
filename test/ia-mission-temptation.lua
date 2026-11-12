@@ -149,6 +149,16 @@ do -- the Empire's endings: Diala withdraws, or her tokens run out
   ms = fresh(); ms.counters.pool = 1
   out = M.notify(ms, {on='endOfRound', round=1})
   eq(out.ending.id, 'lost-to-darkness', 'the status phase can take the last one')
+  -- The User's ruling (12 November 2026): claiming and discarding are two different things, so a claimed token is
+  -- not discarded. Once Diala has claimed one she can never have discarded all eight, and the empty pool ends nothing.
+  ms = fresh()
+  out = M.notify(ms, {on='endOfRound', round=1})          -- status: 7 left, and Allure of Power
+  M.choose(ms, out.choices[1].ref, 'claim')                -- 6 left, 1 claimed
+  eq(ms.counters.pool, 6); eq(ms.counters.claimed, 1)
+  for r=1,6 do out = M.notify(ms, {on='heroWounded', hero='h'..r, round=2}) end
+  eq(ms.counters.pool, 0, 'no token left in her play area'); eq(out.ending, nil, 'but one was claimed, not discarded')
+  yes(not ms.over, 'the mission goes on')
+  out = M.notify(ms, {on='heroWithdrawn', hero='diala', round=3}); eq(out.ending.id, 'lost-to-darkness', 'Diala withdrawing still ends it')
 end
 
 print('Temptation mission tests passed')

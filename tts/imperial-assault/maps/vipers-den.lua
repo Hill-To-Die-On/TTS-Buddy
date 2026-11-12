@@ -5,11 +5,19 @@
 -- then read by eye on the gridded scan, and the seams between rooms on a closer crop. Only coordinates and our own
 -- labels are here.
 --
+-- Cross-checked on 12 November 2026 by a second reader, square by square on grid overlays at 1x to 2x, with a red-pixel
+-- mask for red lines. Nothing needed changing. Every seam between rooms carries a jigsaw outline (open), including the
+-- north-west room to the west room (rows 4/5), the west room to the south corridor (rows 8/9), the south corridor at
+-- 1/2 and 6/7, and the desert joins; no seam has printed wall art, so there are no extra walls. The only red on the
+-- board is the west room's partition (solid, so blocking edges) and the solid red square round the wrecked droid at
+-- 9,5 (blocking terrain); there are no dotted (impassable) lines. The guide draws the E-Web's token as an oval over
+-- 8,3 and 8,4, both open floor here.
+--
 -- North is the top of the guide's map. Not lined up with the mod's 3D table yet: see alignment below.
 IAMap.define{
   id = 'vipers-den', name = 'Viper\'s Den', mission = 'vipers-den',
-  trust = 'drafted', sure = 'medium',
-  how = 'Campaign Guide mission map (The User\'s copy), gridded at 120 pixels a square and read square by square',
+  trust = 'drafted', sure = 'high',
+  how = 'Campaign Guide mission map (The User\'s copy), gridded at 120 pixels a square and read square by square; cross-checked square by square on 12 November 2026 with no changes',
   source = 'Core Campaign Guide, page 16, read 12 November 2026',
   rows = {
     '###......#######',   -- 1: the north-west room (4 to 6) and the north desert (7 to 9)

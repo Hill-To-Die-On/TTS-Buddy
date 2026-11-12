@@ -7,6 +7,10 @@
 -- (blocking). Only coordinates and our own labels are here. The working crops are in the library,
 -- TTS Buddy/mission-reads/crops/the-spice-job-*.png.
 --
+-- Cross-checked on 12 November 2026: the file drawn over the scan, and the darkness across every internal edge measured
+-- (a straight seam reads like the board edge, a jigsaw seam or open floor lighter). It agreed square by square. The
+-- cantina's blue outline, traced by colour, closes against its rim round exactly the grating squares marked difficult.
+--
 -- North is the top of the guide's map. The mod's own model of this map has not been lined up: see alignment below.
 local function block(x1, y1, x2, y2, skip)
   local out = {}
@@ -19,7 +23,7 @@ end
 
 IAMap.define{
   id = 'the-spice-job', name = 'The Spice Job', mission = 'the-spice-job',
-  trust = 'drafted', sure = 'medium',
+  trust = 'drafted', sure = 'high',
   how = 'Campaign Guide mission map (The User\'s copy), gridded and read square by square at 1.5 to 2 times zoom; edge darkness measured but too noisy on these dark tiles to settle walls, so walls read by eye from the tile rims and jigsaw tabs',
   source = 'Core Campaign Guide, page 14, read 12 November 2026',
   rows = {

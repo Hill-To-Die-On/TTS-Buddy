@@ -166,6 +166,7 @@ function T.harm(s, f, n, cause)
     else
       f.alive = false; f.damage = stat(f, 'health')
       log(s, {event=isHero(f) and 'withdrawn' or 'defeated', figure=f.id})
+      for _,tid in ipairs(T.carried(f)) do T.drop(s, f.id, tid) end
       if not isHero(f) then T.onDefeat(s, f) end
     end
   end
@@ -228,15 +229,52 @@ function T.sufferStrain(s, f, n, cause)
   end
 end
 
+-- Carried tokens (a mission's carry rule): which tokens a figure carries, picked up and dropped as the mission script
+-- says. A figure that is defeated or withdraws drops what it carries in its square (logged, for the mission to place).
+function T.carried(f)
+  local out = {}
+  for tid in pairs(f.carrying or {}) do out[#out+1] = tid end
+  table.sort(out)
+  return out
+end
+function T.carry(s, fid, tid)
+  local f = s.figures[fid]
+  f.carrying = f.carrying or {}
+  f.carrying[tid] = true
+  log(s, {event='carried', figure=fid, token=tid})
+end
+function T.drop(s, fid, tid)
+  local f = s.figures[fid]
+  if not (f.carrying and f.carrying[tid]) then return end
+  f.carrying[tid] = nil
+  log(s, {event='dropped', figure=fid, token=tid, at=key(f.x, f.y)})
+end
+
+-- Mission bonuses: an attack bonus that holds while the mission says so, against one target (target=), for one side's
+-- attackers (side=) or one attacker (attacker=): damage, accuracy, surge, pierce. The mission script adds and removes
+-- them as its conditions change.
+function T.addBonus(s, b)
+  assert(b.id, 'a bonus needs an id')
+  s.bonuses = s.bonuses or {}
+  T.removeBonus(s, b.id)
+  s.bonuses[#s.bonuses+1] = b
+end
+function T.removeBonus(s, id)
+  s.bonuses = s.bonuses or {}
+  for i=#s.bonuses,1,-1 do if s.bonuses[i].id==id then table.remove(s.bonuses, i) end end
+end
+
 -- Attackable objects (Attacking Objects) ---------------------------------------------------------------------------
 -- A mission may let figures attack objects. spec = {id=, kind=, at={x,y} or door=doorId, health=, defence={...},
 -- by='rebel'|'imperial'|'any', blockBeside={side=, amount=}}. A door occupies every square sharing an edge with it. An
 -- object never blocks movement or sight (doors block as doors, not as objects), takes no conditions and no strain,
 -- and is destroyed (removed) at its health; blockBeside adds block while a figure of that side is next to it.
--- The mission script may change unit.health later (Aftermath's tougher terminals).
+-- The mission script may change unit.health later (Aftermath's tougher terminals). block= is a fixed block (with
+-- defence={} for no dice: Target of Opportunity's door); defencePer={side=, die=} adds one defence die for each figure
+-- of that side next to it (Breaking Point's caches).
 function T.addObject(s, spec)
   assert(spec.id and not s.figures[spec.id] and not s.objects[spec.id], 'an object needs its own id')
-  local o = {id=spec.id, kind=spec.kind, object=true, side='object', by=spec.by or 'rebel', blockBeside=spec.blockBeside,
+  local o = {id=spec.id, kind=spec.kind, object=true, side='object', by=spec.by or 'rebel', blockBeside=spec.blockBeside, defencePer=spec.defencePer,
     door=spec.door, damage=0, alive=true, conditions={}, w=1, h=1,
     unit={name=spec.kind, health=spec.health, defence=spec.defence or {}, block=spec.block}}
   if spec.door then
@@ -314,7 +352,7 @@ function T.attackChoices(s, id, weapon)
       end
       for _,space in ipairs(spaces) do
         local sp = space or nil
-        local ok
+        local ok = nil
         if w.type=='melee' then
           ok = T.adjacent(s, id, tid, sp)
           if not ok and w.reach then local d = T.distance(s, id, tid, sp); ok = d~=nil and d<=2 and T.sight(s, id, tid, sp) end
@@ -336,7 +374,7 @@ function T.attackChoices(s, id, weapon)
       for _,sq in ipairs(T.squaresOf(o)) do
         local k = key(sq[1], sq[2])
         local sp = (#T.squaresOf(o)>1) and k or nil
-        local ok
+        local ok = nil
         if w.type=='melee' then
           if o.door then ok = mine[k] or (w.reach and T.adjacent(s, id, oid, k))
           else
@@ -470,6 +508,13 @@ local function modifiers(s, p)
     local o = s.figures[id]
     if o.alive and id~=t.id and o.side==t.side and ability(o, 'distracting') and T.adjacent(s, id, t.id, p.space) then r.evade = r.evade+1 break end
   end
+  r.pierce = 0
+  for _,b in ipairs(s.bonuses or {}) do
+    if (b.target==nil or b.target==t.id) and (b.side==nil or b.side==f.side) and (b.attacker==nil or b.attacker==f.id) then
+      r.damage = r.damage+(b.damage or 0); r.accuracy = r.accuracy+(b.accuracy or 0)
+      r.surge = r.surge+(b.surge or 0); r.pierce = r.pierce+(b.pierce or 0)
+    end
+  end
   if t.blockBeside then
     for _,id in ipairs(s.order) do
       local o = s.figures[id]
@@ -493,7 +538,7 @@ local function modifiers(s, p)
   return r
 end
 
-local continueAttack
+local continueAttack = nil
 
 -- Declare an attack. ctx.after says what follows it: 'action' (an attack action, then bleeding and perhaps the end of
 -- the activation), 'special' (part of a special action, the same), 'order' (an Executive Order: back to the officer),
@@ -502,13 +547,19 @@ local continueAttack
 -- ctx.weapon names a weapon other than the unit's attack (Saber Strike), ctx.pool the dice chosen (Arsenal), ctx.pierce
 -- extra Pierce (Ambush), and ctx.left the attacks still to make in a Brutality (with ctx.exclude, the targets used).
 -- Relentless: declaring an attack at a figure within 3 spaces, that figure suffers 1 strain.
-local finishAttack
+local finishAttack = nil
 local function beginAttack(s, f, t, space, random, ctx)
   local w = ctx.weapon or f.unit.attack
   local pool, defence = {}, {}
   for i,c in ipairs(poolDice(w, ctx.pool)) do pool[i] = c end
   if f.conditions.focused then pool[#pool+1] = 'green'; f.conditions.focused = nil end
   for i,c in ipairs(t.unit.defence) do defence[i] = c end
+  if t.defencePer then
+    for _,id in ipairs(s.order) do
+      local o = s.figures[id]
+      if o.alive and o.side==t.defencePer.side and T.adjacent(s, id, t.id) then defence[#defence+1] = t.defencePer.die end
+    end
+  end
   if ctx.remove then table.remove(defence, ctx.remove) end
   log(s, {event='attackDeclared', attacker=f.id, target=t.id, space=space, attackPool=pool, defencePool=defence})
   s.pending = {kind='attack', stage='rerolls', attacker=f.id, target=t.id, space=space, melee=w.type=='melee',
@@ -523,7 +574,7 @@ end
 -- After the attack: what started it carries on.
 -- Return Fire: a figure that suffered no damage from an attack at it may interrupt to attack the attacker (once a round).
 -- Opportunist: after its attack deals damage, the attacker may move 1 space. Brutality: its second attack comes next.
-local afterAction
+local afterAction = nil
 local function hasWeaponTrait(f, trait)
   for _,x in ipairs((f.unit.attack and f.unit.attack.traits) or {}) do if x==trait then return true end end
   return false
@@ -574,7 +625,7 @@ local function resolveAttack(s, spend)
   local w = p.weapon or f.unit.attack
   local abilities = T.surgeAbilities(f, w)
   local r = p.result
-  local damage, accuracy, pierce = r.damage, r.accuracy+(w.accuracy or 0), (w.pierce or 0)+(p.pierce or 0)
+  local damage, accuracy, pierce = r.damage, r.accuracy+(w.accuracy or 0), (w.pierce or 0)+(p.pierce or 0)+(r.pierce or 0)
   local fx = {recover=0, heal=0, blast=0, cleave=w.cleave or 0, bleed=w.bleed}
   for _,i in ipairs(spend) do
     local ab = abilities[i]
@@ -639,7 +690,7 @@ end
 
 
 -- Activations ------------------------------------------------------------------------------------------------------
-local endFigure
+local endFigure = nil
 
 -- The status phase (R7), in the guide's order for a campaign: threat rises by the threat level, every card is
 -- readied, the mission script's opts.endOfRound runs for the deploy-and-reinforce step and the mission's end-of-round
@@ -782,10 +833,18 @@ end
 -- or keep tokens to the Rebels, which in a campaign we take as the default for Imperial figures (s.allow[id] = true
 -- opens one to them). A table keyed by side settles it for that side only ({imperial=false}: locked to the Empire). Crates are taken by heroes in a campaign (Crate Tokens), and by other figures where the mission
 -- allows. Non-Sentient figures cannot interact.
+-- A table with figures or carrier keeps it to those figures, or to whoever carries that token (a keycard), and
+-- shuts everyone else out.
 local function mayInteract(s, f, id, kind)
   if ability(f, 'non-sentient') then return false end
   local rule = s.allow[id]
-  if type(rule)=='table' then rule = rule[f.side] end
+  if type(rule)=='table' then
+    if rule.figures or rule.carrier then
+      rule = (rule.figures and rule.figures[f.id]==true) or (rule.carrier~=nil and f.carrying~=nil and f.carrying[rule.carrier]==true)
+    else
+      rule = rule[f.side]
+    end
+  end
   if rule==true then return true end
   if rule==false then return false end
   if kind=='crate' then return T.isHero(f) end
@@ -1296,7 +1355,7 @@ function T.act(s, choice, opts)
   if type(choice)~='table' or type(choice.type)~='string' then return false, 'no choice given' end
   if not APPLY[choice.type] then return false, 'unknown choice '..choice.type end
   local k = T.actionKey(choice)
-  local chosen
+  local chosen = nil
   for _,o in ipairs(T.options(s, choice.type)) do if o.key==k then chosen = o break end end
   if not chosen then return false, 'not a legal choice now: '..k end
   currentOpts = opts or {}
@@ -1443,7 +1502,7 @@ function T.reinforce(s, gid, opts)
   opts = opts or {}
   local g = s.groups[gid]
   if not g then return nil, 'no such group' end
-  local back
+  local back = nil
   for _,id in ipairs(g.figures) do if not s.figures[id].alive then back = s.figures[id] break end end
   if not back then return nil, 'the group is at full strength' end
   if #livingIn(s, gid)==0 then return nil, 'nobody is left in the group: its card is back in the hand (deploy it again)' end

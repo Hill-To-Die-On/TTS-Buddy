@@ -227,6 +227,19 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
 - **The Imperial player** plays the first legal choice until ia-player's is in.
 - **After a mission** the result goes to the campaign stage, whose choices for the Rebels show on the board.
 
+**The Rebel Buddy, 12 November 2026.** Buddy can now play one Rebel hero beside a person while another Buddy seat runs the Empire: `IARebel` in `tts/imperial-assault/player/rebel.lua`. The API for the table agent is in that folder's README.
+- **One hero, only the Rebel view.** It chooses from the legal choices for its own hero and never sees the Empire's reserves, unrevealed events, agenda or class cards. A test checks this with paired states that differ only in those.
+- **A teammate.** It goes for the Rebel objective and leaves the person's hero the objective it is better placed for. It shares out objectives when there are two it can reach, covers the person's hero by hitting what threatens it, and keeps off the person's way. It may wait so the person's hero goes first. Each of these is a named weight.
+- **Asking first.** Anything that moves or uses the person's hero, such as Gideon's Command on them, comes back as a proposal for a yes or no. So does spending the shared credits, the next mission, and ending the stage between missions. It decides its own hero's moves and class cards itself, with a one-line reason.
+- **The same code in script mode** (`IARebelBot`) is the scripted stand-in for the person in benchmarks.
+- **The match now uses the tactics' own objects and per-side door locks.** The three tactics gaps it worked around are fixed upstream.
+- **Benchmarks, Aftermath, 4 workers:**
+  - **Two heroes** (a scripted person and the Rebel Buddy, a pair from the six heroes drawn for each seed, seeds 1 to 60): **the Empire won 60 of 60; the Rebels 0% (95%: 0 to 6.0%).** With both heroes scripted on the same pairs it was the same, 60 of 60.
+    - The Buddy team destroyed a little more (2.53 terminals left against 2.32 for the scripted pair) and defeated more Imperial figures (1.87 against 1.12).
+    - Two heroes are wounded by round 2 or 3. Aftermath's E-Web comes in focused and fires twice an activation, and the Legendary reward cards a two-hero party starts with aren't modelled.
+  - **Three heroes, rerun on the full roster** (seeds 101 to 160): **the Empire won 51 of 60, 85.0% (73.9 to 91.9%); the Rebels 15.0%.**
+  - **Both numbers should drop** once the heroes' class cards come from the tactics session. Rerun them then.
+
 ## Done means
 
 - The first mission played to its end with Buddy as the Empire and games master and a person as the Rebels, with every trigger firing at the right moment and the right side declared the winner.

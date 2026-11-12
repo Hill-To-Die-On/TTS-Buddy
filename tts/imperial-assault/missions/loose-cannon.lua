@@ -11,8 +11,9 @@
 -- The AT-ST is a Rebel figure in this mission, so it never counts. Sure: medium (a reading of the rules; neither the
 -- guide nor the FAQ says it in so many words).
 --
--- Open doubt: whether Mak counts towards "every hero wounded" while his figure is off the map driving the walker.
--- Buddy reports heroesWounded only when every hero on the map is wounded and Mak is not on it; ask The User.
+-- The User's ruling (12 November 2026): Mak takes no damage while he drives the walker, so he is not wounded and
+-- "every hero wounded" cannot hold while he is aboard. Once the walker falls he suffers its 10 damage; if that wounds
+-- him, he counts like any other hero. The makOut flag keeps the Empire's ending shut until then.
 IAMissions = IAMissions or {}
 IAMissions['loose-cannon'] = {
   id = 'loose-cannon', name = 'Loose Cannon', campaign = 'core', kind = 'side mission (red)',
@@ -55,6 +56,8 @@ IAMissions['loose-cannon'] = {
     },
   },
 
+  flags = {makOut=false},     -- Mak is inside the walker until it falls
+
   -- The initial AT-ST group, under Mak's control on the Rebel side.
   figures = {
     {id='walker', name='AT-ST', unit='atst', side='rebel', mods={health={threatLevel=1}},
@@ -85,6 +88,7 @@ IAMissions['loose-cannon'] = {
       effects={
         {kind='place', figure='mak', to={near='walker'}, text='Place Mak in one of the squares the AT-ST stood on.'},
         {kind='damage', amount=10, target='mak', text='Mak suffers 10 damage.'},
+        {kind='setFlag', flag='makOut', text='Mak is out of the walker and now counts towards every hero wounded.'},
         {kind='choose', by='imperial', options={
           {id='champion-strikes', text='The Royal Guard Champion may move once and attack once.',
             effects={{kind='interrupt', figure='royalGuardChampion', actions={'move', 'attack'}}}},
@@ -101,7 +105,8 @@ IAMissions['loose-cannon'] = {
     {id='facility-cleared', winner='rebel', when={on='allDefeated', match={side='imperial'}},
       text='No Imperial figure is left on the map: the Rebels win.',
       effects={{kind='rewardCard', card='Shadow Suit', hero='mak'}}},
-    {id='mak-dragged-off', winner='imperial', when={any={{on='endOfRound', round=7}, {on='heroesWounded'}}},
+    {id='mak-dragged-off', winner='imperial',
+      when={any={{on='endOfRound', round=7}, {on='heroesWounded', ['if']={flag='makOut'}}}},
       text='Round 7 ends, or every hero is wounded: the Empire wins.',
       effects={{kind='influence', amount=2}}},
   },

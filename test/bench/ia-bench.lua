@@ -26,14 +26,10 @@ function IABench.play(text)
   local g = J.decode(text)
   local settings, why = IAImperial.settings(g.settings or {})
   if not settings then error(why) end
-  local rebel = {}
-  for k,v in pairs(IARebelBot.DEFAULTS) do rebel[k] = v end
-  for k,v in pairs(g.rebelSettings or {}) do
-    if IARebelBot.DEFAULTS[k]==nil then error('unknown Rebel setting '..k) end
-    rebel[k] = v
-  end
+  local rebel, why2 = IARebel.settings(g.rebelSettings or {})
+  if not rebel then error(why2) end
   local m = IAMatch.new{mission=IAMissions[g.mission], seed=g.seed, heroes=g.heroes, activations=g.activations,
-    settings=settings, rebelSettings=rebel, check=g.check}
+    settings=settings, rebelSettings=rebel, check=g.check, rebels=g.rebels, accept=g.accept}
   local ok, result = pcall(IAMatch.play, m)
   if not ok then return J.encode({seed=g.seed, mission=g.mission, error=tostring(result)}) end
   local questions = {}
@@ -42,5 +38,6 @@ function IABench.play(text)
     rounds=result.rounds, stalled=result.stalled or false, steps=result.steps, choices=result.choices, time=result.time,
     slowest=result.slowest, questions=questions, chosen=J.array(result.chosen or {}), objectsLeft=result.objectsLeft,
     heroesWounded=result.heroesWounded, imperialDefeated=result.imperialDefeated, threatSpent=result.threatSpent,
-    refused=result.refused})
+    refused=result.refused, heroes=J.array(g.heroes or {}), proposals=result.proposals, declined=result.declined,
+    waits=result.waits, byController=result.byController})
 end

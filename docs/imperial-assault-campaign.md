@@ -56,6 +56,7 @@ Functions start a campaign, apply a mission's result, list the legal choices of 
 - Sources are The User's own books in their library, the card database at cards.boardwars.eu, and the mod. Nothing from them goes into Git: only our own words, numbers and coordinates. Rendered pages, crops and extracted text go in the library's `TTS Buddy` folder.
 - Test first. Run `npm test` and `node src/run-lua.js` before finishing. If launcher tests fail in an agent shell, unset `NoDefaultCurrentDirectoryInExePath`.
 - Share the PC. Several sessions and The User use it at once, and a live check in the test VM needs the host processor under 70%. Benchmarks and parallel test runs use at most 4 workers.
+- Give every Lua local a value: write `local x = nil`, never a bare `local x`. Tabletop Simulator's MoonSharp keeps a bare local's old value inside `for ... in` loops, and Fengari doesn't, so offline tests miss it. `test/lua-bare-local.test.js` enforces this.
 - Player-facing text in British English, with no em dashes.
 - Commit on your own branch, don't push, and report the branch tip.
 - Update the Project Memory page your work changes (`project_memory/domain/product-facts.md`) in the same change, per `AGENTS.md`.
@@ -84,3 +85,4 @@ Started 12 November 2026.
   - check that the mod's tracker functions answer when called as Black.
 
   This needs host TTS with Imperial Assault 3D loaded, as the test VM can't run it. The driver for it is ready (outside Git): it installs the agent, sends requests and runs read-only probes through the editor port.
+- **ia-player, later on 12 November 2026:** the Rebel Buddy (`IARebel`): Buddy plays one hero beside a person, proposes before moving or using the person's hero or spending shared credits, and makes its own hero's stage choices. API in `tts/imperial-assault/player/README.md` for ia-agent. Aftermath, two heroes (a scripted person and the Rebel Buddy): the Rebels won 0 of 60. Three scripted heroes: 15% (the Empire 85.0%). The match now uses the tactics' objects and per-side door locks.

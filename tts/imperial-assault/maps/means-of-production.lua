@@ -8,11 +8,17 @@
 -- faint blue outlines (difficult terrain) were read on a colour-boosted crop. Only coordinates and our own labels are
 -- here.
 --
+-- Cross-checked square by square on 12 November 2026 by a second reader on fresh crops of the same scan (same grid,
+-- confirmed against the tile edges): every square, the marsh and pond outlines, the couch, machine and pit outlines,
+-- every seam, the three doors, the points and the Hangar area agree, and nothing was changed. The two straight forest
+-- walls round 5,4 carry the black border art that the map's outer edges have; the seam at 1,6 E (under the entrance
+-- marker) has none, so it is open. No E-Web is drawn on this map (the E-Web Engineer is reserved).
+--
 -- North is the top of the guide's map. Not lined up with the mod's 3D table yet: see alignment below.
 IAMap.define{
   id = 'means-of-production', name = 'Means of Production', mission = 'means-of-production',
-  trust = 'drafted', sure = 'medium',
-  how = 'Campaign Guide mission map (The User\'s copy), gridded at 82.6 pixels a square and read square by square; seams also measured by darkness across the edge',
+  trust = 'drafted', sure = 'high',
+  how = 'Campaign Guide mission map (The User\'s copy), gridded at 82.6 pixels a square and read square by square; seams also measured by darkness across the edge; cross-checked square by square on 12 November 2026',
   source = 'Core Campaign Guide, page 20, read 12 November 2026',
   rows = {
     '###########..#',   -- 1: the data core room (12 and 13)

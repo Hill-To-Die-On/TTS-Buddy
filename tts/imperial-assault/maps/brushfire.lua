@@ -4,17 +4,20 @@
 -- is about 98.3 pixels across and 101.2 down, the first column starting at x 20 and the first row at y 22, and every
 -- tile edge falls on a grid line. The board fills 15 columns by 11 rows. Only coordinates and our own labels are here.
 --
--- An outdoor forest map: no walls are drawn on it. Terrain is the guide's own marking: solid red outlines (blocking),
--- blue outlines (difficult) and dotted red lines (impassable edges). The seams between forest tiles are taken as open.
--- UNSURE: a few seams show no jigsaw connector, which on a physical tile can mean a flat, walled edge: 5,6 to 5,9 E (the
--- west field against the column south of the big tree) and 11,6 to 11,7 E (the AT-ST's tile against the south-east
--- pool tile). They are left open here; check them against the physical tiles or a live load.
+-- An outdoor forest map. Terrain is the guide's own marking: solid red outlines (blocking), blue outlines (difficult)
+-- and dotted red lines (impassable edges). Walls: the Rules Reference makes walls the solid black lines along tile
+-- boundaries. Where two forest tiles meet with a jigsaw connector the seam is a thin light cut and open; where they meet
+-- along a straight edge, each tile's black rim is drawn and the seam is a wall, as Aftermath's jungle seam is.
+--
+-- Cross-checked on 12 November 2026: the file drawn over the scan, and the darkness across every internal edge measured
+-- (a straight seam reads 54 to 68 on a 0 to 255 scale, like the board edge; a jigsaw seam or open floor lighter). That
+-- found the straight seams below, which the first reading had left open; everything else agreed.
 --
 -- North is the top of the guide's map. The mod's own model of this map has not been lined up with the grid.
 IAMap.define{
   id = 'brushfire', name = 'Brushfire', mission = 'brushfire',
-  trust = 'drafted', sure = 'medium',
-  how = 'Campaign Guide mission map (The User\'s copy), gridded and read square by square; tile seams checked by edge darkness, which does not tell walls from seams on this page',
+  trust = 'drafted', sure = 'high',
+  how = 'Campaign Guide mission map (The User\'s copy), gridded and read square by square; cross-checked with an overlay on the scan and a darkness measure of every internal edge',
   source = 'Core Campaign Guide, page 6, read 12 November 2026',
   rows = {
     '#....##########',   -- 1: the ruins tile's north row; stones at 2,1 and 3,1; a yellow explosive at 5,1
@@ -28,6 +31,13 @@ IAMap.define{
     '.......####....',   -- 9: crate 5,9; the officer at 12,9; green point 15,9
     '#####.........#',   -- 10: the south strip; blue explosive 9,10
     '#####.........#',   -- 11: crate 6,11; green point 8,11
+  },
+  walls = {                                  -- straight seams between tiles (black rims, no jigsaw connector)
+    '5,2 E', '5,5 E', '5,6 E', '5,7 E', '5,8 E', '5,9 E', -- the ruins tile and the west field against the middle
+    '3,6 S',                                 -- the ruins tile's south row against the west field
+    '9,4 S', '8,5 E', '8,5 S',               -- round the crate's square at 9,5
+    '11,5 E', '11,6 E', '11,7 E',            -- the middle against the south-east pool tile
+    '12,5 S', '15,5 S',                      -- the north-east pool tile against the south-east pool tile
   },
   impassable = {
     '2,1 S', '3,1 S',    -- dotted red line under the ruined stones on the north edge

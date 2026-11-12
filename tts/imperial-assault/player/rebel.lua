@@ -1,57 +1,169 @@
--- A scripted Rebel player for Imperial Assault, for tests and benchmarks only: Buddy never plays the Rebels at the
--- table. Pure Lua 5.2 with no Tabletop Simulator calls. It goes for the mission's objective (the objects the Rebels
--- must destroy, opening the doors in the way), focuses fire on what it can finish, and rests when strained.
+-- The Rebel Buddy for Imperial Assault: Buddy playing one hero (or more) beside people, as a teammate. Pure Lua 5.2 with
+-- no Tabletop Simulator calls. Needs the tactics, IAEval, IAView and IAImperial loaded first (player/files.json).
 --
--- IARebelBot.choose(s, tracker, view, settings) -> one of view.legal (or IATactics.legal(s))
--- IARebelBot.question(s, tracker, view, ask)     -> a lettered question with its answer, as IAImperial.question
---   (the Rebels take the first option of any mission choice that falls to them)
--- IARebelBot.answer(q, letter)                  -> the option
--- It reads only its own view: the Rebels' goals and secrets, never the Empire's reserves or unrevealed events.
-IARebelBot = IARebelBot or {}
-local R = IARebelBot
+-- IARebel.choose(s, tracker, view, settings) -> result, reason
+--   view is the Rebel side's (IAView.of(match, 'rebel'), or the agent's own of the same shape) plus:
+--     own = {heroId, ...}       the heroes this Buddy plays (all Rebel heroes when left out)
+--     partners = {heroId, ...}  the heroes people play (every other Rebel hero when left out)
+--     declined = {[key]=true}   proposals the person has said no to, so they are not proposed again
+--     mustAct = true            at a choice of which hero activates, don't wait for the others
+--     legal                     the legal choices (IATactics.legal(s) when left out)
+--   result is one of:
+--     a choice from view.legal  its own hero's move, decided by itself; reason is one line saying why
+--     {type='propose', about='hero', hero=, choice=, text=, reason=}
+--                               a choice that moves or uses another player's hero: put it to that player as a yes or
+--                               no; on yes act with result.choice, on no ask again with its key in view.declined
+--     {type='wait', reason=}    at a choice of which hero activates: let another player's hero go first (none of its own
+--                               is ready, or a person's hero is better placed for the objective)
+-- IARebel.concerns(s) -> the hero (figure id) the choice now is about, or nil when the Rebels choose who activates.
+-- IARebel.stage(cards, view, choices, settings) -> result, reason, for the stage between missions. choices are the
+--   campaign layer's legal Rebel choices (IACampaign.rebelChoices or missionChoices); view = {record=IACampaign.rebelView(r),
+--   own={...}, declined={}}. Its own hero's class cards it buys itself; anything spending the shared credits, the next
+--   mission and ending the stage are proposals ({type='propose', about='credits'|'mission'|'stage', choice=}).
+-- IARebel.question(s, tracker, view, ask) / IARebel.answer(q, letter): a mission's choice that falls to the Rebels, as
+--   a lettered question (the first option is the scripted answer).
+-- IARebel.DEFAULTS are its weights by name, like IAImperial.DEFAULTS; IARebel.settings(t) merges and checks them.
+-- IARebelBot is the same player with no teammate manners (view.script): it plays whatever heroes it is given, never
+-- proposes and never waits. It stands in for the person in tests and benchmarks, and plays every hero in the old ones.
+-- It reads only the Rebel view: never the Empire's reserves, unrevealed events, agenda or class cards in hand.
+IARebel = IARebel or {}
+local R = IARebel
 local T, E = IATactics, IAEval
 local key = T.key
 
 R.DEFAULTS = {
-  objective = 8,     -- each point of damage to an objective
-  destroy = 40,      -- destroying an objective
-  damage = 2,        -- each point of damage to an Imperial figure, per threat it is worth over its health
-  kill = 2,          -- defeating an Imperial figure, per threat it is worth
-  blocker = 15,      -- more for defeating a figure standing in a doorway the heroes need
-  approach = 2.5,    -- each space nearer an objective (or the door in front of it)
-  door = 40,         -- opening a door with an objective behind it
-  rest = 3,          -- resting, per strain recovered (and more for damage healed when badly hurt)
-  strainCost = 1.5,  -- each strain spent on moving or abilities
-  danger = 0.35,     -- how much the Imperial figures' expected attacks on the hero where it stands count
-  wounded = 12,      -- a hero being wounded (or withdrawn), as the danger counts it
-  guardKill = 6,     -- more for defeating a figure that guards an objective (it gives the objective a block)
-  candidates = 8,    -- squares looked at closely for each move
+  objective = 8,      -- each point of damage to an objective
+  destroy = 40,       -- destroying an objective
+  damage = 2,         -- each point of damage to an Imperial figure, per threat it is worth over its health
+  kill = 2,           -- defeating an Imperial figure, per threat it is worth
+  blocker = 15,       -- more for defeating a figure standing in a doorway the heroes need
+  guardKill = 6,      -- more for defeating a figure that guards an objective (it gives the objective a block)
+  approach = 2.5,     -- each space nearer an objective (or the door in front of it)
+  door = 40,          -- opening a door with an objective behind it
+  rest = 3,           -- resting, per strain recovered (and more for damage healed when badly hurt)
+  strainCost = 1.5,   -- each strain spent on moving or abilities
+  danger = 0.35,      -- how much the Imperial figures' expected attacks on the hero where it stands count
+  wounded = 12,       -- a hero being wounded (or withdrawn), as the danger counts it
+  candidates = 8,     -- squares looked at closely for each move
+  -- Teammate manners (not used by IARebelBot):
+  cover = 3,          -- more for hitting an Imperial figure that threatens a person's hero (more when that hero is hurt)
+  shareOut = 4,       -- spaces added to the objective a person's hero is nearer, so the Buddy takes another
+  leave = 25,         -- less for attacking the objective a person's hero is better placed for, while it still may act
+  blockPartner = 4,   -- standing on the way a person's hero would walk to its objective
+  yieldBy = 2,        -- wait for a person whose hero is this many spaces nearer an objective than any of the Buddy's
+  friendlyFire = 4,   -- each point of Blast damage to a person's hero
+  heal = 3,           -- each point of damage healed on a person's hero (abilities that heal another hero)
+  protect = 2,        -- standing next to a hurt person's hero with an ability that adds block to neighbours
 }
+local WHOLE = {candidates=true, yieldBy=true}
 
+function R.settings(t)
+  local out = {}
+  for k,v in pairs(R.DEFAULTS) do out[k] = v end
+  for k,v in pairs(t or {}) do
+    if R.DEFAULTS[k]==nil then return nil, 'unknown setting '..tostring(k) end
+    if type(v)~='number' or v~=v or v<0 or v>1000 then return nil, k..' must be a number from 0 to 1000' end
+    if WHOLE[k] and v~=math.floor(v) then return nil, k..' must be a whole number' end
+    out[k] = v
+  end
+  if out.candidates<1 then return nil, 'candidates must be at least 1' end
+  return out
+end
+
+-- Whose choice is it? -------------------------------------------------------------------------------------------
+function R.concerns(s)
+  local p = s.pending
+  if p then
+    if p.kind=='attack' then return p.stage=='defenceRerolls' and p.target or p.attacker end
+    if p.kind=='push' then return p.by end
+    return p.figure or p.by
+  end
+  local a = s.active
+  if a then return a.figure or a.group end
+  return nil
+end
+
+local function nameOf(s, id)
+  local f = T.thing(s, id)
+  return f and f.unit and f.unit.name or (T.UNITS[id] and T.UNITS[id].name) or tostring(id)
+end
+
+-- The decision's context ------------------------------------------------------------------------------------------
 local function contextFor(s, view, set)
   local c = E.context(s)
-  c.view, c.set = view or IAView.bare(s, 'rebel'), set
+  view = view or IAView.bare(s, 'rebel')
+  c.view, c.set, c.script = view, set, view.script==true
   c.foes = E.living(s, 'imperial', false)
   c.targets = {}
-  for _,id in ipairs((c.view.goals or {}).destroy or {}) do
-    local o = s.figures[id]
+  for _,id in ipairs((view.goals or {}).destroy or {}) do
+    local o = T.thing(s, id)
     if o and o.alive then c.targets[#c.targets+1] = o end
   end
   -- A locked door the mission lets the Rebels attack is an objective too, while it stands.
-  for _,o in ipairs(E.living(s, 'imperial', true)) do if o.unit.door then c.targets[#c.targets+1] = o end end
+  for _,o in ipairs(E.objects(s)) do if o.door and (o.by=='rebel' or o.by=='any') then c.targets[#c.targets+1] = o end end
   -- The doors in the way, and the doorways an Imperial figure could block.
   c.doorway = {}
   c.closedDoors = {}
   for id,door in pairs(s.map.doors) do
-    if not s.doors[id].open and s.allow[id]~=false then
+    local rule = s.allow[id]
+    if type(rule)=='table' then rule = rule.rebel end
+    if not s.doors[id].open and rule~=false then
       c.closedDoors[#c.closedDoors+1] = {id=id, door=door}
       for k in pairs(door.squares) do c.doorway[k] = true end
     end
+  end
+  -- Own heroes and the people's heroes.
+  c.isOwn, c.isPartner = {}, {}
+  local heroes = E.living(s, 'rebel')
+  if view.own then for _,id in ipairs(view.own) do c.isOwn[id] = true end
+  else for _,h in ipairs(heroes) do c.isOwn[h.id] = true end end
+  c.partners = {}
+  for _,h in ipairs(heroes) do
+    if not c.isOwn[h.id] and T.isHero(h) then
+      local listed = view.partners==nil
+      for _,id in ipairs(view.partners or {}) do if id==h.id then listed = true end end
+      if listed then c.isPartner[h.id] = true; c.partners[#c.partners+1] = h end
+    end
+  end
+  if c.script then c.partners = {} end
+  -- Which objective each person's hero is nearest: the Buddy shares out the others.
+  c.claimed = {}
+  for _,p in ipairs(c.partners) do
+    local best, bestD = nil, nil
+    for _,o in ipairs(c.targets) do
+      local d = E.countsFrom(c, o)[key(p.x, p.y)]
+      if d and (not bestD or d<bestD) then best, bestD = o, d end
+    end
+    if best then c.claimed[best.id] = {by=p, spaces=bestD} end
   end
   return c
 end
 
 local function worth(f) return (f.unit.cost or 3)/(f.unit.figures or 1) end
+local function stillToAct(s, f) local g = s.groups[f.group]; return g~=nil and g.used<g.activations end
+
+-- Is a person's hero better placed for objective o than the Buddy's hero f, where f stands now? Only while that hero
+-- may still act this round.
+local function partnerBetter(c, o, f)
+  local cl = c.claimed[o.id]
+  if not cl or not stillToAct(c.s, cl.by) then return false end
+  local mine = E.countsFrom(c, o)[key(f.x, f.y)] or 99
+  return cl.spaces<mine
+end
+
+-- Attacks ----------------------------------------------------------------------------------------------------------
+-- How much Imperial figure t threatens the people's heroes: 1 for each it could attack next, more for a hurt one.
+local function threatToPartners(c, t)
+  local v = 0
+  local w = t.unit.attack
+  if not w then return 0 end
+  for _,p in ipairs(c.partners) do
+    local d = E.spaces(c, p.x, p.y, t)
+    local reachy = (w.type=='melee' and d<=T.stat(t, 'speed')+1+(w.reach and 1 or 0)) or (w.type~='melee' and d<=7)
+    if reachy then v = v+1+(1-E.left(p)/T.stat(p, 'health')) end
+  end
+  return v
+end
 
 local function attackValue(c, f, t, distance, o)
   local set = c.set
@@ -62,7 +174,9 @@ local function attackValue(c, f, t, distance, o)
     local isTarget = false
     for _,x in ipairs(c.targets) do if x.id==t.id then isTarget = true end end
     if not isTarget then return 0 end
-    return E.expected(d, left, set.objective, set.destroy)
+    local v = E.expected(d, left, set.objective, set.destroy)
+    if not c.script and partnerBetter(c, t, f) then v = v-set.leave end
+    return v
   end
   local w = worth(t)
   local finish = set.kill*w
@@ -70,34 +184,44 @@ local function attackValue(c, f, t, distance, o)
   for _,o in ipairs(c.targets) do
     if math.max(math.abs(o.x-t.x), math.abs(o.y-t.y))<=1 then finish = finish+set.guardKill break end
   end
-  return E.expected(d, left, set.damage*w/T.stat(t, 'health'), finish)
+  local v = E.expected(d, left, set.damage*w/T.stat(t, 'health'), finish)
+  if not c.script then v = v+set.cover*threatToPartners(c, t)*E.atLeast(d, 1) end
+  return v
 end
 
 local function bestAttackFrom(c, f, x, y, o)
-  local best = 0
+  local best, target = 0, nil
   for _,list in ipairs({c.targets, c.foes}) do
     for _,t in ipairs(list) do
       if E.canTarget(c, f, x, y, t) then
         local v = attackValue(c, f, t, E.spaces(c, x, y, t), o)
-        if v>best then best = v end
+        if v>best then best, target = v, t end
       end
     end
   end
-  return best
+  return best, target
 end
 
+-- Positions --------------------------------------------------------------------------------------------------------
 -- How far (x, y) is from working on the objective: spaces to the nearest objective (less the hero's useful range),
--- or, while a closed door stands in the way, to the nearest square beside that door.
+-- the one a person's hero is nearer counting shareOut more; or, while a shut door stands in the way, to the door.
 local function goalDistance(c, f, x, y)
   local k = key(x, y)
   local ranged = f.unit.attack and f.unit.attack.type=='ranged'
   local range = ranged and 4 or (f.unit.attack and f.unit.attack.reach and 2 or 1)
   local best, gated = 99, false
+  -- Share out only between objectives it can reach from here: with one in reach, the heroes work on it together
+  -- rather than one going alone to the door behind which the rest wait.
+  local reachable = 0
+  for _,o in ipairs(c.targets) do if E.countsFrom(c, o)[k] then reachable = reachable+1 end end
   for _,o in ipairs(c.targets) do
     local d = E.countsFrom(c, o)[k]
-    if d then best = math.min(best, math.max(0, d-range)) else gated = true end
+    if d then
+      d = math.max(0, d-range)
+      if not c.script and reachable>1 and c.claimed[o.id] then d = d+c.set.shareOut end
+      best = math.min(best, d)
+    else gated = true end
   end
-  -- An objective behind a shut door: the door is a goal too (one space more than standing beside it).
   if gated then
     for _,cd in ipairs(c.closedDoors) do
       if not cd.counts then
@@ -111,6 +235,25 @@ local function goalDistance(c, f, x, y)
   end
   return best
 end
+
+-- Would a figure standing at (x, y) be in the way of a person's hero walking to the objective it is nearest?
+-- A square on one of its shortest walks there, within two moves.
+local function inTheWay(c, x, y)
+  local k = key(x, y)
+  for id,cl in pairs(c.claimed) do
+    local p = cl.by
+    if stillToAct(c.s, p) and k~=key(p.x, p.y) then
+      c.walks = c.walks or {}
+      local walk = c.walks[p.id]
+      if not walk then walk = E.walk(c.s, T.squaresOf(p), false); c.walks[p.id] = walk end
+      local toObj = E.countsFrom(c, T.thing(c.s, id))
+      local here, total = walk[k], toObj[key(p.x, p.y)]
+      if here and total and here>0 and here<=2*T.stat(p, 'speed') and toObj[k] and here+toObj[k]<=total+0.5 then return true end
+    end
+  end
+  return false
+end
+R.inTheWay = function(s, view, x, y) return inTheWay(contextFor(s, view, R.DEFAULTS), x, y) end
 
 -- What the Imperial figures could do to the hero at (x, y) before it moves again: each one's expected attack, if it
 -- could get one in (melee within its speed plus one, ranged in sight or close).
@@ -134,12 +277,22 @@ local function danger(c, f, x, y)
   return total*c.set.danger
 end
 
+local function protects(f) return T.ability(f, 'protector') or T.ability(f, 'sentinel') end
+
 local function posValue(c, f, x, y, attackAvail)
   local k = f.id..'@'..x..','..y..(attackAvail and '+' or '-')
   c.pos = c.pos or {}
   if c.pos[k] then return c.pos[k] end
   local v = -c.set.approach*goalDistance(c, f, x, y)-danger(c, f, x, y)
   if attackAvail then v = v+bestAttackFrom(c, f, x, y) end
+  if not c.script then
+    if inTheWay(c, x, y) then v = v-c.set.blockPartner end
+    if protects(f) then
+      for _,p in ipairs(c.partners) do
+        if math.max(math.abs(p.x-x), math.abs(p.y-y))<=1 then v = v+c.set.protect*(1.5-E.left(p)/T.stat(p, 'health')) end
+      end
+    end
+  end
   c.pos[k] = v
   return v
 end
@@ -156,9 +309,16 @@ local function rank(c, f, dests, attackAvail)
 end
 
 local function pick(scored)
-  local best, choice = -math.huge, nil
-  for _,e in ipairs(scored) do if e.v>best then best, choice = e.v, e.o end end
-  return choice
+  local best, choice, why = -math.huge, nil, nil
+  for _,e in ipairs(scored) do if e.v>best then best, choice, why = e.v, e.o, e.why end end
+  return choice, why
+end
+
+local function moveWhy(c, f, to)
+  local x, y = T.parsePos(to)
+  local _, t = bestAttackFrom(c, f, x, y)
+  if t then return 'Moving to '..to..' to attack '..nameOf(c.s, t.id)..'.' end
+  return 'Moving to '..to..', nearer the objective.'
 end
 
 local function chooseAction(c, legal)
@@ -179,42 +339,63 @@ local function chooseAction(c, legal)
   for _,r in ipairs(rank(c, f, spends, a.actions>0 and mayAttackLater)) do scored[#scored+1] = {o=r.d.o, v=r.v-0.05} end
   local here = posValue(c, f, f.x, f.y, false)
   for _,o in ipairs(legal) do
-    local v
+    local v, why = nil, nil
     if o.type=='attack' then
-      local t = s.figures[o.target]
-      v = attackValue(c, f, t, T.distance(s, f.id, t.id, o.space) or 99, {remove=o.remove})+here
+      local t = T.thing(s, o.target)
+      local dist = T.distance(s, f.id, o.target, o.space) or 99
+      local d = E.dealt(s, f, t, dist, {remove=o.remove})
+      v = attackValue(c, f, t, dist, {remove=o.remove})+here
       if o.with=='precise-strike' then v = v-2*set.strainCost end
       if a.actions>1 then v = v+0.5 end
+      why = string.format('Attacking %s: about %.1f damage expected.', nameOf(s, o.target), d.ev)
     elseif o.type=='interact' then
       local closed = s.doors[o.target] and not s.doors[o.target].open
       v = here+(closed and (#c.targets>0 and set.door or 2) or -5)
+      why = closed and 'Opening the door to reach the objective.' or 'Using it.'
+      if not closed and s.tokens[o.target] and s.tokens[o.target].kind=='crate' then v = here+1; why = 'Taking the crate.' end
     elseif o.type=='rest' then
       -- Resting recovers strain, then heals: worth more the more strained or hurt the hero is.
       local endurance, health = T.stat(f, 'endurance'), T.stat(f, 'health')
       local fromStrain = math.min(endurance, f.strain)
       local heal = math.min(endurance-fromStrain, f.damage)
       v = here+set.rest*(fromStrain*(f.strain>=endurance-1 and 1 or 0.3)+heal*2*f.damage/health)-set.rest*3
+      why = 'Resting to recover strain and heal.'
     elseif o.type=='strain' then
       local need = goalDistance(c, f, f.x, f.y)
       v = (need>a.mp and a.mp>0 and a.actions>0 and f.strain<T.stat(f, 'endurance')-2) and here+set.approach-set.strainCost or -50
+      why = 'Pushing on: 1 strain for a space more.'
     elseif o.type=='special' then
       local ab = T.ability(f, o.ability)
       if ab and ab.effect=='charge' then
-        if o.to then
-          local x, y = T.parsePos(o.to)
-          v = posValue(c, f, x, y, true)-set.strainCost*(ab.strain or 0)
-        else
-          v = posValue(c, f, f.x, f.y, true)-set.strainCost*(ab.strain or 0)-1
-        end
-      else v = -10 end
+        local x, y = f.x, f.y
+        if o.to then x, y = T.parsePos(o.to) end
+        v = posValue(c, f, x, y, true)-set.strainCost*(ab.strain or 0)-(o.to and 0 or 1)
+        why = 'Charging'..(o.to and (' to '..o.to) or '')..'.'
+      elseif ab and ab.heal and o.target and c.isPartner[o.target] then
+        local p = s.figures[o.target]
+        v = here+set.heal*math.min(ab.heal, p.damage)
+        why = 'Healing '..nameOf(s, o.target)..'.'
+      elseif ab and (ab.effect=='order' or ab.effect=='generals-orders') and o.target then
+        -- Commanding a friend: worth the attack it could make from where it stands.
+        local m = s.figures[o.target]
+        local gain = m and bestAttackFrom(c, m, m.x, m.y) or 0
+        v = here+gain*0.6-set.strainCost*(ab.strain or 0)
+        why = 'Giving '..nameOf(s, o.target)..' an extra move or attack.'
+      else
+        v = here-10
+      end
     elseif o.type=='recover' then
-      v = here+3
+      v = here+3; why = 'Shaking off '..tostring(o.condition)..'.'
     elseif o.type=='end' then
-      v = here-2*a.actions
+      v = here-2*a.actions; why = 'Ending the activation here.'
     end
-    if v then scored[#scored+1] = {o=o, v=v} end
+    if v then scored[#scored+1] = {o=o, v=v, why=why} end
   end
-  return pick(scored)
+  local choice, why = pick(scored)
+  if choice and not why then
+    if choice.to then why = moveWhy(c, f, choice.to) else why = 'Best choice here.' end
+  end
+  return choice, why
 end
 
 local function chooseActivate(c, legal)
@@ -222,7 +403,7 @@ local function chooseActivate(c, legal)
   local scored = {}
   for _,o in ipairs(legal) do
     local f = s.figures[o.figure]
-    scored[#scored+1] = {o=o, v=bestAttackFrom(c, f, f.x, f.y)-goalDistance(c, f, f.x, f.y)}
+    scored[#scored+1] = {o=o, v=bestAttackFrom(c, f, f.x, f.y)-goalDistance(c, f, f.x, f.y), why=nameOf(s, o.figure)..' goes now.'}
   end
   return pick(scored)
 end
@@ -231,47 +412,139 @@ local function harmFor(c)
   return function(t, n)
     if n<=0 then return 0 end
     local left = E.left(t)
-    if t.side=='rebel' then return -(2*math.min(n, left)+(n>=left and 15 or 0)) end
     if E.isObject(t) then return c.set.objective*math.min(n, left)+(n>=left and c.set.destroy or 0) end
+    if t.side=='rebel' then
+      local per = c.isPartner[t.id] and c.set.friendlyFire or 2
+      return -(per*math.min(n, left)+(n>=left and 15 or 0))
+    end
     local w = worth(t)
     return c.set.damage*w*math.min(n, left)/T.stat(t, 'health')+(n>=left and c.set.kill*w or 0)
   end
 end
 
-function R.choose(s, tracker, view, settings)
-  local set = settings or R.DEFAULTS
-  local legal = (view and view.legal) or T.legal(s)
-  if #legal==0 then return nil end
-  if #legal==1 then return legal[1] end
-  local c = contextFor(s, view, set)
+-- An order or interrupt for a Rebel figure (Command, Quick Draw, Return Fire, Opportunist): move, attack or stay.
+local function chooseOrdered(c, legal)
+  local s = c.s
+  local p = s.pending
+  local m = s.figures[p.figure]
+  local avail = stillToAct(s, m)
+  local scored = {}
+  local dests = {}
+  for _,o in ipairs(legal) do
+    if o.to then local x, y = T.parsePos(o.to); dests[#dests+1] = {x=x, y=y, key=o.to, o=o}
+    elseif o.target then
+      local t = T.thing(s, o.target)
+      scored[#scored+1] = {o=o, v=attackValue(c, m, t, T.distance(s, m.id, o.target, o.space) or 99)+posValue(c, m, m.x, m.y, false)
+        -(p.strain or 0)*c.set.strainCost, why='Attacking '..nameOf(s, o.target)..' at once.'}
+    else scored[#scored+1] = {o=o, v=posValue(c, m, m.x, m.y, avail), why='Staying put.'} end
+  end
+  for _,r in ipairs(rank(c, m, dests, avail)) do scored[#scored+1] = {o=r.d.o, v=r.v, why='Moving to '..r.d.key..'.'} end
+  return pick(scored)
+end
+
+-- Deciding, whoever's hero it is (a person's hero's choice is then proposed, not made).
+local function decide(c, legal)
+  local s = c.s
   local p = s.pending
   if p then
     if p.kind=='attack' then
-      if p.stage=='rerolls' or p.stage=='defenceRerolls' then return E.chooseReroll(s, legal, set.strainCost*0.3) end
+      if p.stage=='rerolls' or p.stage=='defenceRerolls' then
+        local o = E.chooseReroll(s, legal, c.set.strainCost*0.3)
+        return o, o.ability and 'Rerolling a poor die.' or 'Keeping the dice.'
+      end
       if p.stage=='surges' then
-        return E.bestSpend(s, legal, harmFor(c), function(out)
-          return (out.fx.stun and 2 or 0)+(out.fx.focus and 1.5 or 0)
-        end)
+        local o = E.bestSpend(s, legal, harmFor(c), function(out) return (out.fx.stun and 2 or 0)+(out.fx.focus and 1.5 or 0) end)
+        return o, #o.spend>0 and 'Spending surges where they count.' or 'No surge worth spending.'
       end
       if p.stage=='cleave' then
         local harm, scored = harmFor(c), {}
-        for _,o in ipairs(legal) do scored[#scored+1] = {o=o, v=o.target and harm(s.figures[o.target], p.cleave) or 0} end
+        for _,o in ipairs(legal) do scored[#scored+1] = {o=o, v=o.target and harm(T.thing(s, o.target), p.cleave) or 0, why='Cleaving.'} end
         return pick(scored)
       end
     elseif p.kind=='followAttack' then
       local f = s.figures[p.figure]
       local scored = {}
       for _,o in ipairs(legal) do
-        scored[#scored+1] = {o=o, v=o.target and attackValue(c, f, s.figures[o.target], T.distance(s, f.id, o.target, o.space) or 99) or 0}
+        scored[#scored+1] = {o=o, v=o.target and attackValue(c, f, T.thing(s, o.target), T.distance(s, f.id, o.target, o.space) or 99) or 0,
+          why=o.target and ('Attacking '..nameOf(s, o.target)..'.') or 'No attack worth making.'}
       end
       return pick(scored)
+    elseif p.kind=='order' then
+      return chooseOrdered(c, legal)
     end
-    return legal[#legal]
+    return legal[#legal], 'Passing.'
   end
   if not s.active or not s.active.figure then return chooseActivate(c, legal) end
-  return chooseAction(c, legal) or legal[1]
+  return chooseAction(c, legal)
 end
 
+-- Would a person rather go first? A person's hero that may still act and can work on an objective now (or is nearer one
+-- by yieldBy spaces) while none of the Buddy's ready heroes can.
+local function partnerFirst(c, own)
+  local function placed(f)
+    local best = 99
+    for _,o in ipairs(c.targets) do
+      if E.canTarget(c, f, f.x, f.y, o) then return 0 end
+      local d = E.countsFrom(c, o)[key(f.x, f.y)]
+      if d then best = math.min(best, d) end
+    end
+    return best
+  end
+  local mine = 99
+  for _,o in ipairs(own) do if o.figure then mine = math.min(mine, placed(c.s.figures[o.figure])) end end
+  for _,p in ipairs(c.partners) do
+    if stillToAct(c.s, p) then
+      local d = placed(p)
+      if (d==0 and mine>0) or d+c.set.yieldBy<=mine then
+        return p, d==0 and ('Your '..p.unit.name..' can work on the objective now: you go first.')
+          or ('Your '..p.unit.name..' is nearer the objective: you go first.')
+      end
+    end
+  end
+  return nil
+end
+
+function R.choose(s, tracker, view, settings)
+  local set = settings or R.DEFAULTS
+  view = view or IAView.bare(s, 'rebel')
+  local legal = view.legal or T.legal(s)
+  if view.declined then
+    local kept = {}
+    for _,o in ipairs(legal) do if not view.declined[o.key] then kept[#kept+1] = o end end
+    if #kept>0 then legal = kept end
+  end
+  if #legal==0 then return nil end
+  local c = contextFor(s, view, set)
+  local who = R.concerns(s)
+  if who==nil then
+    -- Which hero activates: only its own, and perhaps a person's first.
+    local own = {}
+    for _,o in ipairs(legal) do if o.type~='activate' or c.isOwn[o.figure] then own[#own+1] = o end end
+    if #own==0 then return {type='wait', reason='None of my heroes is ready.'}, 'None of my heroes is ready.' end
+    if not c.script and not view.mustAct then
+      local p, why = partnerFirst(c, own)
+      if p then return {type='wait', hero=p.id, reason=why}, why end
+    end
+    if #own==1 then return own[1], nameOf(s, own[1].figure)..' goes now.' end
+    return chooseActivate(c, own)
+  end
+  local choice, why = nil, nil
+  if #legal==1 then choice, why = legal[1], 'The only choice.' else choice, why = decide(c, legal) end
+  why = why or 'Best choice here.'
+  local subject = s.figures[who]
+  if not c.script and subject and subject.side=='rebel' and not c.isOwn[who] then
+    return {type='propose', about='hero', hero=who, choice=choice, reason=why,
+      text='For your '..nameOf(s, who)..': '..why..' Shall I?'}, why
+  end
+  if not c.script and choice.type=='special' and (c.isPartner[choice.target] or c.isPartner[choice.target2]) then
+    local whom = c.isPartner[choice.target] and choice.target or choice.target2
+    return {type='propose', about='hero', hero=whom, choice=choice, reason=why,
+      text='May I use '..tostring(choice.ability)..' on your '..nameOf(s, whom)..'? '..why}, why
+  end
+  return choice, why
+end
+
+-- Mission choices that fall to the Rebels: the first option, as a lettered question.
 function R.question(s, tracker, view, ask)
   local options = {}
   for i,o in ipairs((ask.effect and ask.effect.options) or ask.choices or {}) do
@@ -281,3 +554,74 @@ function R.question(s, tracker, view, ask)
   return {kind=ask.kind, text='The Rebels choose', options=options, answer='A'}
 end
 R.answer = function(q, l) return IAImperial.answer(q, l) end
+
+-- The stage between missions -------------------------------------------------------------------------------------
+local function itemOf(cards, id)
+  for _,it in ipairs((cards and cards.items) or {}) do if it.id==id then return it end end
+  return nil
+end
+-- How useful an item is to a hero: a weapon of the hero's own kind, armour, then the rest, by cost.
+local function itemValue(cards, hero, id, cost)
+  local it = itemOf(cards, id)
+  local u = T.UNITS[hero]
+  local kind = it and it.kind
+  local v = (cost or (it and it.cost) or 0)/100
+  local attack = u and u.attack and u.attack.type
+  if kind and kind==attack then v = v+5
+  elseif kind=='armour' then v = v+3
+  elseif kind=='modification' and attack and it.summary and it.summary:lower():find(attack, 1, true) then v = v+2 end
+  return v
+end
+local function heroName(id) return T.UNITS[id] and T.UNITS[id].name or tostring(id) end
+
+function R.stage(cards, view, choices, settings)
+  view = view or {}
+  local own, declined = {}, view.declined or {}
+  for _,id in ipairs(view.own or {}) do own[id] = true end
+  local best, bestV, buy, buyV, mission, done = nil, nil, nil, nil, nil, nil
+  for _,ch in ipairs(choices or {}) do
+    if not declined[ch.id] then
+      if ch.kind=='classCard' and own[ch.hero] then
+        local v = ch.cost or 0
+        if not best or v>bestV then best, bestV = ch, v end
+      elseif ch.kind=='buy' and own[ch.hero] then
+        local v = itemValue(cards, ch.hero, ch.card, ch.cost)
+        if not buy or v>buyV then buy, buyV = ch, v end
+      elseif ch.kind=='mission' then
+        if not mission or (ch.forced and not mission.forced) then mission = ch end
+      elseif ch.kind=='done' then done = ch end
+    end
+  end
+  if best then
+    return best, heroName(best.hero)..' takes '..tostring(best.card)..' for '..tostring(best.cost)..' experience.'
+  end
+  if buy then
+    local it = itemOf(cards, buy.card)
+    local why = 'Buying '..(it and it.name or buy.card)..' for '..heroName(buy.hero)..' with '..tostring(buy.cost)..' of our credits.'
+    return {type='propose', about='credits', choice=buy, reason=why, text=why..' Agreed?'}, why
+  end
+  if mission then
+    local why = 'Next mission: '..tostring(mission.mission)..(mission.forced and ' (forced).' or '.')
+    return {type='propose', about='mission', choice=mission, reason=why, text=why..' Shall we?'}, why
+  end
+  if done then
+    local why = 'Nothing more I need this stage.'
+    return {type='propose', about='stage', choice=done, reason=why, text=why..' Shall we move on?'}, why
+  end
+  return nil, 'No choice open to me.'
+end
+
+-- The scripted Rebel player: the same play with no teammate manners, for tests and benchmarks.
+IARebelBot = IARebelBot or {}
+IARebelBot.DEFAULTS = R.DEFAULTS
+function IARebelBot.choose(s, tracker, view, settings)
+  view = view or IAView.bare(s, 'rebel')
+  local was = view.script
+  view.script = true
+  local choice = R.choose(s, tracker, view, settings)
+  view.script = was
+  if choice and choice.type=='wait' then return (view.legal or T.legal(s))[1] end
+  return choice
+end
+IARebelBot.question = R.question
+IARebelBot.answer = R.answer

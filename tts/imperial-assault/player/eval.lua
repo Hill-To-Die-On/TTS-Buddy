@@ -9,13 +9,30 @@
 -- IAEval.at(ctx, f, x, y, fn)         -> fn's result with figure f standing at (x, y) for the moment.
 -- IAEval.sees(ctx, f, x, y, t)        -> could f, standing at (x, y), see figure t? Cached for one decision.
 -- IAEval.context(s)                   -> a fresh cache for one decision.
--- Objects (terminals and doors the Rebels may attack, set up by IAMatch) are figures with unit.object.
+-- Objects (terminals and doors a mission lets figures attack) are the tactics' own (IATactics.addObject, s.objects):
+-- IATactics.thing(s, id) gives a figure or an object.
 IAEval = IAEval or {}
 local E = IAEval
 local T = IATactics
 local key = T.key
 
-function E.isObject(f) return f.unit.object==true end
+function E.isObject(f) return f.object==true or (f.unit~=nil and f.unit.object==true) end
+-- The objects still standing, in the order the mission added them.
+function E.objects(s)
+  local out = {}
+  for _,id in ipairs(s.objectOrder or {}) do local o = s.objects[id]; if o.alive then out[#out+1] = o end end
+  return out
+end
+-- An object's extra block while a figure of the named side stands next to it (blockBeside).
+function E.besideBlock(s, t)
+  local b = t.blockBeside
+  if not b then return 0 end
+  for _,id in ipairs(s.order) do
+    local o = s.figures[id]
+    if o.alive and o.side==b.side and T.adjacent(s, id, t.id) then return b.amount or 1 end
+  end
+  return 0
+end
 function E.living(s, side, objects)
   local out = {}
   for _,id in ipairs(s.order) do
@@ -39,7 +56,7 @@ local function outcomes(pool, attack)
     local nextDist = {}
     for _,v in pairs(dist) do
       for _,face in ipairs(faces) do
-        local x, y, z
+        local x, y, z = nil, nil, nil
         if attack then x, y, z = v[1]+(face.damage or 0), v[2]+(face.surge or 0), v[3]+(face.accuracy or 0)
         else x, y, z = v[1]+(face.block or 0), v[2]+(face.evade or 0), v[3]+(face.dodge or 0) end
         local nk = x..','..y..','..z
@@ -89,8 +106,9 @@ function E.dealt(s, f, t, distance, o)
   if o.remove then table.remove(def, o.remove) end
   local melee = w.type=='melee'
   local need = melee and 0 or (distance or 99)+(t.conditions.hidden and 2 or 0)
-  local cunning = T.ability(t, 'cunning')~=nil
-  local k = table.concat({f.unit.name, table.concat(pool, '+'), table.concat(def, '+'), t.unit.block or 0, melee and 'm' or need,
+  local cunning = t.unit.abilities~=nil and T.ability(t, 'cunning')~=nil
+  local extraBlock = (t.unit.block or 0)+E.besideBlock(s, t)
+  local k = table.concat({f.unit.name, table.concat(pool, '+'), table.concat(def, '+'), extraBlock, melee and 'm' or need,
     f.conditions.weakened and 'w' or '', t.conditions.weakened and 'W' or '', cunning and 'c' or '', f.conditions.hidden and 'h' or ''}, '|')
   local hit = dealtCache[k]
   if hit then return hit end
@@ -104,7 +122,7 @@ function E.dealt(s, f, t, distance, o)
         local evade = math.max(0, d.e-(t.conditions.weakened and 1 or 0))
         local surge = a.s+(f.conditions.hidden and 1 or 0)-(f.conditions.weakened and 1 or 0)
         surge = math.max(0, math.max(0, surge)-evade)
-        local block = d.b+(t.unit.block or 0)+(cunning and evade or 0)
+        local block = d.b+extraBlock+(cunning and evade or 0)
         for _,sp in ipairs(spends) do
           if sp.cost<=surge and (melee or a.a+(w.accuracy or 0)+sp.accuracy>=need) then
             local dealt = math.max(0, a.d+sp.damage-math.max(0, block-(w.pierce or 0)-sp.pierce))
@@ -257,9 +275,9 @@ function E.spaces(ctx, x, y, t) return E.countsFrom(ctx, t)[key(x, y)] or 99 end
 -- Attack steps both players share ----------------------------------------------------------------------------
 -- What spending surges this way does, given the dice as they lie: shared with the Rebel player.
 function E.surgeOutcome(s, p, spend)
-  local f, t = s.figures[p.attacker], s.figures[p.target]
-  local w = f.unit.attack
-  local abilities = T.surgeAbilities(f)
+  local f, t = s.figures[p.attacker], T.thing(s, p.target)
+  local w = p.weapon or f.unit.attack
+  local abilities = T.surgeAbilities(f, p.weapon)
   local r = p.result
   local damage, accuracy, pierce = r.damage, r.accuracy+(w.accuracy or 0), w.pierce or 0
   local fx = {heal=0, recover=0, blast=0, cleave=0, strain=0, bleed=w.bleed}
@@ -289,6 +307,9 @@ function E.bestSpend(s, legal, harm, extra)
         for _,id in ipairs(s.order) do
           local x = s.figures[id]
           if x.alive and x.id~=t.id and T.adjacent(s, id, t.id, p.space) then v = v+harm(x, fx.blast) end
+        end
+        for _,x in ipairs(E.objects(s)) do
+          if x.id~=t.id and T.adjacent(s, x.id, t.id, p.space) then v = v+harm(x, fx.blast) end
         end
       end
       v = v+extra(out)

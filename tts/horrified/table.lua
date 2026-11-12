@@ -117,7 +117,7 @@ function HT.sync(st, T, P, D, s, snap)
     else go(obj, HT.besideBadge(T, P, st.order[i], -1, 4)) end
   end
   for name,m in pairs(s.monsters) do
-    local space
+    local space = nil
     if snap then space = snap.monsters[name] or nil else space = m.space end
     local obj = T.get(P.monsters[name].figure)
     if space then go(obj, HT.monsterSpot(P, D, name, space))

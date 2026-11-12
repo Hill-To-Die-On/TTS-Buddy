@@ -84,7 +84,7 @@ local function contextFor(s, view, set)
   for _,h in ipairs(c.heroes) do if T.isHero(h) and not h.wounded then c.unwounded = c.unwounded+1 end end
   c.protect = {}
   for _,id in ipairs((c.view.goals or {}).protect or {}) do
-    local o = s.figures[id]
+    local o = T.thing(s, id)
     if o and o.alive then c.protect[#c.protect+1] = o end
   end
   -- How threatened each terminal is: 1 with a hero within `urgent` spaces, less the further the nearest hero is.
@@ -277,7 +277,7 @@ local function chooseAction(c, legal)
   local tripod = T.ability(f, 'tripod')
   local mayAttackLater = not f.conditions.stunned and (not a.did.attack or T.attacksAgain(f)) and not tripod
   local scored = {}
-  local afterAttack
+  local afterAttack = nil
   local function after()
     if afterAttack then return afterAttack end
     local r = a.actions-1
@@ -306,9 +306,9 @@ local function chooseAction(c, legal)
   scoreMoves(moves, a.actions-1>0 and mayAttackLater, 0)
   scoreMoves(spends, a.actions>0 and mayAttackLater, -0.05) -- ending beats a move to somewhere no better
   for _,o in ipairs(legal) do
-    local v
+    local v = nil
     if o.type=='attack' then
-      local t = s.figures[o.target]
+      local t = T.thing(s, o.target)
       local rem = o.with=='precise-strike' and o.remove or nil
       v = attackValue(c, f, t, T.distance(s, f.id, t.id, o.space) or 99, {remove=rem})+after()
     elseif o.type=='end' then
@@ -354,8 +354,8 @@ local function harmFor(c)
   return function(t, n)
     if n<=0 then return 0 end
     local left = E.left(t)
+    if E.isObject(t) then return -(c.set.guard*1.5*math.min(n, left)/math.max(1, left)+(n>=left and c.set.guard*3 or 0)) end
     if t.side=='imperial' then
-      if E.isObject(t) then return -(c.set.guard*1.5*math.min(n, left)/math.max(1, left)) end
       local per = c.set.worth*worthOf(t)
       return -(per*math.min(n, left)/T.stat(t, 'health')+(n>=left and per or 0))
     end
@@ -393,11 +393,14 @@ local function chooseSelfDestruct(c, legal)
       local f = s.figures[o.figure]
       local v = -(set.worth*worthOf(f)*E.left(f)/T.stat(f, 'health'))
       if c.view.goals.roundLimit and s.round>=c.view.goals.roundLimit then v = 0 end
+      local near = {}
       for _,id in ipairs(s.order) do
         local x = s.figures[id]
-        if x.alive and x.id~=f.id and T.adjacent(s, id, f.id) then
-          for _,r in ipairs(red) do v = v+r.p*harm(x, r.d) end
-        end
+        if x.alive and x.id~=f.id and T.adjacent(s, id, f.id) then near[#near+1] = x end
+      end
+      for _,x in ipairs(E.objects(s)) do if T.adjacent(s, x.id, f.id) then near[#near+1] = x end end
+      for _,x in ipairs(near) do
+        for _,r in ipairs(red) do v = v+r.p*harm(x, r.d) end
       end
       scored[#scored+1] = {o=o, v=v}
     else
@@ -416,7 +419,7 @@ local function chooseOrdered(c, legal)
   local dests = {}
   for _,o in ipairs(legal) do
     if o.to then local x, y = T.parsePos(o.to); dests[#dests+1] = {x=x, y=y, key=o.to, o=o}
-    elseif o.target then scored[#scored+1] = {o=o, v=attackValue(c, m, s.figures[o.target], T.distance(s, m.id, o.target, o.space) or 99)+posValue(c, m, m.x, m.y, false)}
+    elseif o.target then scored[#scored+1] = {o=o, v=attackValue(c, m, T.thing(s, o.target), T.distance(s, m.id, o.target, o.space) or 99)+posValue(c, m, m.x, m.y, false)}
     else scored[#scored+1] = {o=o, v=posValue(c, m, m.x, m.y, avail)} end
   end
   local _, _, ranked = rankMoves(c, m, dests, avail)
@@ -431,7 +434,7 @@ local function chooseFollow(c, legal)
   local f = s.figures[s.pending.figure]
   local scored = {}
   for _,o in ipairs(legal) do
-    if o.target then scored[#scored+1] = {o=o, v=attackValue(c, f, s.figures[o.target], T.distance(s, f.id, o.target, o.space) or 99)}
+    if o.target then scored[#scored+1] = {o=o, v=attackValue(c, f, T.thing(s, o.target), T.distance(s, f.id, o.target, o.space) or 99)}
     else scored[#scored+1] = {o=o, v=0} end
   end
   return pick(scored)
@@ -441,7 +444,7 @@ local function chooseCleave(c, legal)
   local harm = harmFor(c)
   local scored = {}
   for _,o in ipairs(legal) do
-    scored[#scored+1] = {o=o, v=o.target and harm(c.s.figures[o.target], c.s.pending.cleave) or 0}
+    scored[#scored+1] = {o=o, v=o.target and harm(T.thing(c.s, o.target), c.s.pending.cleave) or 0}
   end
   return pick(scored)
 end
@@ -480,7 +483,7 @@ local LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 local function letter(i) return LETTERS:sub(i, i) end
 
 function P.answer(q, l)
-  local default
+  local default = nil
   for _,o in ipairs(q.options) do
     if o.letter==l then return o end
     if o.letter==q.answer then default = o end
@@ -547,7 +550,7 @@ local function threatQuestion(c, ask)
   local budget = math.max(0, (s.threat or 0)-set.holdThreat)
   local used, plan, texts = {}, {}, {}
   while true do
-    local best, bestV
+    local best, bestV = nil, nil
     for _,cand in ipairs(candidates) do
       local id = cand.kind=='reinforce' and cand.group or cand.card
       if cand.cost<=budget and (used[id] or 0)<cand.max then
@@ -611,7 +614,7 @@ local function chooseQuestion(c, ask)
   local options, best, bestV = {}, 1, -math.huge
   for i,opt in ipairs(ask.effect.options) do
     local v = 0
-    local closes
+    local closes = nil
     for _,e in ipairs(opt.effects or {}) do
       if e.kind=='setHealth' then
         for _,o in ipairs(c.protect) do
