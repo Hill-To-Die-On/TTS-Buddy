@@ -310,7 +310,7 @@ local function chooseAction(c, legal)
     if o.type=='attack' then
       local t = T.thing(s, o.target)
       local rem = o.with=='precise-strike' and o.remove or nil
-      v = attackValue(c, f, t, T.distance(s, f.id, t.id, o.space) or 99, {remove=rem})+after()
+      v = attackValue(c, f, t, T.distance(s, f.id, t.id, o.space) or 99, {remove=rem, pool=o.pool})+after()
     elseif o.type=='end' then
       v = posValue(c, f, f.x, f.y, false)-set.waste*a.actions
     elseif o.type=='special' then

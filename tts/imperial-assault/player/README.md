@@ -117,10 +117,15 @@ The two players are kept apart by construction, not by good behaviour.
 ## The offline games master (`IAMatch`)
 
 `IAMatch.new{mission=, heroes=, seed=, settings=, rebelSettings=, rebels=, accept=, ask=, check=}` sets the mission up:
-- the initial groups where the mission map shows them;
-- each hero on the free square nearest the entrance;
-- the mission's attackable objects through `IATactics.addObject`;
-- its door locks, as `allow[door] = {[side]=false}` for a rule that names a side.
+- groups placed square by square as the mission map shows them, group by group for two groups of one unit (`IAMission.positionGroups`), and a group the map doesn't place at the first active deployment point;
+- a large figure that doesn't fit as listed turned a quarter, or deployed as near those squares as the rules allow;
+- the mission's numbers worked out for this play (`IAMission.amount`: `{threatLevel=k}` and the like);
+- each hero on the free square nearest the entrance, or nearest the map's `reachFrom` when there is none (Under Siege);
+- the mission's attackable objects through `IATactics.addObject`: terminals and tokens on their squares, doors on their doorways, fixed block and extra block beside a side;
+- its door locks, from `locked` rules (`doors`, `to`) and `allow` tables (`{[side]=false}` for a rule that names a side);
+- the setup's own effects and token deals (`IAMission.start`).
+
+The tracker applies the mission's own state effects (counters, flags, tokens, rules, endings). The match carries out the rest on the table: deploys, doors opened, closed, locked, unlocked and removed, deployment points, tougher objects, new attackable objects, rules switched on and off, threat, damage, healing and conditions on a named figure. Mission choices go to the side that makes them and back through `IAMission.choose`, and a tie between endings is settled with `IAMission.endWith`. Effects it doesn't carry out yet (tests, rolls, moving or placing figures, interrupts, switching sides) are counted in the result's `unsupported`, so the benchmark says which missions are played faithfully. It reports the facts the tracker understands from the tactics log: doors, objects destroyed, heroes wounded and withdrawn, figures defeated, activations starting and ending, interactions, tests, deployments, areas entered, rounds starting, and a side with nobody left.
 
 `rebels` splits the heroes between Rebel players: `{{id=, kind='buddy'|'person'|'script', heroes={...}}, ...}`. Each Rebel choice goes to the player of the hero it concerns. For who activates next, each player in turn is offered its own heroes, and the Rebel Buddy may wait. A Buddy proposal goes to the person, and the scripted person says yes unless `accept=false`. Left out, one scripted player plays every hero.
 

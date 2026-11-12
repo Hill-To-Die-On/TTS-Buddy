@@ -185,6 +185,12 @@ async function main(argv) {
       say(`  the Rebels won ${s.games - s.imperialWins} of ${s.games}, ${pct(1 - s.imperialWinRate)} (95%: ${pct(rl)} to ${pct(rh)}); ` +
         `per game ${(sum('proposals') / Math.max(1, s.games)).toFixed(2)} proposals, ${(sum('waits') / Math.max(1, s.games)).toFixed(2)} waits`);
     }
+    const unsupported = {};
+    for (const r of cell.results) for (const [k, v] of Object.entries(r.unsupported ?? {})) unsupported[k] = (unsupported[k] ?? 0) + v;
+    const stalled = cell.results.filter(r => r.stalled).length;
+    if (stalled || Object.keys(unsupported).length) {
+      say(`  not played faithfully: ${stalled} stalled; effects the match doesn't carry out: ${Object.entries(unsupported).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}`);
+    }
     for (const r of cell.results.filter(r => r.error).slice(0, 3)) say(`  seed ${r.seed} failed: ${r.error}`);
   }
   const minutes = (Date.now() - started) / 60000;
