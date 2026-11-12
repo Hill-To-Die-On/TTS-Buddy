@@ -48,8 +48,10 @@ local function log(s, entry) entry.round = entry.round or s.round; s.log[#s.log+
 function T.isHero(f) return f.unit.hero==true end
 function T.stat(f, name)
   local u = f.unit
-  if f.wounded and u.wounded and u.wounded[name]~=nil then return u.wounded[name] end
-  return u[name]
+  local v = u[name]
+  if f.wounded and u.wounded and u.wounded[name]~=nil then v = u.wounded[name] end
+  if v~=nil and f.mods and f.mods[name] then v = v+f.mods[name] end
+  return v
 end
 local isHero, stat = T.isHero, T.stat
 
@@ -75,7 +77,8 @@ end
 function T.new(o)
   local s = {map=T.buildMap(o.map), round=o.round or 1, mode=o.mode or 'campaign', initiative=o.initiative or 'rebel',
     figures={}, order={}, groups={}, groupOrder={}, doors={}, tokens={}, tokenOrder={}, objects={}, objectOrder={}, log={}, phase='activation',
-    threat=o.threat, threatLevel=o.threatLevel, allow=o.allow or {}}
+    threat=o.threat, threatLevel=o.threatLevel, allow=o.allow or {}, imperialCards={}, attachments=o.attachments or {}, cardTokens={}}
+  for _,c in ipairs(o.imperialCards or {}) do s.imperialCards[c] = true end
   for id,d in pairs(s.map.doors) do s.doors[id] = {open=d.open} end
   for _,t in ipairs(s.map.tokens) do
     s.tokens[t.id] = {id=t.id, kind=t.kind, colour=t.colour, x=t.x, y=t.y, active=true}; s.tokenOrder[#s.tokenOrder+1] = t.id
@@ -108,6 +111,10 @@ function T.addGroup(s, g)
     assert(fd.id and not s.figures[fd.id], 'each figure needs its own id')
     local f = {id=fd.id, group=g.id, side=g.side, unit=u, x=fd.at[1], y=fd.at[2], w=fd.w or size[1], h=fd.h or size[2],
       damage=fd.damage or 0, strain=fd.strain or 0, conditions={}, wounded=fd.wounded or false, alive=true}
+    -- Class cards: the hero's own (cards=), and the Imperial attachments on this deployment card.
+    local cards = fd.cards or g.cards
+    if cards then f.cards = {} for _,c in ipairs(cards) do f.cards[c] = true end end
+    T.cardSetup(s, f)
     for _,c in ipairs(fd.conditions or {}) do assert(T.CONDITIONS[c], 'unknown condition '..tostring(c)); f.conditions[c] = true end
     s.figures[f.id] = f; s.order[#s.order+1] = f.id; group.figures[#group.figures+1] = f.id
   end
@@ -159,6 +166,15 @@ function T.harm(s, f, n, cause)
   end
   f.damage = f.damage+n
   log(s, {event='damage', figure=f.id, amount=n, cause=cause})
+  -- Failsafe: 2 threat, exhaust, and an Imperial figure that would be defeated recovers 1 damage instead and gains 3
+  -- movement points (used whenever it is ready and the threat is there).
+  if f.damage>=stat(f, 'health') and not isHero(f) and f.side=='imperial' and s.imperialCards and s.imperialCards.failsafe
+    and T.cardReady(s, 'imperial', 'failsafe') and (s.threat or 0)>=2 then
+    s.threat = s.threat-2; T.spendCard(s, 'imperial', 'failsafe')
+    f.damage = stat(f, 'health')-1
+    T.interrupt(s, {kind='order', by=f.id, figure=f.id, mp=3, card=nil})
+    return
+  end
   if f.damage>=stat(f, 'health') then
     if isHero(f) and not f.wounded then
       f.wounded = true; f.damage = 0; f.strain = math.min(f.strain, stat(f, 'endurance'))
@@ -314,15 +330,20 @@ local function strainRoom(f) return isHero(f) and stat(f, 'endurance')-f.strain 
 -- Havoc Shot (a ranged attack gains Blast 1 for 1 strain). Each may be used once an attack, except with Overload (the
 -- same surge ability up to twice: its card surges are offered twice). Disabling Shot adds a Stun surge to ranged attacks.
 -- w is the weapon used (the unit's attack unless a special action names another, as Saber Strike does).
-function T.surgeAbilities(f, w)
+-- Class cards add surges: Savage Weaponry (Bleed), Arc Blasters (ranged: +1 damage and Blast 1), and those an attack
+-- under way has gained (p.extraSurges: Ferocity's Cleave 1, Cheap Shot's Stun); Rebel Elite makes Havoc Shot Blast 2.
+function T.surgeAbilities(f, w, p)
   w = w or f.unit.attack
   local out = {}
   for _,sg in ipairs((w and w.surges) or {}) do out[#out+1] = sg end
   if ability(f, 'overload') then for _,sg in ipairs((w and w.surges) or {}) do out[#out+1] = sg end end
   if ability(f, 'disabling-shot') and w and w.type=='ranged' then out[#out+1] = {cost=1, stun=true, ability='disabling-shot'} end
+  if T.holds(f, 'savageWeaponry') then out[#out+1] = {cost=1, bleed=true, ability='savageWeaponry'} end
+  if T.holds(f, 'arcBlasters') and w and w.type=='ranged' then out[#out+1] = {cost=1, damage=1, blast=1, ability='arcBlasters'} end
+  for _,sg in ipairs((p and p.extraSurges) or {}) do out[#out+1] = sg end
   if isHero(f) then out[#out+1] = {cost=1, recover=1, general=true} end
   if ability(f, 'havoc-shot') and w and w.type=='ranged' then
-    out[#out+1] = {cost=0, strain=1, blast=1, ability='havoc-shot'}
+    out[#out+1] = {cost=0, strain=1, blast=T.holds(f, 'rebelElite') and 2 or 1, ability='havoc-shot'}
   end
   return out
 end
@@ -482,6 +503,19 @@ local function rerollChoices(s, p, side)
   if side=='attack' and not f.object and not p.used.inspiring and inspired(s, f) then
     for i in ipairs(p.rolls[side]) do if not p.rerolled[side][i] then out[#out+1] = {ability='inspiring', die=i} end end
   end
+  -- Force Adept: 1 strain, the holder or a friendly attacker rerolls a die. Assault Armor: exhaust, reroll a black die.
+  if side=='attack' and not f.object and not p.used.forceAdept then
+    for _,id in ipairs(s.order) do
+      local g = s.figures[id]
+      if g.alive and g.side==f.side and T.holds(g, 'forceAdept') and strainRoom(g)>=1 then
+        for i in ipairs(p.rolls[side]) do if not p.rerolled[side][i] then out[#out+1] = {ability='forceAdept', die=i, by=id} end end
+        break
+      end
+    end
+  end
+  if side=='defence' and not f.object and T.holds(f, 'assaultArmor') and T.cardReady(s, 'imperial', 'assaultArmor') then
+    for i,r in ipairs(p.rolls[side]) do if r.colour=='black' and not p.rerolled[side][i] then out[#out+1] = {ability='assaultArmor', die=i} end end
+  end
   return out
 end
 
@@ -523,6 +557,7 @@ local function modifiers(s, p)
   end
   if f.conditions.hidden then r.surge = r.surge+1 end
   if f.conditions.weakened then r.surge = math.max(0, r.surge-1) end
+  T.cardModifiers(s, p, f, t, r)
   if t.conditions.weakened then r.evade = math.max(0, r.evade-1) end
   if ability(t, 'cunning') then r.block = r.block+r.evade end
   for _,id in ipairs(s.order) do
@@ -539,6 +574,7 @@ local function modifiers(s, p)
 end
 
 local continueAttack
+local currentOpts = {}
 
 -- Declare an attack. ctx.after says what follows it: 'action' (an attack action, then bleeding and perhaps the end of
 -- the activation), 'special' (part of a special action, the same), 'order' (an Executive Order: back to the officer),
@@ -548,27 +584,57 @@ local continueAttack
 -- extra Pierce (Ambush), and ctx.left the attacks still to make in a Brutality (with ctx.exclude, the targets used).
 -- Relentless: declaring an attack at a figure within 3 spaces, that figure suffers 1 strain.
 local finishAttack
+-- The attack is declared first (stage 'declare': the attacker's side, then the other, may use class cards), and only then
+-- are the dice rolled, the focused attacker adding its green die.
 local function beginAttack(s, f, t, space, random, ctx)
   local w = ctx.weapon or f.unit.attack
   local pool, defence = {}, {}
   for i,c in ipairs(poolDice(w, ctx.pool)) do pool[i] = c end
-  if f.conditions.focused then pool[#pool+1] = 'green'; f.conditions.focused = nil end
   for i,c in ipairs(t.unit.defence) do defence[i] = c end
+  if ctx.remove then table.remove(defence, ctx.remove) end
   if t.defencePer then
     for _,id in ipairs(s.order) do
       local o = s.figures[id]
       if o.alive and o.side==t.defencePer.side and T.adjacent(s, id, t.id) then defence[#defence+1] = t.defencePer.die end
     end
   end
-  if ctx.remove then table.remove(defence, ctx.remove) end
-  log(s, {event='attackDeclared', attacker=f.id, target=t.id, space=space, attackPool=pool, defencePool=defence})
-  s.pending = {kind='attack', stage='rerolls', attacker=f.id, target=t.id, space=space, melee=w.type=='melee',
+  if not t.object and T.holds(t, 'cloakingDevice') then defence[#defence+1] = 'white' end
+  if ctx.noDefence then defence = {} end
+  s.pending = {kind='attack', stage='declare', windowIndex=1, attacker=f.id, target=t.id, space=space, melee=w.type=='melee',
     distance=T.distance(s, f.id, t.id, space), hidden=t.conditions.hidden==true, targetWasWounded=t.wounded,
-    rolls={attack=T.rollPool(pool, random), defence=T.rollPool(defence, random)}, rerolled={attack={}, defence={}},
-    used={}, after=ctx.after or 'action', by=ctx.by or f.id, weapon=ctx.weapon, pierce=ctx.pierce, left=ctx.left, exclude=ctx.exclude}
+    pool=pool, defencePool=defence, rerolled={attack={}, defence={}}, cardUsed={}, prompts={},
+    boost={damage=ctx.damage or 0, accuracy=ctx.accuracy or 0, surge=0, pierce=0, block=0, evade=0},
+    extraSurges=ctx.extraSurges, quickDraw=ctx.quickDraw, charge=ctx.charge, stunAfter=ctx.stunAfter, removeWhite=ctx.removeWhite,
+    used={}, after=ctx.after or 'action', by=ctx.by or f.id, weapon=ctx.weapon, pierce=ctx.pierce, left=ctx.left, exclude=ctx.exclude,
+    allowed=ctx.allowed, random=currentOpts.random, interrupt=s.active==nil or nil}
   if ability(f, 'relentless') and not t.object and (s.pending.distance or math.huge)<=3 then T.sufferStrain(s, t, 1, 'relentless') end
-  if not t.alive then finishAttack(s, s.pending) return end
+  if not t.alive then s.pending.rolls = {attack={}, defence={}}; finishAttack(s, s.pending) return end
   continueAttack(s)
+end
+-- Roll the pools once the declare window closes. Ferocity: a focused Gaarkhan adds a red die, not a green one.
+local function rollAttack(s, p)
+  local f = s.figures[p.attacker]
+  -- The dice come from the choice that closes the declare window, or else the one that declared the attack.
+  local random = currentOpts.random or p.random or math.random
+  p.random = nil
+  if f.conditions.focused then
+    if T.holds(f, 'ferocity') then
+      p.pool[#p.pool+1] = 'red'
+      p.extraSurges = p.extraSurges or {}
+      p.extraSurges[#p.extraSurges+1] = {cost=1, cleave=1, ability='ferocity'}
+    else
+      p.pool[#p.pool+1] = 'green'
+    end
+    f.conditions.focused = nil
+  end
+  if p.removeWhite then
+    local keep = {}
+    for _,c in ipairs(p.defencePool) do if c~='white' then keep[#keep+1] = c end end
+    p.defencePool = keep
+  end
+  log(s, {event='attackDeclared', attacker=f.id, target=p.target, space=p.space, attackPool=p.pool, defencePool=p.defencePool})
+  p.rolls = {attack=T.rollPool(p.pool, random), defence=T.rollPool(p.defencePool, random)}
+  p.stage = 'rerolls'
 end
 
 -- After the attack: what started it carries on.
@@ -587,6 +653,7 @@ end
 finishAttack = function(s, p)
   local f, t = s.figures[p.attacker], T.thing(s, p.target)
   f.conditions.hidden = nil
+  T.cardsAfterAttack(s, p, f, t)
   -- Rage: after an attack in which it suffered 3 or more damage, Gaarkhan becomes focused, but not if it wounded him.
   if t.alive and ability(t, 'rage') and (p.dealt or 0)>=3 and t.wounded==p.targetWasWounded then t.conditions.focused = true end
   s.pending = nil
@@ -601,9 +668,10 @@ finishAttack = function(s, p)
     local exclude = {}
     for k in pairs(p.exclude or {}) do exclude[k] = true end
     exclude[p.target] = true
-    s.pending = {kind='followAttack', by=p.by, figure=f.id, second=true, left=p.left, exclude=exclude}
+    s.pending = {kind='followAttack', by=p.by, figure=f.id, second=true, left=p.left, exclude=exclude, allowed=p.allowed, melee=p.melee and p.allowed~=nil}
     return
   end
+  if p.charge then T.rampage(s, f) end
   if p.after=='order' then afterAction(s, s.figures[p.by])
   elseif p.after=='action' or p.after=='special' or p.after=='brutality' then afterAction(s, f) end
 end
@@ -623,7 +691,7 @@ local function resolveAttack(s, spend)
   local p = s.pending
   local f, t = s.figures[p.attacker], T.thing(s, p.target)
   local w = p.weapon or f.unit.attack
-  local abilities = T.surgeAbilities(f, w)
+  local abilities = T.surgeAbilities(f, w, p)
   local r = p.result
   local damage, accuracy, pierce = r.damage, r.accuracy+(w.accuracy or 0), (w.pierce or 0)+(p.pierce or 0)+(r.pierce or 0)
   local fx = {recover=0, heal=0, blast=0, cleave=w.cleave or 0, bleed=w.bleed}
@@ -637,12 +705,19 @@ local function resolveAttack(s, spend)
   end
   -- A ranged attack needs at least 1 accuracy even against a target next to it, or an object in its own square.
   local needed = p.melee and 0 or math.max(1, p.distance or math.huge)+(p.hidden and 2 or 0)
-  local missed = r.dodge>0 or (not p.melee and accuracy<needed)
+  local missed = r.dodge>0 or (not p.melee and accuracy<needed) or p.decoy==true
   local dealt = missed and 0 or math.max(0, damage-math.max(0, r.block-pierce))
   p.dealt = dealt
+  p.hurt = {}
+  if dealt>0 and not t.object and not p.heavy then p.hurt[t.id] = true end
+  p.havoc = false
+  for _,i in ipairs(spend) do if abilities[i].ability=='havoc-shot' then p.havoc = true end end
   log(s, {event='attack', attacker=f.id, target=t.id, space=p.space, attack=p.rolls.attack, defence=p.rolls.defence, spend=spend,
     damage=damage, block=r.block, pierce=pierce, accuracy=accuracy, needed=needed, missed=missed, dealt=dealt, sentinel=r.sentinel})
-  if not missed then T.harm(s, t, dealt, 'attack') end
+  -- Heavy Pressure: a hero suffers the attack's damage as strain instead.
+  if not missed then
+    if p.heavy and not t.object and isHero(t) then T.sufferStrain(s, t, dealt, 'heavyPressure') else T.harm(s, t, dealt, 'attack') end
+  end
   if dealt>0 then
     if t.alive and not t.object then
       if fx.stun then t.conditions.stunned = true end
@@ -656,7 +731,7 @@ local function resolveAttack(s, spend)
         local o = s.figures[id]
         if o.alive and id~=t.id and T.adjacent(s, id, t.id, p.space) then near[#near+1] = o end
       end
-      for _,o in ipairs(near) do T.harm(s, o, fx.blast, 'blast') end
+      for _,o in ipairs(near) do T.harm(s, o, fx.blast, 'blast'); p.hurt[o.id] = true end
     end
   end
   if fx.recover>0 and isHero(f) then f.strain = math.max(0, f.strain-fx.recover) end
@@ -665,26 +740,52 @@ local function resolveAttack(s, spend)
     p.stage, p.cleave = 'cleave', fx.cleave
     return
   end
-  finishAttack(s, p)
+  p.stage, p.windowIndex = 'after', 1
+  continueAttack(s)
 end
 
 -- Move the attack on until someone has a choice to make (or it is over).
+-- The card windows (declare, modify, after) each give the attacker's side, then the other side, the chance to use class
+-- cards; a card that asks a player to choose (Prey Upon Doubt, Suppressive Fire) waits in p.prompts.
+local function windowWaits(s, p)
+  local a = s.figures[p.attacker].side
+  while p.windowIndex<=2 do
+    if p.prompts and #p.prompts>0 then return true end
+    p.windowSide = p.windowIndex==1 and a or opposite(a)
+    if #T.attackCards(s, p, p.windowSide)>0 then return true end
+    p.windowIndex = p.windowIndex+1
+  end
+  return p.prompts~=nil and #p.prompts>0
+end
 continueAttack = function(s)
   local p = s.pending
+  if p.stage=='declare' then
+    if windowWaits(s, p) then return end
+    rollAttack(s, p)
+  end
   if p.stage=='rerolls' then
     if #rerollChoices(s, p, 'attack')>0 then return end
     p.stage = 'defenceRerolls'
   end
   if p.stage=='defenceRerolls' then
     if #rerollChoices(s, p, 'defence')>0 then return end
+    p.stage, p.windowIndex = 'modify', 1
+  end
+  if p.stage=='modify' then
+    if windowWaits(s, p) then return end
     p.stage = 'surges'
     p.result = modifiers(s, p)
   end
   if p.stage=='surges' then
     local f = s.figures[p.attacker]
-    local options = subsets(T.surgeAbilities(f, p.weapon), p.result.surge, strainRoom(f))
+    local options = subsets(T.surgeAbilities(f, p.weapon, p), p.result.surge, strainRoom(f))
     if #options>1 then return end
     resolveAttack(s, {})
+    return
+  end
+  if p.stage=='after' then
+    if windowWaits(s, p) then return end
+    finishAttack(s, p)
   end
 end
 
@@ -696,7 +797,6 @@ local endFigure
 -- readied, the mission script's opts.endOfRound runs for the deploy-and-reinforce step and the mission's end-of-round
 -- rules, then the Imperial player's end-of-round abilities (Self-Destruct: a choice, so the round waits for it), and
 -- the round counter goes up. In a skirmish there is no threat, and initiative passes.
-local currentOpts = {}
 local function finishRound(s)
   s.pending = nil
   s.uses = {}
@@ -715,17 +815,25 @@ local function selfDestructors(s, decided)
   end
   return out
 end
-local function statusPhase(s)
-  s.phase = 'status'
-  log(s, {event='roundEnd', round=s.round})
-  if s.threatLevel and s.mode~='skirmish' then s.threat = math.min(20, (s.threat or 0)+s.threatLevel) end
-  for _,gid in ipairs(s.groupOrder) do s.groups[gid].used = 0 end
-  if currentOpts.endOfRound then currentOpts.endOfRound(s, s.round) end
+-- After the mission's end-of-round effects, the Imperial player's: class cards (Weary Target, Hidden Detonators, Shock and
+-- Awe), then Self-Destruct.
+local function endOfRoundAbilities(s)
   if #selfDestructors(s, {})>0 then
     s.pending = {kind='endOfRound', decided={}, chooser='imperial'}
     return
   end
   finishRound(s)
+end
+T.endOfRoundAbilities = endOfRoundAbilities
+local function statusPhase(s)
+  s.phase = 'status'
+  log(s, {event='roundEnd', round=s.round})
+  if s.threatLevel and s.mode~='skirmish' then s.threat = math.min(20, (s.threat or 0)+s.threatLevel) end
+  for _,gid in ipairs(s.groupOrder) do s.groups[gid].used = 0 end
+  s.exhausted = {}
+  if currentOpts.endOfRound then currentOpts.endOfRound(s, s.round) end
+  if T.openWindow(s, 'endOfRound', {sides={'imperial'}}) then return end
+  endOfRoundAbilities(s)
 end
 
 -- After a group finishes, the other side activates next if it can; if it cannot, the same side carries on; when
@@ -743,7 +851,14 @@ end
 
 -- The end of a figure's activation: unspent movement points are lost; Weakened goes (its card: at the end of your
 -- activation); Lone Wolf (healthy side only): with no friendly figure beside it, the hero recovers 1 strain.
+local endFigureFinish
 endFigure = function(s)
+  local a = s.active
+  if not s.pending and T.openWindow(s, 'endActivation', {sides={'imperial'}, figure=a.figure}) then return end
+  endFigureFinish(s)
+end
+T.endFigureFinish = function(s) endFigureFinish(s) end
+endFigureFinish = function(s)
   local a = s.active
   local f = s.figures[a.figure]
   if f and f.alive then
@@ -800,6 +915,7 @@ end
 -- active figure it moves no more this activation (Massive). Exiting its square counts for Tripod.
 local function moveTo(s, f, dest, how)
   local from = T.posKey(f.x, f.y, f.w, f.h)
+  local watchers = T.disengageWatch(s, f)
   f.x, f.y, f.w, f.h = dest.x, dest.y, dest.w, dest.h
   log(s, {event='move', figure=f.id, to=T.posKey(dest.x, dest.y, dest.w, dest.h), cost=dest.cost, how=how})
   local a = s.active
@@ -811,10 +927,12 @@ local function moveTo(s, f, dest, how)
       if a and a.figure==f.id then a.mp = 0; a.did.massiveStop = true end
     end
   end
+  T.disengageCheck(s, f, watchers)
 end
 
 -- Legal choices --------------------------------------------------------------------------------------------------
-local KEY_FIELDS = {'type', 'group', 'figure', 'to', 'target', 'space', 'condition', 'ability', 'with', 'remove', 'die', 'pool', 'target2'}
+local KEY_FIELDS = {'type', 'group', 'figure', 'to', 'target', 'space', 'condition', 'ability', 'with', 'remove', 'die', 'pool', 'target2',
+  'card', 'option', 'colour'}
 function T.actionKey(a)
   local parts = {}
   for i,k in ipairs(KEY_FIELDS) do parts[i] = a[k]~=nil and tostring(a[k]) or '' end
@@ -879,7 +997,7 @@ local function placements(s, f, n)
     end
   end
   local occ = T.occupancy(s)
-  local free = T.hasKeyword(f.unit, 'mobile') or T.hasKeyword(f.unit, 'massive')
+  local free = T.figureHas(f, 'mobile') or T.figureHas(f, 'massive')
   local seen, out = {}, {}
   local shapes = {{f.w, f.h}}
   if f.w~=f.h then shapes[2] = {f.h, f.w} end
@@ -912,9 +1030,12 @@ function T.chooser(s)
   if p then
     if p.chooser then return p.chooser end
     if p.kind=='attack' then
+      if p.prompts and #p.prompts>0 then return p.prompts[1].side end
+      if p.stage=='declare' or p.stage=='modify' or p.stage=='after' then return p.windowSide or s.figures[p.attacker].side end
       if p.stage=='defenceRerolls' then return T.thing(s, p.target).side end
       return s.figures[p.attacker].side
     end
+    if p.kind=='window' then return (p.prompts and #p.prompts>0 and p.prompts[1].side) or p.sides[p.index] end
     if p.by then return s.figures[p.by].side end
   end
   return s.turn
@@ -952,16 +1073,25 @@ function T.options(s, want)
   if s.stalled then return out end
   local p = s.pending
   if p then
+    if p.kind=='attack' and p.prompts and #p.prompts>0 then
+      if wants('choose') then for _,opt in ipairs(p.prompts[1].options) do add({type='choose', option=opt}) end end
+      return out
+    end
     if p.kind=='attack' then
-      if p.stage=='rerolls' or p.stage=='defenceRerolls' then
+      if p.stage=='declare' or p.stage=='modify' or p.stage=='after' then
+        if wants('card') then
+          for _,c in ipairs(T.attackCards(s, p, p.windowSide)) do c.type = 'card'; add(c) end
+          add({type='card'})
+        end
+      elseif p.stage=='rerolls' or p.stage=='defenceRerolls' then
         if wants('reroll') then
-          for _,c in ipairs(rerollChoices(s, p, p.stage=='rerolls' and 'attack' or 'defence')) do add({type='reroll', ability=c.ability, die=c.die}) end
+          for _,c in ipairs(rerollChoices(s, p, p.stage=='rerolls' and 'attack' or 'defence')) do add({type='reroll', ability=c.ability, die=c.die, by=c.by}) end
           add({type='reroll'})
         end
       elseif p.stage=='surges' then
         if wants('surges') then
           local f = s.figures[p.attacker]
-          for _,sp in ipairs(subsets(T.surgeAbilities(f, p.weapon), p.result.surge, strainRoom(f))) do add({type='surges', spend=sp}) end
+          for _,sp in ipairs(subsets(T.surgeAbilities(f, p.weapon, p), p.result.surge, strainRoom(f))) do add({type='surges', spend=sp}) end
         end
       elseif p.stage=='cleave' then
         if wants('cleave') then
@@ -978,7 +1108,9 @@ function T.options(s, want)
           if (p.mp or 0)>0 then for _,d in ipairs(T.reachList(s, p.figure, p.mp)) do add({type='ordered', to=d.key}) end end
           if p.attack and strainRoom(m)>=(p.strain or 0) then
             local cs = {}
-            for _,c in ipairs(T.attackChoices(s, p.figure)) do if not p.only or c.target==p.only then cs[#cs+1] = c end end
+            for _,c in ipairs(T.attackChoices(s, p.figure, p.weapon)) do
+              if (not p.only or c.target==p.only) and (not p.allowed or p.allowed[c.target]) then cs[#cs+1] = c end
+            end
             addAttacks(add, {type='ordered'}, m, cs)
           end
         end
@@ -991,7 +1123,7 @@ function T.options(s, want)
         if not (s.active.did.attack and not T.attacksAgain(f) and not p.second) and not f.conditions.stunned then
           local cs = {}
           for _,c in ipairs(T.attackChoices(s, p.figure, w)) do
-            if ((not p.melee) or w.type=='melee') and not (p.exclude and p.exclude[c.target]) then cs[#cs+1] = c end
+            if ((not p.melee) or w.type=='melee') and not (p.exclude and p.exclude[c.target]) and (not p.allowed or p.allowed[c.target]) then cs[#cs+1] = c end
           end
           addAttacks(add, {type='followAttack'}, f, cs, w)
         end
@@ -999,8 +1131,20 @@ function T.options(s, want)
       end
     elseif p.kind=='push' then
       if wants('push') then
-        for _,k in ipairs(pushSquares(s, s.figures[p.figure])) do add({type='push', to=k}) end
+        for _,k in ipairs(T.pushSquares(s, s.figures[p.figure], p.spaces or 1)) do add({type='push', to=k}) end
         add({type='push'})
+      end
+    elseif p.kind=='place' then
+      if wants('place') then
+        for _,d in ipairs(T.placements(s, s.figures[p.figure], p.radius or 3)) do add({type='place', to=d.key}) end
+      end
+    elseif p.kind=='window' then
+      if p.prompts and #p.prompts>0 then
+        if wants('choose') then for _,opt in ipairs(p.prompts[1].options) do add({type='choose', option=opt}) end end
+      elseif wants('card') then
+        local cs, mandatory = T.windowCards(s, p)
+        for _,c in ipairs(cs) do c.type = 'card'; add(c) end
+        if not mandatory then add({type='card'}) end
       end
     elseif p.kind=='endOfRound' then
       if wants('endOfRound') then
@@ -1041,8 +1185,11 @@ function T.options(s, want)
       local ambush = ability(f, 'ambush') and strainRoom(f)>=1
       for _,c in ipairs(T.attackChoices(s, f.id)) do
         addAttacks(add, {type='attack'}, f, {c})
-        -- Ambush: 1 strain, at a figure that has no line of sight to it.
-        if ambush and s.figures[c.target] and not T.sight(s, c.target, f.id) then add({type='attack', target=c.target, space=c.space, with='ambush'}) end
+        -- Ambush: 1 strain, at a figure that has no line of sight to it (with Execute, 1 more to strip white dice).
+        if ambush and s.figures[c.target] and not T.sight(s, c.target, f.id) then
+          add({type='attack', target=c.target, space=c.space, with='ambush'})
+          if T.holds(f, 'execute') and T.cardReady(s, f.id, 'execute') and strainRoom(f)>=2 then add({type='attack', target=c.target, space=c.space, with='ambush-execute'}) end
+        end
         if precise then
           local seen = {}
           for i,colour in ipairs(T.thing(s, c.target).unit.defence) do
@@ -1051,6 +1198,7 @@ function T.options(s, want)
         end
       end
     end
+    if wants('attack') and mayAttack then for _,o in ipairs(T.attackVariants(s, f)) do add(o) end end
     if wants('interact') then
       local doorIds = {}
       for id in pairs(s.map.doors) do doorIds[#doorIds+1] = id end
@@ -1102,7 +1250,9 @@ function T.options(s, want)
               local o = s.figures[id]
               if o.alive and id~=f.id and o.side==f.side then
                 local d = T.distance(s, f.id, id)
-                if d and d<=(ab.range or 2) then add({type='special', ability=ab.id, target=id}) end
+                if (d and d<=(ab.range or 2)) or (ab.id=='command' and T.holds(f, 'airOfCommand') and T.sight(s, f.id, id)) then
+                  add({type='special', ability=ab.id, target=id})
+                end
               end
             end
           elseif ab.effect=='charge' then
@@ -1119,6 +1269,7 @@ function T.options(s, want)
       end
     end
   end
+  if wants('card') then for _,c in ipairs(T.activationCards(s, a, f, mayMove, mayAttack)) do c.type = 'card'; add(c) end end
   if wants('strain') and isHero(f) and mayMove and a.strainMP<2 and f.strain<stat(f, 'endurance') then add({type='strain'}) end
   if wants('spend') and a.mp>0 and mayMove then
     for _,d in ipairs(T.reachList(s, f.id, a.mp)) do add({type='spend', to=d.key}) end
@@ -1163,8 +1314,13 @@ APPLY.attack = function(s, o, random)
   local ctx = {after='action', by=f.id, pool=o.pool}
   if o.with=='precise-strike' then
     T.sufferStrain(s, f, 2, 'precise-strike'); a.did['precise-strike'] = true; ctx.remove = o.remove
-  elseif o.with=='ambush' then
+  elseif o.with=='ambush' or o.with=='ambush-execute' then
     T.sufferStrain(s, f, 1, 'ambush'); ctx.pierce = 2
+    if o.with=='ambush-execute' then T.sufferStrain(s, f, 1, 'execute'); T.spendCard(s, f.id, 'execute'); ctx.removeWhite = true end
+  elseif o.with=='target-acquired' then
+    T.sufferStrain(s, f, 1, 'targetAcquired'); T.spendCard(s, f.id, 'targetAcquired'); ctx.accuracy = 2
+  elseif o.with=='trick-shot' then
+    T.sufferStrain(s, f, 1, 'trickShot')
   end
   beginAttack(s, f, t, o.space, random, ctx)
 end
@@ -1172,17 +1328,18 @@ APPLY.reroll = function(s, o, random)
   local p = s.pending
   if o.ability then
     local side = p.stage=='rerolls' and 'attack' or 'defence'
-    local r = REROLLS[o.ability]
+    local r = REROLLS[o.ability] or {}
     local who = T.thing(s, side=='attack' and p.attacker or p.target)
     if r.strain then T.sufferStrain(s, who, r.strain, o.ability) end
+    if o.ability=='forceAdept' then T.sufferStrain(s, s.figures[o.by], 1, 'forceAdept') end
+    if o.ability=='assaultArmor' then T.spendCard(s, 'imperial', 'assaultArmor') end
     local die = p.rolls[side][o.die]
     local again = T.rollPool({die.colour}, random)[1]
     p.rolls[side][o.die] = again
     p.rerolled[side][o.die] = true; p.used[o.ability] = true
     log(s, {event='reroll', figure=who.id, ability=o.ability, colour=die.colour, was=die.face, face=again.face})
   else
-    p.stage = p.stage=='rerolls' and 'defenceRerolls' or 'surges'
-    if p.stage=='surges' then p.result = modifiers(s, p) end
+    if p.stage=='rerolls' then p.stage = 'defenceRerolls' else p.stage, p.windowIndex = 'modify', 1 end
   end
   continueAttack(s)
 end
@@ -1192,8 +1349,11 @@ APPLY.cleave = function(s, o)
   if o.target then
     T.harm(s, T.thing(s, o.target), p.cleave, 'cleave')
     log(s, {event='cleave', attacker=p.attacker, target=o.target, amount=p.cleave})
+    p.hurt = p.hurt or {}
+    if s.figures[o.target] then p.hurt[o.target] = true end
   end
-  finishAttack(s, p)
+  p.stage, p.windowIndex = 'after', 1
+  continueAttack(s)
 end
 APPLY.interact = function(s, o)
   local a = s.active
@@ -1207,6 +1367,7 @@ APPLY.interact = function(s, o)
     if token.kind=='crate' then token.active = false end -- taken; the supply card is the campaign's business
     log(s, {event='interact', token=o.target, kind=token.kind, figure=f.id})
   end
+  a.did.interacted = true
   afterAction(s, f)
 end
 APPLY.rest = function(s)
@@ -1218,6 +1379,8 @@ APPLY.rest = function(s)
   f.strain = f.strain-fromStrain
   f.damage = math.max(0, f.damage-(recover-fromStrain))
   log(s, {event='rest', figure=f.id})
+  -- After resting: Battle Meditation (the resting hero), then Exploit Weakness (the Empire).
+  if T.openWindow(s, 'rest', {sides={f.side, opposite(f.side)}, figure=f.id}) then return end
   afterAction(s, f)
 end
 APPLY.recover = function(s, o)
@@ -1250,6 +1413,7 @@ APPLY.special = function(s, o, random)
     local m = s.figures[o.target]
     if ab.strain then T.sufferStrain(s, f, ab.strain, o.ability) end
     s.pending = {kind='order', by=f.id, figure=o.target, mp=s.mode=='skirmish' and 2 or stat(m, 'speed'), attack=ab.id=='executive-order' or ab.attack==true}
+    if ab.id=='command' and T.holds(f, 'mobileTactician') then a.mp = a.mp+2 end
   elseif ab.effect=='generals-orders' then
     for _,id in ipairs({o.target, o.target2}) do
       T.interrupt(s, {kind='order', by=f.id, figure=id, mp=stat(s.figures[id], 'speed'), ability='generals-orders'})
@@ -1278,7 +1442,7 @@ APPLY.special = function(s, o, random)
   elseif ab.effect=='charge' then
     if ab.strain then T.sufferStrain(s, f, ab.strain, o.ability) end
     if o.to then moveTo(s, f, T.reach(s, f.id, stat(f, 'speed'))[o.to], 'charge') end
-    s.pending = {kind='followAttack', by=f.id, figure=f.id, melee=true}
+    s.pending = {kind='followAttack', by=f.id, figure=f.id, melee=true, charge=true}
   elseif ab.effect=='pounce' then
     local x, y, w, h = T.parsePos(o.to)
     f.x, f.y, f.w, f.h = x, y, w, h
@@ -1291,13 +1455,18 @@ APPLY.ordered = function(s, o, random)
   s.pending = nil
   local m = s.figures[p.figure]
   if p.ability and (o.to or o.target) then markUsed(s, m.id, p.ability) end
+  if p.card and (o.to or o.target) then T.spendCard(s, p.cardOwner or m.id, p.card) end
   if o.to then
+    if p.strainOnMove then T.sufferStrain(s, m, p.strainOnMove, p.card or p.ability) end
     moveTo(s, m, T.reach(s, m.id, p.mp)[o.to], 'ordered')
   elseif o.target then
     if p.strain then T.sufferStrain(s, m, p.strain, p.ability) end
-    beginAttack(s, m, T.thing(s, o.target), o.space, random, {after='order', by=p.by, pool=o.pool})
+    local ctx = {after='order', by=p.by, pool=o.pool, weapon=p.weapon, stunAfter=p.stunAfter, noDefence=p.noDefence}
+    if p.ability=='quick-draw' and T.holds(m, 'cheapShot') then ctx.damage = 1; ctx.extraSurges = {{cost=1, stun=true, ability='cheapShot'}} end
+    beginAttack(s, m, T.thing(s, o.target), o.space, random, ctx)
     return
   end
+  if p.stunAfter and m.alive then m.conditions.stunned = true end
   if p.thenAttack then
     s.pending = {kind='order', by=p.by, figure=p.figure, mp=0, attack=true, interrupt=p.interrupt}
     return
@@ -1313,8 +1482,22 @@ APPLY.push = function(s, o)
     m.x, m.y = x, y
     log(s, {event='pushed', by=p.by, figures={m.id}, to=o.to})
   end
+  if p.hurtAfter and m.alive then T.harm(s, m, p.hurtAfter, p.card or 'push') end
   afterAction(s, s.figures[p.by])
 end
+-- Placing a figure (Decoy): then it is focused and may attack.
+APPLY.place = function(s, o)
+  local p = s.pending
+  s.pending = nil
+  local m = s.figures[p.figure]
+  local x, y, w, h = T.parsePos(o.to)
+  m.x, m.y, m.w, m.h = x, y, w, h
+  log(s, {event='placed', figure=m.id, to=o.to, card=p.card})
+  if p.focus then m.conditions.focused = true end
+  if p.thenAttack then T.interrupt(s, {kind='order', by=m.id, figure=m.id, mp=0, attack=true}) end
+end
+APPLY.card = function(s, o, random) T.applyCard(s, o, random) end
+APPLY.choose = function(s, o, random) T.applyChoice(s, o, random) end
 APPLY.followAttack = function(s, o, random)
   local p = s.pending
   s.pending = nil
@@ -1322,9 +1505,10 @@ APPLY.followAttack = function(s, o, random)
   if o.target then
     s.active.did.attack = true
     beginAttack(s, f, T.thing(s, o.target), o.space, random, {after=p.left and 'brutality' or 'special', by=f.id, pool=o.pool,
-      weapon=p.weapon, left=p.left and p.left-1, exclude=p.exclude})
+      weapon=p.weapon, left=p.left and p.left-1, exclude=p.exclude, allowed=p.allowed, charge=p.charge})
     return
   end
+  if p.charge then T.rampage(s, f) end
   afterAction(s, f)
 end
 -- Self-Destruct: roll a red die; every figure next to the droid suffers that much damage (not an attack, so block does
@@ -1380,8 +1564,20 @@ function T.test(s, id, attribute, need, random, subject)
     local pool = {}
     for i,c in ipairs(dice) do pool[i] = c end
     if f.conditions.focused then pool[#pool+1] = 'green'; f.conditions.focused = nil end
+    -- Force Adept: exhaust on a strength or tech test to add a blue die (used whenever it is ready).
+    if (attribute=='strength' or attribute=='tech') and T.holds(f, 'forceAdept') and T.cardReady(s, f.id, 'forceAdept') then
+      pool[#pool+1] = 'blue'; T.spendCard(s, f.id, 'forceAdept')
+    end
     roll = T.rollPool(pool, random or math.random)
     got = T.totals(roll).surge
+    -- Smuggler's Luck: exhaust to reroll the dice that missed, when the test would fail (used whenever it is ready).
+    if got<need and T.holds(f, 'smugglersLuck') and T.cardReady(s, f.id, 'smugglersLuck') then
+      T.spendCard(s, f.id, 'smugglersLuck')
+      for i,r in ipairs(roll) do
+        if (T.DICE[r.colour].faces[r.face].surge or 0)==0 then roll[i] = T.rollPool({r.colour}, random or math.random)[1] end
+      end
+      got = T.totals(roll).surge
+    end
   elseif f.unit.elite then
     got = 1
   end
@@ -1479,7 +1675,12 @@ function T.deploy(s, spec)
     ids = {}
     for i=1,(spec.figures or u.figures or 1) do ids[i] = spec.id..'-'..i end
   end
-  if spec.pay and (s.threat or 0)<(u.cost or 0) then return nil, 'not enough threat' end
+  local cost = u.cost or 0
+  -- Endless Ranks: a Trooper costs 1 less to deploy.
+  if (spec.side or 'imperial')=='imperial' and s.imperialCards and s.imperialCards.endlessRanks then
+    for _,tr in ipairs(u.traits or {}) do if tr=='trooper' then cost = math.max(0, cost-1) end end
+  end
+  if spec.pay and (s.threat or 0)<cost then return nil, 'not enough threat' end
   local size = u.size or {1, 1}
   local figures, taken = {}, {}
   for i,id in ipairs(ids) do
@@ -1488,10 +1689,10 @@ function T.deploy(s, spec)
     taken[#taken+1] = spot
     figures[i] = {id=id, at={spot.x, spot.y}}
   end
-  if spec.pay then s.threat = s.threat-(u.cost or 0) end
+  if spec.pay then s.threat = s.threat-cost end
   local g = T.addGroup(s, {id=spec.id, side=spec.side or 'imperial', unit=u, activations=spec.activations, figures=figures})
   -- A deployed card goes on the table ready (Deployment), so a group deployed mid-round may activate this round.
-  log(s, {event='deployed', group=spec.id, figures=ids, cost=spec.pay and (u.cost or 0) or 0})
+  log(s, {event='deployed', group=spec.id, figures=ids, cost=spec.pay and cost or 0})
   return g
 end
 
@@ -1538,7 +1739,7 @@ function T.check(s)
         local k = key(sq[1], sq[2])
         local here = s.map.squares[k]
         if not here then return id..' stands off the map at '..k end
-        local free = T.hasKeyword(f.unit, 'mobile') or T.hasKeyword(f.unit, 'massive')
+        local free = T.figureHas(f, 'mobile') or T.figureHas(f, 'massive')
         if (here.terrain=='blocking' or here.terrain=='impassable') and not free then return id..' stands on '..here.terrain..' terrain at '..k end
         if seen[k] then return id..' shares '..k..' with '..seen[k] end
         seen[k] = id
@@ -1567,8 +1768,699 @@ function T.check(s)
       if a.mp<0 then return 'negative movement points' end
       if a.strainMP<0 or a.strainMP>2 then return 'too much strain for movement' end
     end
-  elseif s.pending and s.pending.kind~='endOfRound' and not s.pending.interrupt then return 'a choice is pending with no one active'
+  elseif s.pending and s.pending.kind~='endOfRound' and s.pending.kind~='window' and not s.pending.interrupt then return 'a choice is pending with no one active'
   end
   if s.round<1 then return 'impossible round' end
   return nil
+end
+
+-- Class cards ------------------------------------------------------------------------------------------------------
+-- The hero class cards a hero holds (its group's or figure's cards=, the campaign record's classCards), the Empire's
+-- class cards (T.new imperialCards=) and the deployment card each Imperial attachment sits on (T.new
+-- attachments={[card]=unitId}). Card data and summaries: IATactics.CLASS_CARDS (units.lua). Exhausted cards are readied
+-- in the status phase (s.exhausted); depleted ones stay spent for the mission (s.depleted). Choices are 'card' choices:
+--   in an attack, three windows ('declare' before the roll, 'modify' once the dice are in, 'after' once it resolves),
+--   each for the attacker's side and then the other side; {type='card'} with no card passes;
+--   in an activation, the active figure's cards (some cost an action and are once an activation, as special actions);
+--   at the end of a round, the end of an Imperial Trooper's activation, and after a hero rests ('window' pendings).
+-- Cards that cost nothing and only help are used whenever they apply: Execute's strain, Defensive Stance's focus,
+-- Jeswandi Training, Arc Blasters' tests, Rampage, Failsafe (with the threat), Force Adept's test die, Smuggler's Luck.
+-- UNSURE, simplified: "move N spaces" is N movement points; Gunslinger's other pistols and the supply deck cards
+-- (Smuggler's Luck's swap, Supply Network) are logged for the campaign, as tactics knows no items or decks.
+local CC = T.CLASS_CARDS or {}
+for k,u in pairs(T.UNITS) do if u.id==nil then u.id = k end end
+T.placements = placements
+-- Squares a small figure may be pushed into, up to n spaces from where it stands (Slam 1, Force Throw 3): steps a
+-- figure could take, through other figures but ending on an empty square.
+function T.pushSquares(s, m, n)
+  n = n or 1
+  local occ = T.occupancy(s)
+  local start = key(m.x, m.y)
+  local dist, queue, head = {[start]=0}, {{m.x, m.y}}, 1
+  while head<=#queue do
+    local sq = queue[head]; head = head+1
+    local d = dist[key(sq[1], sq[2])]
+    if d<n then
+      for _,dir in ipairs(T.DIRECTIONS) do
+        local x, y = sq[1]+dir[1], sq[2]+dir[2]
+        local k = key(x, y)
+        local here = s.map.squares[k]
+        if dist[k]==nil and here and here.terrain~='blocking' and here.terrain~='impassable' and T.canStep(s, sq[1], sq[2], dir[1], dir[2], 'move') then
+          dist[k] = d+1; queue[#queue+1] = {x, y}
+        end
+      end
+    end
+  end
+  local out = {}
+  for k,d in pairs(dist) do if d>0 and not occ[k] then out[#out+1] = k end end
+  table.sort(out)
+  return out
+end
+
+local function imperialHas(s, card) return s.imperialCards~=nil and s.imperialCards[card]==true end
+function T.holds(f, card) return (f.cards~=nil and f.cards[card]==true) or (f.attached~=nil and f.attached[card]==true) end
+function T.cardReady(s, owner, card)
+  local k = owner..':'..card
+  return not (s.exhausted and s.exhausted[k]) and not (s.depleted and s.depleted[k])
+end
+function T.spendCard(s, owner, card)
+  local c = CC[card] or {}
+  local k = owner..':'..card
+  if c.exhaust then s.exhausted = s.exhausted or {}; s.exhausted[k] = true end
+  if c.deplete then s.depleted = s.depleted or {}; s.depleted[k] = true end
+  log(s, {event='card', card=card, owner=owner})
+end
+
+-- A figure's attachments, and the numbers its cards change (health, endurance, speed), set as it comes on the map.
+function T.cardSetup(s, f)
+  f.attached = nil
+  if f.side=='imperial' and s.imperialCards then
+    for card in pairs(s.imperialCards) do
+      local c = CC[card]
+      if c and c.attach and s.attachments and s.attachments[card]==f.unit.id then
+        local ok = c.only==nil
+        for _,tr in ipairs(c.only or {}) do if hasTrait(f, tr) then ok = true end end
+        if ok then f.attached = f.attached or {}; f.attached[card] = true end
+      end
+    end
+  end
+  local m = {health=0, endurance=0, speed=0}
+  local function has(c) return T.holds(f, c) end
+  if has('rebelElite') then m.health = m.health+3; m.endurance = m.endurance+1 end
+  if has('unstoppable') then m.endurance = m.endurance+1; m.speed = m.speed+1 end
+  if has('artOfMovement') then m.speed = m.speed+1 end
+  if has('airOfCommand') then m.health = m.health+2 end
+  if has('jeswandiTraining') then m.health = m.health+2 end
+  if has('assaultArmor') then m.health = m.health+2 end
+  if f.side=='imperial' and imperialHas(s, 'superiorAugments') and f.attached then m.speed = m.speed+1 end
+  if f.side=='imperial' and imperialHas(s, 'technicalSupport') and hasTrait(f, 'droid') then m.speed = m.speed+1 end
+  f.mods = m
+  if has('jetpacks') then f.extraKeywords = {mobile=true} end
+end
+
+-- Passive effects on an attack's results (in modifiers): what the windows added (p.boost), conversions (Military
+-- Efficiency, Roll With It), Unstoppable, Superior Positioning, Defensive Stance, Combat Veterans, Superior Augments,
+-- Shock Troopers, No Quarter, Oppression, Savage Weaponry's Pierce.
+function T.cardModifiers(s, p, f, t, r)
+  local b = p.boost or {}
+  r.damage = r.damage+(b.damage or 0); r.accuracy = r.accuracy+(b.accuracy or 0); r.surge = r.surge+(b.surge or 0)
+  r.pierce = (r.pierce or 0)+(b.pierce or 0); r.block = r.block+(b.block or 0); r.evade = r.evade+(b.evade or 0)
+  local cv = p.convert or {}
+  if (cv.damage or 0)>0 then local n = math.min(cv.damage, r.damage); r.damage = r.damage-n; r.surge = r.surge+n end
+  if (cv.block or 0)>0 then local n = math.min(cv.block, r.block); r.block = r.block-n; r.evade = r.evade+n end
+  local tf = (not t.object) and t or nil
+  if T.holds(f, 'unstoppable') and f.wounded then r.damage = r.damage+2 end
+  if tf and T.holds(tf, 'superiorPositioning') and tf.conditions.focused then r.block = r.block+1 end
+  if tf and T.holds(tf, 'defensiveStance') and p.used and p.used.foresight then r.block = r.block+1 end
+  if T.holds(f, 'combatVeterans') then r.accuracy = r.accuracy+2; r.damage = r.damage+1 end
+  if tf and T.holds(tf, 'combatVeterans') then r.block = r.block+1 end
+  if f.side=='imperial' and imperialHas(s, 'superiorAugments') and f.attached then r.damage = r.damage+1 end
+  if f.side=='imperial' and imperialHas(s, 'shockTroopers') and hasTrait(f, 'trooper') and tf and (p.distance or 99)<=2 then r.surge = r.surge+1 end
+  if f.side=='imperial' and imperialHas(s, 'noQuarter') and tf and isHero(tf) and tf.strain>=2 then r.surge = r.surge+1 end
+  if f.side=='rebel' and isHero(f) and imperialHas(s, 'oppression') and f.strain>=2 then r.evade = r.evade+1 end
+  if T.holds(f, 'savageWeaponry') then r.pierce = r.pierce+1 end
+end
+
+local function holders(s, side, card)
+  local out = {}
+  for _,id in ipairs(s.order) do local g = s.figures[id]; if g.alive and g.side==side and T.holds(g, card) then out[#out+1] = g end end
+  return out
+end
+-- Brutal Cleave: hostile figures and objects next to the first target that the attacker can attack now.
+local function brutalTargets(s, f, t)
+  local out = {}
+  for _,c in ipairs(T.attackChoices(s, f.id)) do
+    if c.target~=t.id and T.adjacent(s, c.target, t.id) then out[c.target] = true end
+  end
+  return out
+end
+
+-- The card uses open to `side` in the attack's current window.
+function T.attackCards(s, p, side)
+  local out = {}
+  local f, t = s.figures[p.attacker], T.thing(s, p.target)
+  local tf = (not t.object) and t or nil
+  local w = p.weapon or f.unit.attack
+  local used = p.cardUsed or {}
+  local function add(o) out[#out+1] = o end
+  local attacking = side==f.side
+  if p.stage=='declare' then
+    if attacking then
+      if T.holds(f, 'trenchFighter') and T.cardReady(s, f.id, 'trenchFighter') and tf and (p.distance or 99)<=3 then add({card='trenchFighter', figure=f.id}) end
+      if T.holds(f, 'viciousStrike') and not used.viciousStrike and w.type=='melee' and strainRoom(f)>=1 then add({card='viciousStrike', figure=f.id}) end
+      if T.holds(f, 'weaponExpert') and not used.weaponExpert and strainRoom(f)>=1 then add({card='weaponExpert', figure=f.id}) end
+      if T.holds(f, 'gunslinger') and T.cardReady(s, f.id, 'gunslinger') and hasWeaponTrait(f, 'pistol') and strainRoom(f)>=1 then add({card='gunslinger', figure=f.id}) end
+      for _,g in ipairs(holders(s, f.side, 'calledShot')) do
+        if not used.calledShot and T.cardReady(s, g.id, 'calledShot') and (g.id==f.id or T.sight(s, g.id, t.id, p.space)) then add({card='calledShot', figure=g.id}) end
+      end
+      for _,g in ipairs(holders(s, f.side, 'forTheCause')) do
+        if g.id~=f.id and not f.conditions.focused and T.cardReady(s, g.id, 'forTheCause') and strainRoom(g)>=1 then
+          local d = T.distance(s, g.id, f.id)
+          if d and d<=3 then add({card='forTheCause', figure=g.id}) end
+        end
+      end
+      if T.holds(f, 'experimentalArms') and not used.experimentalArms then add({card='experimentalArms', figure=f.id}) end
+      if f.side=='imperial' then
+        if imperialHas(s, 'showOfForce') and T.cardReady(s, 'imperial', 'showOfForce') and not f.conditions.focused then add({card='showOfForce'}) end
+        if imperialHas(s, 'executioner') and T.cardReady(s, 'imperial', 'executioner') and tf and isHero(tf) and tf.strain>0 and (s.threat or 0)>=1 then add({card='executioner'}) end
+        if imperialHas(s, 'shockAndAwe') and not used.shockAndAwe and ((s.cardTokens or {}).shockAndAwe or 0)>0 then add({card='shockAndAwe'}) end
+        if imperialHas(s, 'adaptiveWeapons') and not used.adaptiveWeapons then
+          for i,c in ipairs(p.pool) do for _,col in ipairs(COLOURS) do if col~=c then add({card='adaptiveWeapons', die=i, colour=col}) end end end
+        end
+      end
+    else
+      if tf and tf.side==side then
+        if T.holds(tf, 'takeCover') and T.cardReady(s, tf.id, 'takeCover') and strainRoom(tf)>=1 then add({card='takeCover', figure=tf.id}) end
+        if T.holds(tf, 'rollWithIt') and not used.rollWithIt and strainRoom(tf)>=1 then add({card='rollWithIt', figure=tf.id}) end
+        for _,g in ipairs(holders(s, side, 'wookieeLoyalty')) do
+          if not used.wookieeLoyalty and T.cardReady(s, g.id, 'wookieeLoyalty') and (g.id==tf.id or T.adjacent(s, g.id, tf.id)) then add({card='wookieeLoyalty', figure=g.id}) end
+        end
+        if T.holds(tf, 'decoy') and T.cardReady(s, tf.id, 'decoy') and not p.decoy then add({card='decoy', figure=tf.id}) end
+      end
+      if side=='imperial' and f.side=='rebel' and imperialHas(s, 'preyUponDoubt') and T.cardReady(s, 'imperial', 'preyUponDoubt') then add({card='preyUponDoubt'}) end
+    end
+  elseif p.stage=='modify' then
+    local atk, def = T.totals(p.rolls.attack), T.totals(p.rolls.defence)
+    if attacking then
+      if T.holds(f, 'militaryEfficiency') and T.cardReady(s, f.id, 'militaryEfficiency') and atk.damage>0 then add({card='militaryEfficiency', figure=f.id}) end
+      if f.side=='imperial' and imperialHas(s, 'heavyPressure') and T.cardReady(s, 'imperial', 'heavyPressure') and tf and isHero(tf) and not p.heavy then add({card='heavyPressure'}) end
+    elseif tf and tf.side==side then
+      if T.holds(tf, 'militaryEfficiency') and T.cardReady(s, tf.id, 'militaryEfficiency') and def.block>0 then add({card='militaryEfficiency', figure=tf.id}) end
+      if p.rollWithIt and not used.rollWithItConvert then
+        for n=1,def.block+(p.boost.block or 0) do add({card='rollWithIt', figure=tf.id, option=n}) end
+      end
+    end
+  elseif p.stage=='after' then
+    local dealt = p.dealt or 0
+    if attacking and f.alive then
+      if T.holds(f, 'staggeringBlow') and T.cardReady(s, f.id, 'staggeringBlow') and strainRoom(f)>=1 and tf and tf.alive and dealt>=3 and not tf.conditions.stunned then add({card='staggeringBlow', figure=f.id}) end
+      if T.holds(f, 'snapKick') and T.cardReady(s, f.id, 'snapKick') and w.type=='melee' then
+        for _,id in ipairs(s.order) do
+          local o = s.figures[id]
+          if o.alive and o.side~=f.side and T.adjacent(s, f.id, id) then add({card='snapKick', figure=f.id, target=id}) end
+        end
+      end
+      if T.holds(f, 'brutalCleave') and T.cardReady(s, f.id, 'brutalCleave') and strainRoom(f)>=1 and w.type=='melee' and next(brutalTargets(s, f, t)) then add({card='brutalCleave', figure=f.id}) end
+      if T.holds(f, 'noEscape') and T.cardReady(s, f.id, 'noEscape') and strainRoom(f)>=2 and tf and tf.alive then add({card='noEscape', figure=f.id}) end
+      if T.holds(f, 'getCocky') and T.cardReady(s, f.id, 'getCocky') and tf and not tf.alive then
+        if f.strain>0 then add({card='getCocky', figure=f.id, option='strain'}) end
+        if not f.conditions.focused then add({card='getCocky', figure=f.id, option='focus'}) end
+      end
+      if T.holds(f, 'suppressiveFire') and T.cardReady(s, f.id, 'suppressiveFire') and strainRoom(f)>=1 and p.havoc and next(p.hurt or {}) then add({card='suppressiveFire', figure=f.id}) end
+      if f.side=='imperial' then
+        if imperialHas(s, 'sustainedFire') and T.cardReady(s, 'imperial', 'sustainedFire') and not f.conditions.stunned then add({card='sustainedFire'}) end
+        if imperialHas(s, 'surgicalStrike') and T.cardReady(s, 'imperial', 'surgicalStrike') and tf and tf.alive then add({card='surgicalStrike'}) end
+      end
+    elseif tf and tf.side==side and tf.alive then
+      if T.holds(tf, 'adrenalineRush') and T.cardReady(s, tf.id, 'adrenalineRush') and dealt>=1 and tf.strain>0 then add({card='adrenalineRush', figure=tf.id}) end
+    end
+  end
+  return out
+end
+
+local function attackCardEffect(s, p, o, random)
+  local card = o.card
+  local f, t = s.figures[p.attacker], T.thing(s, p.target)
+  local tf = (not t.object) and t or nil
+  local g = o.figure and s.figures[o.figure]
+  local owner = o.figure or 'imperial'
+  local b = p.boost
+  p.cardUsed[card] = true
+  local function spend() T.spendCard(s, owner, card) end
+  local function strain(n) T.sufferStrain(s, g, n, card) end
+  if card=='trenchFighter' then spend(); b.damage = b.damage+2
+  elseif card=='viciousStrike' then strain(1); b.damage = b.damage+1; log(s, {event='card', card=card, owner=owner})
+  elseif card=='weaponExpert' then strain(1); b.pierce = b.pierce+1; b.accuracy = b.accuracy+2; log(s, {event='card', card=card, owner=owner})
+  elseif card=='gunslinger' then strain(1); spend(); b.surge = b.surge+1
+  elseif card=='calledShot' then spend(); b.surge = b.surge+1
+  elseif card=='forTheCause' then strain(1); spend(); f.conditions.focused = true
+  elseif card=='experimentalArms' then b.surge = b.surge+1; p.experimental = true; log(s, {event='card', card=card, owner=owner})
+  elseif card=='showOfForce' then spend(); f.conditions.focused = true
+  elseif card=='executioner' then s.threat = s.threat-1; spend(); b.damage = b.damage+math.min(3, tf.strain)
+  elseif card=='shockAndAwe' then s.cardTokens.shockAndAwe = s.cardTokens.shockAndAwe-1; b.damage = b.damage+1; log(s, {event='card', card=card, owner=owner})
+  elseif card=='adaptiveWeapons' then p.pool[o.die] = o.colour; log(s, {event='card', card=card, owner=owner, die=o.die, colour=o.colour})
+  elseif card=='takeCover' then strain(1); spend(); p.defencePool[#p.defencePool+1] = 'white'
+  elseif card=='rollWithIt' then
+    if o.option then
+      p.convert = p.convert or {}; p.convert.block = (p.convert.block or 0)+o.option; p.cardUsed.rollWithItConvert = true
+    else
+      strain(1); b.block = b.block+1; p.rollWithIt = true; log(s, {event='card', card=card, owner=owner})
+    end
+  elseif card=='wookieeLoyalty' then spend(); b.block = b.block+1
+  elseif card=='decoy' then spend(); p.decoy = true
+  elseif card=='preyUponDoubt' then spend(); p.prompts[#p.prompts+1] = {side=f.side, card=card, figure=f.id, options={'strain', 'evade'}}
+  elseif card=='militaryEfficiency' then
+    spend(); p.convert = p.convert or {}
+    if g.id==f.id then p.convert.damage = (p.convert.damage or 0)+1 else p.convert.block = (p.convert.block or 0)+1 end
+  elseif card=='heavyPressure' then spend(); p.heavy = true
+  elseif card=='staggeringBlow' then strain(1); spend(); tf.conditions.stunned = true
+  elseif card=='snapKick' then
+    spend()
+    local roll = T.rollPool({'green'}, random)
+    local n = T.totals(roll).damage
+    log(s, {event='snapKick', figure=f.id, target=o.target, roll=roll, damage=n})
+    T.harm(s, s.figures[o.target], n, card)
+  elseif card=='brutalCleave' then
+    strain(1); spend()
+    T.interrupt(s, {kind='order', by=f.id, figure=f.id, mp=0, attack=true, allowed=brutalTargets(s, f, t)})
+  elseif card=='noEscape' then
+    strain(2); spend(); f.conditions.focused = true
+    T.interrupt(s, {kind='order', by=f.id, figure=f.id, mp=0, attack=true, only=t.id})
+  elseif card=='getCocky' then
+    spend()
+    if o.option=='strain' then f.strain = math.max(0, f.strain-2) else f.conditions.focused = true end
+  elseif card=='suppressiveFire' then
+    strain(1); spend()
+    local ids = {}
+    for id in pairs(p.hurt or {}) do ids[#ids+1] = id end
+    table.sort(ids)
+    for _,id in ipairs(ids) do
+      local v = s.figures[id]
+      if v and v.alive then
+        p.prompts[#p.prompts+1] = {side=v.side, card=card, figure=id, options=v.conditions.stunned and {'damage'} or {'damage', 'stun'}}
+      end
+    end
+  elseif card=='sustainedFire' then
+    spend()
+    T.interrupt(s, {kind='order', by=f.id, figure=f.id, mp=0, attack=true, stunAfter=true})
+  elseif card=='surgicalStrike' then spend(); T.sufferStrain(s, tf, 1, card); T.harm(s, tf, 1, card)
+  elseif card=='adrenalineRush' then
+    spend()
+    if T.test(s, tf.id, 'strength', 1, random) then tf.strain = math.max(0, tf.strain-3) end
+  end
+end
+
+-- After an attack (in finishAttack): the cards that need no choice, and the moves offered as interrupts.
+function T.cardsAfterAttack(s, p, f, t)
+  local tf = (not t.object) and t or nil
+  local dealt = p.dealt or 0
+  if p.experimental and f.alive then T.harm(s, f, 1, 'experimentalArms') end
+  if T.holds(f, 'execute') and isHero(f) and tf and not tf.alive then f.strain = math.max(0, f.strain-1) end
+  if tf and tf.alive and T.holds(tf, 'defensiveStance') and dealt==0 then tf.conditions.focused = true end
+  if T.holds(f, 'arcBlasters') and (p.weapon or f.unit.attack).type=='ranged' then
+    local ids = {}
+    for id in pairs(p.hurt or {}) do ids[#ids+1] = id end
+    table.sort(ids)
+    for _,id in ipairs(ids) do
+      local v = s.figures[id]
+      if v and v.alive and not T.test(s, id, 'strength', 1, currentOpts.random) then v.conditions.stunned = true end
+    end
+  end
+  for _,id in ipairs(s.order) do
+    local g = s.figures[id]
+    if g.alive and g.side~=f.side and T.holds(g, 'jeswandiTraining') and T.cardReady(s, id, 'jeswandiTraining') and not g.conditions.focused then
+      local d = T.distance(s, id, f.id)
+      if d and d<=3 then g.conditions.focused = true; T.spendCard(s, id, 'jeswandiTraining') end
+    end
+  end
+  if f.alive and T.holds(f, 'sidewinder') then T.interrupt(s, {kind='order', by=f.id, figure=f.id, mp=2, ability='sidewinder'}) end
+  if tf and tf.alive and T.holds(tf, 'quickAsAWhip') then T.interrupt(s, {kind='order', by=tf.id, figure=tf.id, mp=1, ability='quickAsAWhip'}) end
+  if p.stunAfter and f.alive then f.conditions.stunned = true end
+  if p.decoy and tf and tf.alive then
+    T.interrupt(s, {kind='place', by=tf.id, figure=tf.id, radius=3, focus=true, thenAttack=true, card='decoy'})
+  end
+end
+
+-- Rampage: after Charge, each hostile figure next to Gaarkhan suffers 1 damage.
+function T.rampage(s, f)
+  if not (f.alive and T.holds(f, 'rampage')) then return end
+  local near = {}
+  for _,id in ipairs(s.order) do local o = s.figures[id]; if o.alive and o.side~=f.side and T.adjacent(s, f.id, id) then near[#near+1] = o end end
+  for _,o in ipairs(near) do T.harm(s, o, 1, 'rampage') end
+end
+
+-- Disengage: a hostile figure enters a space within 3 of Mak; he may pay 1 strain for 3 movement points.
+function T.disengageWatch(s, f)
+  local out = {}
+  for _,id in ipairs(s.order) do
+    local g = s.figures[id]
+    if g.alive and g.side~=f.side and T.holds(g, 'disengage') and T.cardReady(s, id, 'disengage') and strainRoom(g)>=1 then
+      local d = T.distance(s, id, f.id)
+      out[#out+1] = {id=id, near=d~=nil and d<=3}
+    end
+  end
+  return out
+end
+function T.disengageCheck(s, f, watchers)
+  for _,wt in ipairs(watchers or {}) do
+    if not wt.near then
+      local d = T.distance(s, wt.id, f.id)
+      if d and d<=3 then T.interrupt(s, {kind='order', by=wt.id, figure=wt.id, mp=3, strainOnMove=1, card='disengage'}) end
+    end
+  end
+end
+
+-- Squares within n spaces of figure f, as spaces are counted.
+local function squaresWithin(s, f, n)
+  local prep = T.prepared(s).count
+  local dist, queue, head = {}, {}, 1
+  for _,sq in ipairs(T.squaresOf(f)) do local k = key(sq[1], sq[2]); dist[k] = 0; queue[#queue+1] = sq end
+  while head<=#queue do
+    local sq = queue[head]; head = head+1
+    local k = key(sq[1], sq[2])
+    if dist[k]<n then
+      local row = prep[k]
+      for i,d in ipairs(T.DIRECTIONS) do
+        local nk = key(sq[1]+d[1], sq[2]+d[2])
+        if row and row[i] and dist[nk]==nil then dist[nk] = dist[k]+1; queue[#queue+1] = {sq[1]+d[1], sq[2]+d[2]} end
+      end
+    end
+  end
+  local out = {}
+  for k in pairs(dist) do out[#out+1] = k end
+  table.sort(out)
+  return out
+end
+
+-- Attacks a card opens: Target Acquired (figures do not block sight, +2 accuracy) and Trick Shot (sight traced from any
+-- space within 3 spaces), each for 1 strain.
+function T.attackVariants(s, f)
+  local out = {}
+  if T.holds(f, 'targetAcquired') and T.cardReady(s, f.id, 'targetAcquired') and strainRoom(f)>=1 then
+    f.seeThrough = true
+    local cs = T.attackChoices(s, f.id)
+    f.seeThrough = nil
+    for _,c in ipairs(cs) do out[#out+1] = {type='attack', target=c.target, space=c.space, with='target-acquired'} end
+  end
+  if T.holds(f, 'trickShot') and strainRoom(f)>=1 and f.unit.attack.type=='ranged' and f.w==1 and f.h==1 then
+    local have, found, keys = {}, {}, {}
+    for _,c in ipairs(T.attackChoices(s, f.id)) do have[c.target..'|'..tostring(c.space)] = true end
+    local x0, y0 = f.x, f.y
+    for _,k in ipairs(squaresWithin(s, f, 3)) do
+      f.x, f.y = T.parsePos(k)
+      for _,c in ipairs(T.attackChoices(s, f.id)) do
+        local ck = c.target..'|'..tostring(c.space)
+        if not have[ck] and not found[ck] then found[ck] = c; keys[#keys+1] = ck end
+      end
+    end
+    f.x, f.y = x0, y0
+    table.sort(keys)
+    for _,ck in ipairs(keys) do local c = found[ck]; out[#out+1] = {type='attack', target=c.target, space=c.space, with='trick-shot'} end
+  end
+  return out
+end
+
+-- Who Command may choose: a friendly figure within 3 spaces, or with Air of Command any friendly figure in sight.
+local function commandTargets(s, f)
+  local out = {}
+  for _,id in ipairs(s.order) do
+    local o = s.figures[id]
+    if o.alive and id~=f.id and o.side==f.side then
+      local d = T.distance(s, f.id, id)
+      if (d and d<=3) or (T.holds(f, 'airOfCommand') and T.sight(s, f.id, id)) then out[#out+1] = id end
+    end
+  end
+  return out
+end
+T.commandTargets = commandTargets
+
+-- The active figure's card uses in its activation.
+function T.activationCards(s, a, f, mayMove, mayAttack)
+  local out = {}
+  local function add(o) out[#out+1] = o end
+  local function ready(c) return T.holds(f, c) and T.cardReady(s, f.id, c) end
+  local starting = a.actions==ACTIONS and a.mp==0 and a.strainMP==0 and next(a.did)==nil
+  if ready('tacticalMovement') and starting then
+    add({card='tacticalMovement', figure=f.id, target=f.id})
+    for _,id in ipairs(s.order) do
+      local g = s.figures[id]
+      if g.alive and id~=f.id and g.side==f.side then local d = T.distance(s, f.id, id); if d and d<=3 then add({card='tacticalMovement', figure=f.id, target=id}) end end
+    end
+  end
+  if ready('wookieeFortitude') and strainRoom(f)>=1 then
+    if f.damage>0 then add({card='wookieeFortitude', figure=f.id, option='heal'}) end
+    for _,c in ipairs({'bleeding', 'stunned', 'weakened'}) do if f.conditions[c] then add({card='wookieeFortitude', figure=f.id, option=c}) end end
+  end
+  if ready('rallyingShout') then
+    for _,id in ipairs(s.order) do
+      local g = s.figures[id]
+      if g.alive and id~=f.id and isHero(g) and g.side==f.side and g.strain>0 and T.sight(s, f.id, id) then add({card='rallyingShout', figure=f.id, target=id}) end
+    end
+  end
+  if ready('forceThrow') and strainRoom(f)>=2 then
+    for _,id in ipairs(s.order) do
+      local g = s.figures[id]
+      if g.alive and id~=f.id and g.w==1 and g.h==1 then local d = T.distance(s, f.id, id); if d and d<=3 then add({card='forceThrow', figure=f.id, target=id}) end end
+    end
+  end
+  if ready('supplyNetwork') then add({card='supplyNetwork', figure=f.id, option='peek'}) end
+  if ready('expertise') and a.did.interacted and strainRoom(f)>=1 then add({card='expertise', figure=f.id}) end
+  if ready('masterstroke') and a.did['special:command'] then
+    for _,id in ipairs(commandTargets(s, f)) do add({card='masterstroke', figure=f.id, target=id}) end
+  end
+  -- Card special actions: each costs an action (and only one each an activation).
+  if a.actions>=1 then
+    local function special(c) return T.holds(f, c) and not a.did['card:'..c] end
+    if special('superiorPositioning') and strainRoom(f)>=1 and mayMove then
+      add({card='superiorPositioning', figure=f.id})
+      for _,d in ipairs(T.reachList(s, f.id, stat(f, 'speed'))) do add({card='superiorPositioning', figure=f.id, to=d.key}) end
+    end
+    if special('dancingWeapon') and strainRoom(f)>=1 and mayAttack and f.unit.attack.type=='melee' then add({card='dancingWeapon', figure=f.id}) end
+    if special('wayOfTheSarlacc') and strainRoom(f)>=2 and mayAttack and f.unit.attack.type=='melee' then
+      local any = false
+      for _,id in ipairs(s.order) do local o = s.figures[id]; if o.alive and o.side~=f.side and T.adjacent(s, f.id, id) then any = true end end
+      if any then add({card='wayOfTheSarlacc', figure=f.id}) end
+    end
+    if special('hammerAndAnvil') and strainRoom(f)>=2 and mayAttack then
+      for _,gid in ipairs(s.order) do
+        local g = s.figures[gid]
+        if g.alive and gid~=f.id and g.side==f.side then
+          for _,tid in ipairs(T.targets(s, f.id)) do
+            if s.figures[tid] and mayAttackNow(s, g, tid) then add({card='hammerAndAnvil', figure=f.id, target=gid, target2=tid}) end
+          end
+        end
+      end
+    end
+    if T.holds(f, 'supplyNetwork') and not (s.depleted and s.depleted[f.id..':supplyNetworkDraw']) then add({card='supplyNetwork', figure=f.id, option='draw'}) end
+    if T.holds(f, 'riotGrenades') and T.cardReady(s, 'imperial', 'riotGrenades') then
+      for _,k in ipairs(squaresWithin(s, f, 3)) do add({card='riotGrenades', figure=f.id, to=k}) end
+    end
+    if f.side=='imperial' and imperialHas(s, 'technicalSupport') and hasTrait(f, 'droid') and not a.did['card:technicalSupport'] then
+      for _,id in ipairs(s.order) do
+        local g = s.figures[id]
+        if g.alive and id~=f.id and g.side==f.side and T.adjacent(s, f.id, id) then
+          if next(g.conditions) then add({card='technicalSupport', figure=f.id, target=id, option='discard'}) end
+          if not g.conditions.focused then add({card='technicalSupport', figure=f.id, target=id, option='focus'}) end
+          if g.damage>0 then add({card='technicalSupport', figure=f.id, target=id, option='heal'}) end
+        end
+      end
+    end
+  end
+  return out
+end
+
+local function activationCardEffect(s, o, random)
+  local a = s.active
+  local f = s.figures[a.figure]
+  local card = o.card
+  local function spend(owner) T.spendCard(s, owner or f.id, card) end
+  local function strain(n) T.sufferStrain(s, f, n, card) end
+  local function action() a.actions = a.actions-1; a.did['card:'..card] = true end
+  if card=='tacticalMovement' then
+    spend()
+    if o.target==f.id then a.mp = a.mp+2 else T.interrupt(s, {kind='order', by=o.target, figure=o.target, mp=2}) end
+  elseif card=='wookieeFortitude' then
+    strain(1); spend()
+    if o.option=='heal' then f.damage = math.max(0, f.damage-2) else f.conditions[o.option] = nil end
+  elseif card=='rallyingShout' then
+    spend(); local g = s.figures[o.target]; g.strain = math.max(0, g.strain-2)
+  elseif card=='forceThrow' then
+    strain(2); spend()
+    local g = s.figures[o.target]
+    if T.test(s, f.id, 'insight', 1, random) then
+      local hurt = g.side~=f.side and 1 or nil
+      if #T.pushSquares(s, g, 3)>0 then s.pending = {kind='push', by=f.id, figure=g.id, spaces=3, hurtAfter=hurt, card=card}
+      elseif hurt then T.harm(s, g, 1, card) end
+    end
+  elseif card=='supplyNetwork' then
+    if o.option=='peek' then
+      spend()
+      log(s, {event='supplyPeek', figure=f.id, passed=T.test(s, f.id, 'insight', 1, random)})
+    else
+      action(); s.depleted = s.depleted or {}; s.depleted[f.id..':supplyNetworkDraw'] = true
+      log(s, {event='supplyDraw', figure=f.id})
+      afterAction(s, f)
+    end
+  elseif card=='expertise' then strain(1); spend(); a.actions = a.actions+1
+  elseif card=='masterstroke' then
+    spend()
+    local m = s.figures[o.target]
+    s.pending = {kind='order', by=f.id, figure=o.target, mp=s.mode=='skirmish' and 2 or stat(m, 'speed'), attack=true}
+  elseif card=='superiorPositioning' then
+    action(); strain(1); log(s, {event='card', card=card, owner=f.id})
+    if o.to then moveTo(s, f, T.reach(s, f.id, stat(f, 'speed'))[o.to], card) end
+    f.conditions.focused = true
+    afterAction(s, f)
+  elseif card=='dancingWeapon' then
+    action(); strain(1); log(s, {event='card', card=card, owner=f.id})
+    local base = f.unit.attack
+    local dice, surges = {}, {}
+    for i,c in ipairs(base.dice) do dice[i] = c end
+    dice[#dice+1] = 'blue'
+    for i,sg in ipairs(base.surges or {}) do surges[i] = sg end
+    surges[#surges+1] = {cost=1, accuracy=2, damage=1, ability='dancingWeapon'}
+    s.pending = {kind='followAttack', by=f.id, figure=f.id, weapon={type='ranged', dice=dice, surges=surges, traits=base.traits}}
+  elseif card=='wayOfTheSarlacc' then
+    action(); strain(2); log(s, {event='card', card=card, owner=f.id})
+    local allowed, n = {}, 0
+    for _,id in ipairs(s.order) do local g = s.figures[id]; if g.alive and g.side~=f.side and T.adjacent(s, f.id, id) then allowed[id] = true; n = n+1 end end
+    s.pending = {kind='followAttack', by=f.id, figure=f.id, left=n, allowed=allowed, melee=true}
+  elseif card=='hammerAndAnvil' then
+    action(); strain(2); log(s, {event='card', card=card, owner=f.id})
+    local enemy = s.figures[o.target2]
+    s.pending = {kind='window', window='hammer', sides={}, index=1, figure=f.id, friend=o.target, enemy=o.target2, done={},
+      prompts={{side=enemy.side, card=card, options={'commander-first', 'friend-first'}}}}
+  elseif card=='riotGrenades' then
+    action(); T.spendCard(s, 'imperial', card)
+    local cx, cy = T.parsePos(o.to)
+    local hit = {}
+    for _,id in ipairs(s.order) do
+      local g = s.figures[id]
+      if g.alive then
+        for _,sq in ipairs(T.squaresOf(g)) do if math.abs(sq[1]-cx)<=1 and math.abs(sq[2]-cy)<=1 then hit[#hit+1] = id break end end
+      end
+    end
+    for _,id in ipairs(hit) do
+      if not T.test(s, id, 'insight', 1, random) then T.sufferStrain(s, s.figures[id], 1, card) end
+    end
+    afterAction(s, f)
+  elseif card=='technicalSupport' then
+    action(); log(s, {event='card', card=card, owner='imperial'})
+    local g = s.figures[o.target]
+    if o.option=='discard' then g.conditions = {} elseif o.option=='focus' then g.conditions.focused = true else g.damage = math.max(0, g.damage-3) end
+    afterAction(s, f)
+  end
+end
+
+-- Windows outside attacks: the end of a round (Weary Target, which the Empire must use if a hero qualifies, Hidden
+-- Detonators, Shock and Awe's extra token), the end of an Imperial Trooper's activation (Combat Medic), and after a hero
+-- rests (Battle Meditation, Exploit Weakness).
+function T.windowCards(s, p)
+  local out, mandatory = {}, false
+  local side = p.sides[p.index]
+  local function add(o) out[#out+1] = o end
+  p.done = p.done or {}
+  if p.window=='endOfRound' and side=='imperial' then
+    if imperialHas(s, 'wearyTarget') and not p.done.wearyTarget then
+      for _,id in ipairs(s.order) do
+        local g = s.figures[id]
+        if g.alive and isHero(g) and g.strain<stat(g, 'endurance') then add({card='wearyTarget', target=id}); mandatory = true end
+      end
+    end
+    if imperialHas(s, 'hiddenDetonators') and T.cardReady(s, 'imperial', 'hiddenDetonators') and (s.threat or 0)>=1 then
+      for _,id in ipairs(s.order) do local g = s.figures[id]; if g.alive and g.side=='imperial' then add({card='hiddenDetonators', target=id}) end end
+    end
+    if imperialHas(s, 'shockAndAwe') and not p.done.shockAndAwe and (s.threat or 0)>=1 then add({card='shockAndAwe', option='token'}) end
+  elseif p.window=='endActivation' and side=='imperial' then
+    local f = s.figures[p.figure]
+    if f and f.alive and f.side=='imperial' and hasTrait(f, 'trooper') and imperialHas(s, 'combatMedic') and T.cardReady(s, 'imperial', 'combatMedic') and (s.threat or 0)>=1 then
+      add({card='combatMedic', target=f.id})
+    end
+  elseif p.window=='rest' then
+    local f = s.figures[p.figure]
+    if side==f.side and T.holds(f, 'battleMeditation') and not p.done.battleMeditation then
+      for _,id in ipairs(s.order) do local g = s.figures[id]; if g.alive and g.side==f.side then add({card='battleMeditation', target=id}) end end
+    end
+    if side=='imperial' and isHero(f) and imperialHas(s, 'exploitWeakness') and T.cardReady(s, 'imperial', 'exploitWeakness') then
+      for _,id in ipairs(s.order) do local g = s.figures[id]; if g.alive and g.side=='imperial' and not g.conditions.stunned then add({card='exploitWeakness', target=id}) end end
+    end
+  end
+  return out, mandatory
+end
+
+local function windowAdvance(s, p)
+  if p.prompts and #p.prompts>0 then return end
+  while p.index<=#p.sides do
+    if #(T.windowCards(s, p))>0 then return end
+    p.index = p.index+1
+  end
+  s.pending = nil
+  if p.window=='endOfRound' then T.endOfRoundAbilities(s)
+  elseif p.window=='endActivation' then endFigureFinish(s)
+  elseif p.window=='rest' then afterAction(s, s.figures[p.figure])
+  elseif p.window=='hammer' then
+    local first, second = p.figure, p.friend
+    if p.first=='friend-first' then first, second = p.friend, p.figure end
+    T.interrupt(s, {kind='order', by=first, figure=first, mp=0, attack=true, only=p.enemy})
+    T.interrupt(s, {kind='order', by=second, figure=second, mp=0, attack=true, only=p.enemy, noDefence=true})
+    afterAction(s, s.figures[p.figure])
+  end
+end
+
+function T.openWindow(s, name, spec)
+  if name=='endOfRound' and imperialHas(s, 'shockAndAwe') then
+    s.cardTokens = s.cardTokens or {}
+    s.cardTokens.shockAndAwe = (s.cardTokens.shockAndAwe or 0)+1
+  end
+  local p = {kind='window', window=name, sides=spec.sides, index=1, figure=spec.figure, prompts={}, done={}}
+  local prev = s.pending
+  s.pending = p
+  while p.index<=#p.sides do
+    if #(T.windowCards(s, p))>0 then return true end
+    p.index = p.index+1
+  end
+  s.pending = prev
+  return false
+end
+
+local function windowCardEffect(s, p, o, random)
+  local card = o.card
+  if card=='wearyTarget' then p.done.wearyTarget = true; log(s, {event='card', card=card, owner='imperial'}); T.sufferStrain(s, s.figures[o.target], 2, card)
+  elseif card=='hiddenDetonators' then
+    s.threat = s.threat-1; T.spendCard(s, 'imperial', card)
+    local g = s.figures[o.target]
+    local near = {}
+    for _,id in ipairs(s.order) do local x = s.figures[id]; if x.alive and id~=g.id and T.adjacent(s, id, g.id) then near[#near+1] = x end end
+    for _,oid in ipairs(s.objectOrder) do local x = s.objects[oid]; if x.alive and T.adjacent(s, oid, g.id) then near[#near+1] = x end end
+    for _,x in ipairs(near) do T.harm(s, x, 2, card) end
+    if g.alive then T.harm(s, g, stat(g, 'health')-g.damage, card) end
+  elseif card=='shockAndAwe' then
+    p.done.shockAndAwe = true; s.threat = s.threat-1; s.cardTokens.shockAndAwe = s.cardTokens.shockAndAwe+1
+    log(s, {event='card', card=card, owner='imperial'})
+  elseif card=='combatMedic' then
+    s.threat = s.threat-1; T.spendCard(s, 'imperial', card)
+    local f = s.figures[o.target]
+    for _,id in ipairs(s.order) do
+      local g = s.figures[id]
+      if g.alive and g.side=='imperial' and (id==f.id or T.adjacent(s, id, f.id)) then g.damage = math.max(0, g.damage-2) end
+    end
+  elseif card=='battleMeditation' then
+    p.done.battleMeditation = true; log(s, {event='card', card=card, owner=p.figure})
+    if T.test(s, p.figure, 'insight', 1, random) then s.figures[o.target].conditions.focused = true end
+  elseif card=='exploitWeakness' then
+    T.spendCard(s, 'imperial', card)
+    local g = s.figures[o.target]
+    T.interrupt(s, {kind='order', by=g.id, figure=g.id, mp=stat(g, 'speed'), attack=true, only=p.figure})
+  end
+end
+
+function T.applyCard(s, o, random)
+  local p = s.pending
+  if p and p.kind=='attack' then
+    if not o.card then p.windowIndex = p.windowIndex+1; continueAttack(s); return end
+    attackCardEffect(s, p, o, random)
+    if s.pending==p then continueAttack(s) end
+    return
+  end
+  if p and p.kind=='window' then
+    if not o.card then p.index = p.index+1
+    else windowCardEffect(s, p, o, random) end
+    windowAdvance(s, p)
+    return
+  end
+  activationCardEffect(s, o, random)
+end
+
+function T.applyChoice(s, o, random)
+  local p = s.pending
+  local pr = table.remove(p.prompts, 1)
+  if pr.card=='preyUponDoubt' then
+    if o.option=='strain' then T.sufferStrain(s, s.figures[pr.figure], 1, pr.card) else p.boost.evade = p.boost.evade+1 end
+  elseif pr.card=='suppressiveFire' then
+    local v = s.figures[pr.figure]
+    if o.option=='stun' then v.conditions.stunned = true else T.harm(s, v, 1, pr.card) end
+  elseif pr.card=='hammerAndAnvil' then
+    p.first = o.option
+  end
+  if p.kind=='attack' then continueAttack(s) else windowAdvance(s, p) end
 end

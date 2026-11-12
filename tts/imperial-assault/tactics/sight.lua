@@ -131,7 +131,7 @@ function T.blockers(s, a, b)
     for k,sq in pairs(m.squares) do if sq.terrain=='blocking' then m.blocking[#m.blocking+1] = k end end
   end
   for _,k in ipairs(m.blocking) do out[k] = true end
-  if not (T.isMassive(a) or T.isMassive(b) or (T.ability and T.ability(a, 'priority-target'))) then
+  if not (T.isMassive(a) or T.isMassive(b) or (T.ability and T.ability(a, 'priority-target')) or a.seeThrough) then
     for _,id in ipairs(s.order) do
       local f = s.figures[id]
       if f.alive and not T.covertFrom(s, f, a) then for _,sq in ipairs(T.squaresOf(f)) do out[key(sq[1], sq[2])] = true end end
