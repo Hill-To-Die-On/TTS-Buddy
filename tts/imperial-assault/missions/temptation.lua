@@ -104,11 +104,11 @@ IAMissions.temptation = {
         {kind='activatePoint', point='red'},
         {kind='deploy', group='vader', to={point='red'}, text='The reserved Darth Vader deploys at the red point.'},
         {kind='enableRule', rule='vader-threshold'},
-      }},
+        {kind='revealEnding', ending='vader-falls'}}},
   },
 
   endings = {
-    {id='vader-falls', winner='rebel',
+    {id='vader-falls', hidden=true, winner='rebel',
       when={any={{on='damaged', match={target='vader'}, total={threatLevel=2}}, {on='defeated', match={unit='vader'}}}},
       text='Darth Vader has suffered twice the threat level in damage: the Rebels win.',
       effects={{kind='rewardCard', card='Shu Yen\'s Lightsaber', hero='diala'}}},

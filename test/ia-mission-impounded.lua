@@ -46,7 +46,7 @@ do -- Prep for Takeoff once the clamps are released and the pilot is in hand, in
   eq(K.fired(out), 'pilot-retrieved prep-for-takeoff')
   local kinds = {}
   for _,e in ipairs(out.events[2].effects) do kinds[#kinds+1] = e.kind end
-  eq(list(kinds), 'threat optionalDeployment placeToken enableRule')
+  eq(list(kinds), 'threat optionalDeployment placeToken enableRule revealEnding')
   local bx, by = K.point(grid, 'blue')
   eq(ms.tokens.hatch.at, bx..','..by, 'the hatch goes on the blue point'); yes(ms.rules.hatch)
   ms = M.new(I)

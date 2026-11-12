@@ -318,4 +318,37 @@ do -- rule fields the side missions use are checked
   bad(function(b) b.rules[3] = {id='l3', kind='locked', to='all', allow={['door-a']=7}, text='Seven.'} end, 'an allow value that means nothing')
 end
 
+do -- an ending an event reveals is hidden until then: the checker wants its revealing event, the tracker reports it
+  local function hide(b) b.endings[2].hidden = true; table.insert(b.events[8].effects, {kind='revealEnding', ending='vader-down'}) end
+  local function bad(change, label) local b = copy(base); change(b); yes(M.validate(b, T.UNITS), label) end
+  local function good(change, label) local b = copy(base); change(b); eq(M.validate(b, T.UNITS), nil, label) end
+  good(hide, 'Vader beaten, revealed when he arrives')
+  bad(function(b) b.endings[2].hidden = true end, 'a hidden ending no event reveals')
+  bad(function(b) b.events[8].effects[2] = {kind='revealEnding', ending='time'} end, 'revealing an ending that is not hidden')
+  bad(function(b) hide(b); b.events[8].effects[2].ending = 'nonesuch' end, 'revealing an ending that does not exist')
+  bad(function(b) hide(b); b.endings[2].hidden = 'yes' end, 'hidden is true or left out')
+  good(function(b) hide(b); b.events[8].effects[2] = nil
+    b.events[6].effects[1].options[3].effects[2] = {kind='revealEnding', ending='vader-down'} end, 'revealed in a choice option')
+
+  local m = copy(base); hide(m)
+  local early = M.new(m)
+  eq(M.notify(early, {on='damaged', named='vader', amount=6, round=5}).ending, nil, 'not live before it is revealed')
+  local ms = M.new(m)
+  eq(ids(M.endings(ms)), 'rebels caches time held', 'the endings the table announces at the start')
+  local out = M.notify(ms, {on='endOfRound', round=6})
+  eq(ids(out.revealed), 'vader-down', 'the tracker reports the reveal'); eq(out.revealed[1].winner, 'rebel')
+  yes(out.revealed[1].text, 'with its text for the table')
+  eq(ids(M.endings(ms)), 'rebels vader-down caches time held', 'live from then on')
+  eq(M.notify(ms, {on='damaged', named='vader', amount=4, round=7}).ending, nil)
+  eq(M.notify(ms, {on='damaged', named='vader', amount=3, round=7}).ending.id, 'vader-down')
+end
+
+do -- a rule an event switches on starts switched off, so the table keeps it from the players until then
+  local function bad(change, label) local b = copy(base); change(b); yes(M.validate(b, T.UNITS), label) end
+  local function good(change, label) local b = copy(base); change(b); eq(M.validate(b, T.UNITS), nil, label) end
+  bad(function(b) b.rules[2].active = nil end, 'an event enables a rule that is on from the start')
+  good(function(b) b.rules[2].active = nil; table.insert(b.events[1].effects, {kind='disableRule', rule='artillery'}) end,
+    'a rule switched off and on again may start on')
+end
+
 print('Imperial Assault mission format tests passed')

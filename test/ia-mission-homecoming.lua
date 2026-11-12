@@ -92,7 +92,7 @@ do -- the doors: only Luke opens them, at the terminal; then the Dark Lord arriv
   eq(kinds(out.events[1].effects), 'openAllDoors')
   for _,d in ipairs(DOORS) do eq(ms.doors[d].open, true, d..' is open') end
   local fx = out.events[2].effects
-  eq(kinds(fx), 'deploy deploy enableRule')
+  eq(kinds(fx), 'deploy deploy enableRule revealEnding')
   eq(fx[1].group, 'vader'); eq(fx[1].to.point, 'red')
   eq(fx[2].group, 'stormtrooper'); eq(fx[2].to.area, 'garage')
   eq(fx[3].rule, 't16-escape'); eq(ms.rules['t16-escape'], true)

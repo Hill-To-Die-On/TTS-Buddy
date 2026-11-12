@@ -98,7 +98,7 @@ do -- Old Friends: the door opens, Gerrin and the reserves arrive, Han fires, th
     local out = M.notify(ms, {on='doorOpened', door='garage-door', by='han', round=2})
     eq(ids(out.events), 'old-friends')
     local fx = out.events[1].effects
-    eq(kinds(fx), 'deploy threat optionalDeployment modify interrupt choose')
+    eq(kinds(fx), 'deploy threat optionalDeployment modify interrupt choose revealEnding')
     eq(fx[1].group, 'officerElite'); eq(fx[1].to.point, 'yellow'); eq(fx[1].named, 'gerrin')
     eq(M.amount(ms, fx[2].amount), 3, 'threat rises by the threat level')
     eq(fx[3].at, 'red', 'an optional deployment at the red point')

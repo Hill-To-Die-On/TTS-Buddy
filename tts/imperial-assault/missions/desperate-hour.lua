@@ -110,11 +110,11 @@ IAMissions['desperate-hour'] = {
         {kind='disableRule', rule='attack-hangar-doors'}, {kind='enableRule', rule='attack-doors'},
         {kind='enableRule', rule='weiss-health'}, {kind='enableRule', rule='weiss-acts-after-imperials'},
         {kind='activatePoint', point='red-1'}, {kind='activatePoint', point='red-2'},
-      }},
+        {kind='revealEnding', ending='weiss-defeated-twice'}}},
   },
 
   endings = {
-    {id='weiss-defeated-twice', winner='rebel', when={on='defeated', match={unit='weiss'}, count=2, ['if']={fired='bitter-end'}},
+    {id='weiss-defeated-twice', hidden=true, winner='rebel', when={on='defeated', match={unit='weiss'}, count=2, ['if']={fired='bitter-end'}},
       text='General Weiss is defeated a second time: the Rebels win the campaign.',
       effects={{kind='winCampaign', side='rebel'}}},
     {id='outlasted', winner='imperial', when={any={{on='endOfRound', round=8}, {on='heroesWounded'}}},

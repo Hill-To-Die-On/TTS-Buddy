@@ -66,7 +66,7 @@ IAMissions.homecoming = {
     -- escaped fact for Luke.
     {id='t16-escape', kind='escape', via='t16', by='luke', ['if']={figures={side='imperial', area='garage'}, atMost=2}, active=false,
       text='Once the Garage is open, Luke may interact with the T-16 (its four blocked squares) to escape, if there are 2 or fewer Imperial figures in the Garage.'},
-    {id='no-wounded-ending', text='Wounding every hero does not end this mission: it ends when Luke escapes or is defeated, or at the end of round 6.'},
+    {id='no-wounded-ending', text='Wounding every hero does not end this mission: it ends when Luke is defeated or at the end of round 6.'},
   },
 
   events = {
@@ -83,11 +83,11 @@ IAMissions.homecoming = {
         {kind='deploy', group='vader', to={point='red'}, text='The reserved Darth Vader deploys at the red point.'},
         {kind='deploy', group='stormtrooper', to={area='garage'}, text='The reserved Stormtroopers deploy in the Garage.'},
         {kind='enableRule', rule='t16-escape', text='Luke may now escape in the T-16.'},
-      }},
+        {kind='revealEnding', ending='luke-escapes'}}},
   },
 
   endings = {
-    {id='luke-escapes', winner='rebel', when={on='escaped', match={named='luke'}, ['if']={fired='the-dark-lord'}},
+    {id='luke-escapes', hidden=true, winner='rebel', when={on='escaped', match={named='luke'}, ['if']={fired='the-dark-lord'}},
       text='Luke escapes in the T-16: the Rebels win and earn Luke Skywalker as an ally.',
       effects={{kind='ally', ally='luke'}}},
     {id='luke-lost', winner='imperial', when={any={{on='endOfRound', round=6}, {on='defeated', match={named='luke'}}}},

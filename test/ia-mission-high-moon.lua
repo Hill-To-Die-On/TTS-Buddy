@@ -81,7 +81,7 @@ do -- calling Szark out: the Gunfight, once
   out = M.notify(ms, {on='interacted', target='comlink', hero='jyn', round=2})
   eq(ids(out.events), 'gunfight')
   local fx = out.events[1].effects
-  eq(kinds(fx), 'disableRule openDoor deploy deploy test enableRule')
+  eq(kinds(fx), 'disableRule openDoor deploy deploy test enableRule revealEnding')
   eq(ms.doors['bar-door'].open, true, 'the Bar door opens'); yes(not ms.rules['door-locked'])
   yes(ms.rules['szark-heal-activation'], 'the heal on activation is switched on')
   eq(fx[3].figure, 'szark'); eq(fx[3].group, 'trandoshan'); eq(fx[3].to.point, 'yellow')

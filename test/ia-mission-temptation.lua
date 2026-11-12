@@ -118,7 +118,7 @@ do -- Hatred: the door opens, Vader arrives, and the FAQ's running total of dama
   local out = M.notify(ms, {on='doorOpened', door='chamber-door', by='diala', round=2})
   eq(ids(out.events), 'hatred')
   local fx = out.events[1].effects
-  eq(kinds(fx), 'activatePoint deploy enableRule')
+  eq(kinds(fx), 'activatePoint deploy enableRule revealEnding')
   eq(fx[2].group, 'vader'); eq(fx[2].to.point, 'red')
   yes(ms.rules['vader-threshold'], 'the threshold now holds')
   out = M.notify(ms, {on='damaged', target='vader', amount=2, round=2}); eq(out.ending, nil)

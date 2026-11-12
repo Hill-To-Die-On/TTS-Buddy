@@ -109,7 +109,7 @@ do
   -- every hero wounded ends it too; the Prisoner by opening the door with a test
   ms = M.new(m)
   eq(ids(M.notify(ms, {on='doorOpened', door='cell-door', round=1}).events), 'the-prisoner')
-  eq(M.notify(ms, {on='heroesWounded', round=2}).ending.id, 'captive-lost')
+  eq(M.notify(ms, {on='heroesWounded', round=2}).ending.id, 'heroes-wounded', 'the briefing\'s own ending')
 end
 
 -- Fly Solo -----------------------------------------------------------------------------------------------------------
@@ -199,6 +199,8 @@ do
 
   -- opened in round 6: the Empire takes the influence instead
   ms = M.new(m)
+  M.notify(ms, {on='tokenRevealed', token='terminal-2', kind='terminal', colour='yellow', round=5})
+  eq(M.notify(ms, {on='tokenRevealed', token='terminal-4', kind='terminal', colour='yellow', round=6}).revealed[1].id, 'passage-opened')
   out = M.notify(ms, {on='interacted', target='blast-door', result='pass', round=6})
   eq(kinds(out.ending.effects), 'missionCard xp influence')
 
