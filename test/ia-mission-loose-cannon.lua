@@ -87,8 +87,9 @@ do -- Press the Advantage when the walker falls, with each of the Imperial playe
     local out = M.notify(ms, {on='defeated', figure='walker-1', named='walker', unit='atst', side='rebel', round=2})
     eq(ids(out.events), 'press-the-advantage'); eq(out.ending, nil, 'losing the walker does not end the mission')
     local fx = out.events[1].effects
-    eq(kinds(fx), 'place damage choose')
+    eq(kinds(fx), 'place damage setFlag choose')
     eq(fx[1].figure, 'mak'); eq(fx[1].to.near, 'walker'); eq(fx[2].amount, 10); eq(fx[2].target, 'mak')
+    eq(fx[3].flag, 'makOut'); yes(ms.flags.makOut, 'Mak is out of the walker and counts towards every hero wounded')
     eq(#out.choices, 1); local c = out.choices[1]
     eq(c.by, 'imperial'); eq(ids(c.options), 'champion-strikes champion-recovers imperial-surge')
     local got = M.choose(ms, c.ref, pick)
@@ -116,8 +117,13 @@ do -- endings: every Imperial figure defeated for the Rebels; round 7 or every h
   out = M.notify(ms, {on='endOfRound', round=7})
   eq(out.ending.id, 'mak-dragged-off'); eq(out.ending.winner, 'imperial'); eq(out.ending.effects[1].kind, 'influence'); eq(out.ending.effects[1].amount, 2)
 
+  -- The User's ruling (12 November 2026): Mak takes no damage while he drives the AT-ST, so he is not wounded and
+  -- every hero cannot be wounded while he is aboard. He counts once the walker falls and its 10 damage wounds him.
   ms = M.new(L)
-  out = M.notify(ms, {on='heroesWounded', round=3}); eq(out.ending.winner, 'imperial', 'every hero wounded')
+  out = M.notify(ms, {on='heroesWounded', round=3})
+  eq(out.ending, nil, 'Mak is still in the walker, so not every hero is wounded'); yes(not ms.over, 'the mission goes on')
+  M.notify(ms, {on='defeated', named='walker', figure='walker', side='rebel', round=4})
+  out = M.notify(ms, {on='heroesWounded', round=4}); eq(out.ending.winner, 'imperial', 'every hero wounded, Mak too, once he is out')
   yes(ms.over); eq(#M.notify(ms, {on='endOfRound', round=7}).events, 0, 'nothing after the end')
 end
 

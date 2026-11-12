@@ -6,6 +6,13 @@
 -- and the seams between rooms, the alcoves and the red lines on closer crops. Only coordinates and our own labels
 -- are here.
 --
+-- Cross-checked on 12 November 2026 by a second reader, square by square on grid overlays at 1x to 2.4x, with a
+-- red-pixel mask for the red lines. Every square, wall, door and point was confirmed. One fix: the dotted red line
+-- across the desert also runs down the west side of 12,12 and 12,10 (added '11,12 E' and '11,10 E' to impassable).
+-- The 12,12 stretch is clear; the 12,10 stretch is half hidden under the Trandoshan Hunter's base, read from red dashes
+-- at the same spacing as the rest of the line (sure: medium on that one edge). Row 11 has no line on that side.
+-- The pool terminal: the map settles it as the Hangar door's (see the note on terminal-pool below).
+--
 -- North is the top of the guide's map. Not lined up with the mod's 3D table yet: see alignment below.
 local function block(x1, y1, x2, y2)
   local out = {}
@@ -16,7 +23,7 @@ end
 IAMap.define{
   id = 'a-simple-task', name = 'A Simple Task', mission = 'a-simple-task',
   trust = 'drafted', sure = 'medium',
-  how = 'Campaign Guide mission map (The User\'s copy), gridded at 92.3 pixels a square and read square by square',
+  how = 'Campaign Guide mission map (The User\'s copy), gridded at 92.3 pixels a square and read square by square; cross-checked square by square on 12 November 2026 (two impassable edges added)',
   source = 'Core Campaign Guide, page 17, read 12 November 2026',
   rows = {
     '#......########',   -- 1: the Hangar (2 to 7)
@@ -42,9 +49,11 @@ IAMap.define{
     '6,10 S',                               -- the Command Room against the desert
     '7,9 S', '8,9 S', '9,9 S',              -- the pool room against the desert
     '10,6 E',                               -- the pool room side against the north-east room, below the door
-    '9,12 E',                               -- a straight tile edge in the desert, no connector (sure: medium)
+    '9,12 E',                               -- two straight tile edges meet here, both with printed wall art
   },
-  impassable = {'11,11 S', '12,12 S', '13,12 S', '14,12 S'},  -- dotted red lines across the desert
+  -- The dotted red line across the desert: down the west side of 12,10 (half under the Hunter's base, sure: medium),
+  -- then along the south of 11,11, down the west side of 12,12 and along the south of 12,12 to 14,12.
+  impassable = {'11,10 E', '11,11 S', '11,12 E', '12,12 S', '13,12 S', '14,12 S'},
   doors = {
     {id='hangar-door', at={'4,6 S', '5,6 S'}},       -- two squares wide, from the Hangar to the Command Room
     {id='north-east-door', at={'10,4 E', '10,5 E'}}, -- two squares wide, from the light room to the north-east room
@@ -58,6 +67,11 @@ IAMap.define{
     {kind='deployment', id='red-east', colour='red', at='8,4'},
     {kind='terminal', id='terminal-hangar', at='3,4'},
     {kind='terminal', id='terminal-north-east', at='12,5'},
+    -- terminal-pool counts 3 spaces (diagonals allowed) to the square beside either door, but its centre is nearer the
+    -- Hangar door (about 3.8 squares to the door's middle against 4.3), and the map's walls leave only one working
+    -- pairing: the pool room can be reached only through the north-east door, so that door is always open before a
+    -- hero gets here, and the other terminal outside the Hangar (12,5) sits beside the north-east door. If this one
+    -- opened the north-east door, nothing outside could open the Hangar door. So it opens the Hangar door.
     {kind='terminal', id='terminal-pool', at='8,8'},
     {kind='token', id='formula', colour='neutral', at='5,3'},
     {kind='crate', at='2,1'},

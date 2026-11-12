@@ -7,11 +7,19 @@
 -- while a straight seam with wall art on both sides dips to about 60 to 70; the straight ones are walls here. Only
 -- coordinates and our own labels are here.
 --
+-- Cross-checked square by square on 12 November 2026 by a second reader, on fresh crops of the same scan with the same
+-- grid (it lines up with the tile edges) and a fresh measurement of how dark and how red every grid edge is. Every
+-- square, wall, door, point and red outline was confirmed and nothing needed changing. The one doubtful edge, 3,4 E
+-- under two Stormtrooper tokens, was settled: the connector between the north-west and top rooms covers rows 2 and 3
+-- only, a straight seam line runs on down between the tokens, and the north-west room's wall corner ends at row 3, so
+-- it is a wall. 3,4 S and 4,4 S, also under tokens, are the brown room's north wall. The beds in the east room, the
+-- lockers along 7,2 and 7,3 and the table at 6,10 to 6,11 have no outline and are open floor.
+--
 -- North is the top of the guide's map. Not lined up with the mod's 3D table yet: see alignment below.
 IAMap.define{
   id = 'luxury-cruise', name = 'Luxury Cruise', mission = 'luxury-cruise',
-  trust = 'drafted', sure = 'medium',
-  how = 'Campaign Guide mission map (The User\'s copy), gridded at 104 pixels a square and read square by square; seams also measured by darkness across the edge',
+  trust = 'drafted', sure = 'high',
+  how = 'Campaign Guide mission map (The User\'s copy), gridded at 104 pixels a square and read square by square; seams also measured by darkness across the edge; cross-checked square by square on 12 November 2026 (no changes)',
   source = 'Core Campaign Guide, page 19, read 12 November 2026',
   rows = {
     '###....####',   -- 1: the top room (4 to 7)
@@ -25,13 +33,13 @@ IAMap.define{
     '..#........',   -- 9: the south-centre room starts (4 to 7); the east room's south row
     '.........##',   -- 10: the west rooms (1 to 3), the south-centre room, the closet (8 and 9)
     '.........##',   -- 11
-    '...#..#####',   -- 12: the crate nook (1 to 3) and the south corridor (5 and 6)
-    '......#####',   -- 13: the pool room (1 to 4) and the south corridor
+    '...#..#####',   -- 12: the crate nook (1 to 3) and the south-centre room's stub (5 and 6)
+    '......#####',   -- 13: the pool room (1 to 4) and the south corridor (5 and 6)
     '......#####',   -- 14: the south room (5 and 6) opens into the pool room on rows 14 and 15
     '#.....#####',   -- 15
   },
   walls = {
-    '3,4 E',                                -- straight part of the seam between the north-west and top rooms (less sure: tokens cover it)
+    '3,4 E',                                -- straight part of the seam between the north-west and top rooms (tokens cover it; confirmed 12 November)
     '3,4 S', '4,4 S', '7,4 S',              -- the brown room's north side, either side of the north door
     '2,5 E', '2,6 E',                       -- the west corridor against the brown room (rows 7 and 8 are an open puzzle seam)
     '7,4 E',                                -- the top room against the east room
@@ -61,9 +69,10 @@ IAMap.define{
     {kind='crate', at='3,12'},
   },
   tiles = {'20A', '21A', '23A', '24A', '25A', '28A', '29A', '31A', '32A', '32A', '35A', '35A', '35A'}, -- as the guide lists them
-  -- Where the guide's labels put some of them: 21A the brown room; 35A the west corridor, the corridor at 3,10 to
-  -- 4,11 and the south corridor; 32A the closet and the south room; 31A the west room at 1,10 to 2,11. The rest are
-  -- not matched to rooms here.
+  -- Where the guide's labels put some of them: 21A the brown room; 20A the east room; 25A the south-centre room (with
+  -- its stub at 5,12 and 6,12); 24A the pool room with the crate nook; 35A the 1 by 2 pieces at 1,5 to 2,5, at 3,10 to
+  -- 4,11 and at 5,13 to 6,13; 28A the rest of the west corridor (1,6 to 2,9); 32A the closet and the south room; 31A the
+  -- west room at 1,10 to 2,11. 23A and 29A are the top and north-west rooms, not told apart here.
   table = nil,
   alignment = 'Not lined up with the mod\'s 3D table yet. Line it up from a live load: read where the loaded map\'s doors, terminals and crates sit on the table.',
 }
