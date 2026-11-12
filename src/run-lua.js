@@ -37,6 +37,9 @@ const suites = [
   ['test/ia-units.lua', 'Imperial Assault unit card tests passed'],
   ['test/ia-missions.lua', 'Imperial Assault mission tests passed'],
   ['test/ia-campaign.lua', 'Imperial Assault campaign tests passed'],
+  ['test/ia-campaign-cards.lua', 'Imperial Assault campaign card tests passed'],
+  ['test/ia-campaign-record.lua', 'Imperial Assault campaign record tests passed'],
+  ['test/ia-campaign-run.lua', '60 seeded Imperial Assault campaigns passed'],
   ['test/ia-tactics-skirmish.lua', '10 seeded Imperial Assault skirmishes passed'],
 ];
 let failed = false;

@@ -154,9 +154,34 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
 - **Abilities built:** rerolls, Cleave, attribute tests, Sentinel, Self-Destruct, Charge, Pounce, Executive Order and more, each test-first.
 - **Still open:**
   - Hidden and Bleeding, whose cards aren't in the books.
-  - The heroes' weapons, which are in the class decks.
-  - Command, class and agenda cards.
+  - The heroes' weapons in play. Their class decks are now read for the campaign (below), but the weapons' attacks belong to the tactics engine.
+  - Command cards, and what class and agenda cards do in play. The campaign layer below keeps their ids, costs and summaries.
   - Placing the grid on the TTS table. The mod's 3D Aftermath doesn't match the guide's layout under any rotation or offset, so the map has to be loaded once in TTS to find its door, terminals and crates.
+
+**The campaign layer, 12 November 2026.** A Core campaign can now run in the rules logic from Aftermath to a finale, with the record carried between missions. It's in `tts/imperial-assault/campaign/`, with a full reference in its README.
+- **The campaign record** is plain data that saves as JSON. It holds:
+  - the heroes with their XP, items, class cards and rewards;
+  - credits, influence, the allies;
+  - the Imperial class, its cards and XP, and the agenda deck, hand and cards in play;
+  - the side mission deck and the active side missions;
+  - the item decks;
+  - every mission played, with its winner, threat level and facts;
+  - where the campaign log stands.
+- **Starting a campaign:** two to four heroes, each with their free class cards and starting item, and the Heroic or Legendary reward for three or two heroes. The Imperial class, six agenda sets, and the side mission deck: red for the heroes in play, four green chosen by the heroes, four grey at random.
+- **After a mission:** its effects (XP, credits, influence, mission cards, rewards, allies, forced missions) and 50 credits a crate. The next story mission comes from `IACampaign.next`, and side missions are drawn as the rules say.
+- **The stage between missions** is a list of legal choices with one function to apply each. Buddy, a person or an assistant can make them:
+  - the Rebel upgrade stage: class cards, then items drawn by the log's tier (one more with Jyn's Smuggler's Luck), with selling;
+  - the Imperial upgrade stage: class cards, then four agenda cards drawn in secret and bought with influence;
+  - the next mission: story, finale, any active side mission, or a forced mission first.
+- **The Rebels' view** leaves out the agenda deck and hand, the agenda cards drawn and the side mission deck.
+- **Card data** in our own words and numbers (`campaign/cards.lua`): the three Item decks with tiers and costs, the Supply deck, the Reward cards, the six heroes' and three Imperial class decks with XP costs, the six Core agenda sets, and the side mission cards. They were read from the mod's cached card sheets and, for the heroes' class decks, from cards.boardwars.eu. The crops are in the library. Two findings:
+  - Impounded and Wanted are forced missions bought as agenda cards, not active side missions.
+  - The mod files Lord Vader's Command with the Core agenda sets, but it belongs to the Darth Vader pack.
+- **Game memory:** `src/ia-campaign.js` keeps one record per play group in `campaigns/` under Imperial Assault's game folder. A damaged file, or one from a newer Buddy, is moved aside, never overwritten.
+- **Tests:** the rules on a made-up card set, the card data, saving in game memory, and 60 seeded whole campaigns. Each campaign uses stubbed mission results and checks the record after every step. Between them they reach every story mission, both finales, Captured and the agenda missions.
+- **Still open:**
+  - Card effects in play belong to the tactics engine.
+  - The extra side mission on the separate log sheet is still unsettled.
 
 ## Done means
 

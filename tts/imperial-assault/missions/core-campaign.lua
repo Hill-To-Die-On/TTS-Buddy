@@ -54,13 +54,14 @@ IACampaigns.core = {
     -- Forced: played straight after the mission that calls for it.
     captured = {name='Captured', kind='forced', page=5},
 
-    -- Side missions, by the deck their card is in.
-    brushfire = {name='Brushfire', kind='side', deck='red', page=6},
-    temptation = {name='Temptation', kind='side', deck='red', page=7},
-    ['high-moon'] = {name='High Moon', kind='side', deck='red', page=8},
-    indebted = {name='Indebted', kind='side', deck='red', page=9},
-    ['loose-cannon'] = {name='Loose Cannon', kind='side', deck='red', page=10},
-    ['friends-of-old'] = {name='Friends of Old', kind='side', deck='red', page=11},
+    -- Side missions, by the deck their card is in; a red one belongs to the hero named (read from the side mission
+    -- cards, campaign/cards.lua).
+    brushfire = {name='Brushfire', kind='side', deck='red', hero='fenn', page=6},
+    temptation = {name='Temptation', kind='side', deck='red', hero='diala', page=7},
+    ['high-moon'] = {name='High Moon', kind='side', deck='red', hero='jyn', page=8},
+    indebted = {name='Indebted', kind='side', deck='red', hero='gaarkhan', page=9},
+    ['loose-cannon'] = {name='Loose Cannon', kind='side', deck='red', hero='mak', page=10},
+    ['friends-of-old'] = {name='Friends of Old', kind='side', deck='red', hero='gideon', page=11},
     ['sorry-about-the-mess'] = {name='Sorry About the Mess', kind='side', deck='green', page=12},
     homecoming = {name='Homecoming', kind='side', deck='green', page=13},
     ['the-spice-job'] = {name='The Spice Job', kind='side', deck='green', page=14},
@@ -69,7 +70,8 @@ IACampaigns.core = {
     ['a-simple-task'] = {name='A Simple Task', kind='side', deck='grey', page=17},
     ['generous-donations'] = {name='Generous Donations', kind='side', deck='grey', page=18},
     ['luxury-cruise'] = {name='Luxury Cruise', kind='side', deck='grey', page=19},
-    -- Agenda missions: the Imperial player buys them with influence; they then sit among the active side missions.
+    -- Agenda missions: the Imperial player buys them with influence. Means of Production and Breaking Point then sit
+    -- among the active side missions; Impounded and Wanted are forced missions, played straight away (their agenda cards).
     ['means-of-production'] = {name='Means of Production', kind='side', deck='agenda', agendaSet='Imperial Industry', page=20},
     ['breaking-point'] = {name='Breaking Point', kind='side', deck='agenda', agendaSet='Retaliation', page=21},
     impounded = {name='Impounded', kind='side', deck='agenda', agendaSet='Agents of the Empire', page=22},
@@ -77,7 +79,6 @@ IACampaigns.core = {
   },
 
   open = {
-    'which hero each red side mission belongs to (on the cards, not in the guide)',
     'the extra side mission on the separate log sheet (logNote)',
     'the FAQ corrects seven Core missions (Indebted, Luxury Cruise, Means of Production, Under Siege, Drawn In, Chain of Command, Temptation); apply when each is drafted',
   },

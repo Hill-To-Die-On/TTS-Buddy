@@ -1,0 +1,7 @@
+[
+  "tts/imperial-assault/missions/campaign.lua",
+  "tts/imperial-assault/missions/core-campaign.lua",
+  "tts/imperial-assault/campaign/cards.lua",
+  "tts/imperial-assault/campaign/record.lua",
+  "tts/imperial-assault/campaign/upgrades.lua"
+]
