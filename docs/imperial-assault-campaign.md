@@ -8,7 +8,8 @@ The User can start the Core campaign in Tabletop Simulator on the Imperial Assau
 - play Aftermath to its end, with every event and ending firing as the mission says;
 - go through the stage between missions: rewards, experience, credits, buying items, hero and Imperial upgrades, agenda cards and the side mission deck;
 - go on to the next mission the campaign log names, with the campaign record carried over and kept in game memory;
-- find every Core campaign mission drafted and tested, so play isn't blocked wherever the campaign goes.
+- find every Core campaign mission drafted and tested, so play isn't blocked wherever the campaign goes;
+- choose to have Buddy play a Rebel hero beside them as well, so at least two heroes are in play. The Rebel Buddy is a separate seat with only the Rebels' view, and it asks before shared choices (added at The User's request, 12 November 2026).
 
 Before that, offline: a whole campaign played through in the rules logic with Buddy's Imperial player against a scripted Rebel player, every mission reached on some seed, every state checked.
 
