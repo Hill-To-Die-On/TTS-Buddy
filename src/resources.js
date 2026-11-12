@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { freemem as osFreemem, totalmem as osTotalmem } from 'node:os';
+import { cpus as osCpus, freemem as osFreemem, totalmem as osTotalmem } from 'node:os';
 import { win32 } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -21,6 +21,12 @@ export const contextAllowanceBytes = GB;
 // Back-off while playing (decision 6).
 export const slowCallMs = 3000;
 export const lowGraphicsBytes = GB / 2;
+// A model over this size is large: the cautious limit when graphics memory can't be measured, and the limit while
+// the processor is busy, because a large model slows the whole PC down while it thinks.
+export const largeModelBytes = 6 * GB;
+// The processor counts as busy at this share of its time or more, over a one-second sample.
+export const highProcessorLoad = 0.85;
+const processorSampleMs = 1000;
 
 export const nvidiaSmiArgs = ['--query-gpu=name,memory.total,memory.used,memory.free,utilization.gpu', '--format=csv,noheader,nounits'];
 const nvidiaSmiTimeoutMs = 3000;
@@ -101,12 +107,42 @@ function nvidiaProblem(error) {
   return 'nvidia-smi gave no reading';
 }
 
-// Total and free graphics memory (from nvidia-smi) and system memory. A PC where graphics memory can't be read
-// gets graphics: null and the reason.
+// The share of processor time spent busy between two readings of os.cpus(), from 0 to 1, or null when no time
+// passed or the readings don't match.
+export function processorBusy(before, after) {
+  if (!Array.isArray(before) || !Array.isArray(after) || before.length !== after.length || !before.length) return null;
+  let total = 0;
+  let idle = 0;
+  for (let core = 0; core < after.length; core++) {
+    const was = before[core]?.times ?? {};
+    const is = after[core]?.times ?? {};
+    for (const key of ['user', 'nice', 'sys', 'idle', 'irq']) total += (Number(is[key]) || 0) - (Number(was[key]) || 0);
+    idle += (Number(is.idle) || 0) - (Number(was.idle) || 0);
+  }
+  if (!(total > 0)) return null;
+  return Math.min(1, Math.max(0, 1 - idle / total));
+}
+
+async function sampleProcessor(cpus, ms, wait) {
+  try {
+    const before = cpus();
+    await wait(ms);
+    const busy = processorBusy(before, cpus());
+    return busy === null ? null : { busy };
+  } catch {
+    return null;
+  }
+}
+
+// Total and free graphics memory (from nvidia-smi), system memory and processor load. A PC where graphics memory
+// can't be read gets graphics: null and the reason. The processor is sampled for processorMs while nvidia-smi
+// runs; processorMs: 0 takes a graphics-only reading, as the in-play check does.
 export async function measureHardware({
   run = runCommand, command = nvidiaSmiCommand(), timeoutMs = nvidiaSmiTimeoutMs, totalmem = osTotalmem, freemem = osFreemem,
+  cpus = osCpus, processorMs = processorSampleMs, wait = delay,
 } = {}) {
   const system = { totalBytes: totalmem(), freeBytes: freemem() };
+  const sampling = processorMs > 0 ? sampleProcessor(cpus, processorMs, wait) : Promise.resolve(null);
   let graphics = null;
   let problem;
   try {
@@ -115,7 +151,7 @@ export async function measureHardware({
   } catch (error) {
     problem = nvidiaProblem(error);
   }
-  return { graphics, ...(problem && { problem }), system };
+  return { graphics, ...(problem && { problem }), system, processor: await sampling };
 }
 
 // Whole GB for messages. "Up to" figures round down, so Buddy never offers memory that isn't there.
@@ -132,8 +168,12 @@ export function planBudget(hardware, resources = defaultResources) {
   const graphics = hardware?.graphics ?? null;
   const system = hardware?.system;
   const systemShort = Boolean(system) && system.freeBytes < systemReserveBytes;
+  // A busy processor rules out a large model, loaded or not (heavy). Without a graphics reading the cautious size
+  // rule already keeps every model small.
+  const processorBusy = (hardware?.processor?.busy ?? 0) >= highProcessorLoad;
+  const heavy = sizeBytes => processorBusy && (Number(sizeBytes) || 0) > largeModelBytes;
   if (!graphics) {
-    return { measured: false, reserve, roomForGame: true, systemShort, spare: Infinity, fits: () => !systemShort };
+    return { measured: false, reserve, roomForGame: true, systemShort, processorBusy, heavy, spare: Infinity, fits: () => !systemShort };
   }
   const spare = graphics.freeBytes - reserve;
   return {
@@ -142,11 +182,16 @@ export function planBudget(hardware, resources = defaultResources) {
     graphics,
     system,
     systemShort,
+    processorBusy,
+    heavy,
     roomForGame: spare >= 0,
     spare,
-    fits: sizeBytes => !systemShort && spare >= modelNeed(sizeBytes),
+    fits: sizeBytes => !systemShort && !heavy(sizeBytes) && spare >= modelNeed(sizeBytes),
   };
 }
+
+export const processorLine = processor =>
+  `The processor is at ${Math.round(processor.busy * 100)}% over the last second, so Buddy won't use a local model over ${gbText(largeModelBytes)}, which would slow the game down.`;
 
 const joinAnd = items => items.length < 3 ? items.join(' and ') : items.slice(0, -1).join(', ') + ' and ' + items.at(-1);
 
@@ -291,13 +336,34 @@ export class Strain {
 // Times the table's answers while a model answers its start-up sample turn (decision 8). It asks the table
 // (ping) one call at a time, intervalMs apart, until stop(). If two answers in a row take over slowMs, the model
 // is too heavy for this PC right now, whatever the memory figures say. stop() waits for a call in flight, so the
-// table connection is free again afterwards.
-export function startTableWatch({ ping, slowMs = slowCallMs, inARow = 2, intervalMs = 1000, now = () => performance.now() }) {
+// table connection is free again afterwards. It also reads processor load at most every processorEveryMs: two busy
+// readings in a row (busy) mean the processor stayed busy while the model was thinking.
+export function startTableWatch({
+  ping, slowMs = slowCallMs, inARow = 2, intervalMs = 1000, now = () => performance.now(), cpus = osCpus, processorEveryMs = processorSampleMs,
+}) {
   const strain = new Strain({ slowMs, inARow, now });
   const halt = new AbortController();
   let slow = false;
+  let busy = false;
   let answers = 0;
+  let busyReadings = 0;
+  let last = null;
+  const readProcessor = () => {
+    try {
+      if (last && now() - last.at < processorEveryMs) return;
+      const reading = cpus();
+      if (last) {
+        const share = processorBusy(last.reading, reading);
+        busyReadings = share !== null && share >= highProcessorLoad ? busyReadings + 1 : 0;
+        if (busyReadings >= 2) busy = true;
+      }
+      last = { at: now(), reading };
+    } catch {
+      // No processor reading, no processor verdict.
+    }
+  };
   const running = (async () => {
+    readProcessor();
     while (!halt.signal.aborted) {
       const started = now();
       try {
@@ -306,6 +372,7 @@ export function startTableWatch({ ping, slowMs = slowCallMs, inARow = 2, interva
         // A failed or timed-out answer still counts by how long it took.
       }
       answers++;
+      readProcessor();
       if (strain.call(now() - started)) {
         slow = true;
         return;
@@ -317,7 +384,7 @@ export function startTableWatch({ ping, slowMs = slowCallMs, inARow = 2, interva
     async stop() {
       halt.abort();
       await running;
-      return { slow, answers };
+      return { slow, answers, busy };
     },
   };
 }

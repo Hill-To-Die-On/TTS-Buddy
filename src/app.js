@@ -20,6 +20,7 @@ import { checkPinnedModel, defaultModel, pinnedRelease, selectLocalPlayer } from
 import { chooseBaseline, chooseOllama, pickOllama, preloadOllama, publicDescription, signalRunSampleTurns } from './player.js';
 import { Strain, defaultResources, measureHardware, startTableWatch } from './resources.js';
 import { Session, signalRunResources } from './session.js';
+import { readSettings, saveSetting, settingsPath } from './settings.js';
 import { startLoadingBar } from './startup-progress.js';
 import { explainOllama } from './tutor.js';
 
@@ -32,8 +33,11 @@ import { explainOllama } from './tutor.js';
 // While playing, both loops pause once if the table answers slowly or graphics memory runs low.
 //
 // Choosing the player (docs/desktop-assistants.md): what the player asked for (--baseline, --assistant or
-// TTS_BUDDY_MODEL), then a local model that fits and passes its sample turn, then a desktop assistant that is
-// connected, then the rules-based player, which always works. One plain line says which, and why.
+// TTS_BUDDY_MODEL), then a local model that fits without unloading anything and passes its sample turn, then a
+// desktop assistant that is connected, then a local model that fits once another app's model is unloaded (only with
+// the player's permission, docs/resource-awareness.md "Making room"), then the rules-based player, which always
+// works. One plain line says which, and why. An assistant comes before unloading anyone else's model because it
+// costs the PC nothing and disturbs no other app.
 //
 // Each game adapter brings its resources block, the player it needs ('any', or 'assistant' for a game a local
 // model can't play well) and, optionally, its own start-up sample turns. Flamme Rouge has none yet, so its
@@ -53,9 +57,11 @@ export async function runBuddy({
   argv = process.argv.slice(2), env = process.env, stdin = process.stdin, stdout = process.stdout,
   log = console.log, error = console.error, bridge = new Bridge(), loadSource, sleep = delay,
   pollMs = 1000, recheckMs = 3000, historyFile, selectPlayer = selectLocalPlayer,
-  measure = () => measureHardware(), strain: strainOptions = {}, games = defaultGames,
+  measure = options => measureHardware(options), strain: strainOptions = {}, games = defaultGames,
   brainPort = defaultBrainPort, brainFile = brainFilePath({ env }), assistantTimeoutMs = 60_000,
   memoryHome = memoryHomePath({ env }), oldHistoryFile = oldHistoryName,
+  // One typed answer to a start-up or stop question, or undefined without a console to ask on.
+  ask = stdin.isTTY && stdout.isTTY ? question => askConsole(stdin, stdout, question) : undefined,
 } = {}) {
   // Resetting or forgetting a game's memory needs nothing else, so it comes first.
   for (const [flag, action] of [['--reset-learnings', 'reset'], ['--forget-game', 'forget']]) {
@@ -67,6 +73,8 @@ export async function runBuddy({
   // --local means "let Buddy choose a local player itself": start-buddy.cmd always passes it. It stops the
   // "Set TTS_BUDDY_MODEL" error below, and with TTS_BUDDY_OLLAMA_URL set it pins and preloads the default model.
   const local = argv.includes('--local');
+  // Permission to unload another app's model to make room: for this start, or saved in Buddy's settings.
+  const mayUnload = () => argv.includes('--may-unload-models') || env.TTS_BUDDY_MAY_UNLOAD === '1' || readSettings(memoryHome).mayUnloadModels === true;
   const customUrl = env.TTS_BUDDY_OLLAMA_URL;
   const model = env.TTS_BUDDY_MODEL || (local && customUrl ? defaultModel : undefined);
   const baseUrl = customUrl || 'http://127.0.0.1:11434';
@@ -159,6 +167,8 @@ export async function runBuddy({
 
   const recogniser = new Recogniser({ bridge, ...(loadSource && { loadSource }) });
   let player;
+  // Puts back another app's model that Buddy unloaded to make room, when Buddy stops.
+  let restoreUnloaded;
   let hardware = null;
   let previous;
   let brain = null;
@@ -168,7 +178,8 @@ export async function runBuddy({
   // The back-off watcher for each session. The graphics memory check only runs for a model on this PC.
   const watch = () => new Strain({
     ...strainOptions,
-    ...(player.usesGraphics && hardware?.graphics && { readGraphics: async () => (await measure())?.graphics ?? null }),
+    // A graphics-only reading: the processor sample would hold up Buddy's move.
+    ...(player.usesGraphics && hardware?.graphics && { readGraphics: async () => (await measure({ processorMs: 0 }))?.graphics ?? null }),
   });
   try {
     listen();
@@ -210,10 +221,12 @@ export async function runBuddy({
         player = await preparePlayer({
           baseline, assistant, local, model, baseUrl, env, stdin, stdout, log, error, selectPlayer, hardware, ...game,
           need: game.player, measure: reading, brain, assistantTimeoutMs, withoutInput, setLine, isStopped, stop,
+          mayUnload, ask, memoryHome,
           // The table is attached by now, so the start-up check can time its answers while a model thinks.
           watchTable: () => startTableWatch({ ping: pingTable(bridge, table.game), ...strainOptions }),
         });
         if (!player) return stopped ? 0 : 1;
+        restoreUnloaded = player.restore;
         // An unused port is closed straight away.
         if (player.kind !== 'assistant' && brain) {
           await brain.close();
@@ -242,8 +255,30 @@ export async function runBuddy({
   } finally {
     input?.close();
     await releaseModel(player, log);
+    // Buddy's own model is unloaded first, so the other app's model has its room back.
+    await restoreModel(restoreUnloaded, { log, permitted: mayUnload(), ask });
     await brain?.close();
     bridge.close();
+  }
+}
+
+// When Buddy stops it reloads another app's model it unloaded: at once with the saved permission, otherwise after
+// a yes. A failure is one plain line and never stops Buddy from exiting.
+async function restoreModel(restore, { log, permitted, ask }) {
+  if (!restore) return;
+  try {
+    await restore({ report: log, permitted, ask });
+  } catch (failure) {
+    log(`Buddy could not reload the model it unloaded (${failure?.message ?? failure}). Load it again yourself if another app needs it.`);
+  }
+}
+
+async function askConsole(stdin, stdout, question) {
+  const prompt = createPrompt({ input: stdin, output: stdout });
+  try {
+    return await prompt.question(question);
+  } finally {
+    prompt.close();
   }
 }
 
@@ -270,7 +305,7 @@ const needLine = 'This game needs a desktop assistant to play well.';
 
 async function preparePlayer({
   baseline, assistant, local, model, baseUrl, env, stdin, stdout, log, error, selectPlayer, hardware, resources, sampleTurns,
-  measure, watchTable, need, brain, assistantTimeoutMs, withoutInput, setLine, isStopped, stop,
+  measure, watchTable, need, brain, assistantTimeoutMs, withoutInput, setLine, isStopped, stop, mayUnload, ask, memoryHome,
 }) {
   const needsAssistant = need === 'assistant';
   // The privacy line is said once, when Buddy starts using an assistant.
@@ -324,10 +359,12 @@ async function preparePlayer({
     return player;
   }
 
-  // 2. A local model that fits on this PC and passes its sample turn, unless the game needs more.
+  // 2. A local model that fits on this PC without unloading anything and passes its sample turn, unless the game
+  // needs more.
+  let selected;
   if (!needsAssistant) {
     log('Looking for local models in Ollama, LM Studio and Unsloth Studio...');
-    const selected = await withoutInput(() => selectPlayer({
+    selected = await withoutInput(() => selectPlayer({
       report: log,
       progress: () => startLoadingBar(stdout),
       lmStudioKey: env.TTS_BUDDY_LM_STUDIO_API_KEY,
@@ -337,35 +374,30 @@ async function preparePlayer({
       measure,
       watchTable,
       ...(sampleTurns && { sampleTurns }),
-      confirmDownload: stdin.isTTY && stdout.isTTY ? async ({ model: offered, size }) => {
-        const prompt = createPrompt({ input: stdin, output: stdout });
-        try {
-          const answer = await prompt.question('Download ' + offered + ' through Ollama (about ' + size + ')? [y/N] ');
-          return /^(y|yes)$/i.test(answer.trim());
-        } finally {
-          prompt.close();
-        }
-      } : undefined,
+      confirmDownload: ask ? async ({ model: offered, size }) =>
+        /^(y|yes)$/i.test(String(await ask('Download ' + offered + ' through Ollama (about ' + size + ')? [y/N] ') ?? '').trim()) : undefined,
     }));
-    if (selected && !selected.refused) {
+    if (selected?.choose) {
       log(`Buddy will use ${selected.label} for its moves because it passed its sample turn on this PC.`);
-      return {
-        label: selected.label, kind: 'model', choose: selected.choose, explain: selected.explain, pick: selected.pick,
-        release: selected.release, usesGraphics: true,
-      };
+      return modelFrom(selected);
     }
     if (selected?.refused) {
       log('Buddy did not start a local model, so that the game keeps running smoothly.');
     } else {
       log('Buddy could not start a local model.');
-      log('Start Ollama or the LM Studio local server. For Unsloth Studio, enable its local API and load a text model.');
-      log('See START HERE.txt or docs/quick-start.md for server and API key setup.');
+      // With another app's model loaded, the servers are clearly running.
+      if (!selected?.replace) {
+        log('Start Ollama or the LM Studio local server. For Unsloth Studio, enable its local API and load a text model.');
+        log('See START HERE.txt or docs/quick-start.md for server and API key setup.');
+      }
     }
   }
+  const replace = selected?.replace;
 
   // 3. A desktop assistant that is connected, or, for a game that needs one, one the player connects now.
   if (brain?.connected()) {
-    log(`Buddy will use a desktop assistant for its moves because ${needsAssistant ? 'this game needs one' : 'no local model could be used'} and one is connected.`);
+    const why = needsAssistant ? 'this game needs one' : replace ? "no local model fits without unloading another app's model," : 'no local model could be used';
+    log(`Buddy will use a desktop assistant for its moves because ${why} and one is connected.`);
     return useAssistant();
   }
   if (needsAssistant) {
@@ -383,10 +415,57 @@ async function preparePlayer({
     return useAssistant();
   }
 
-  // 4. The rules-based player, which always works.
-  log('Buddy will use the rules-based player for its moves because no local model could be used and no desktop assistant is connected. ' +
-    'To use one, start with --assistant.');
+  // 4. A local model that fits once another app's model is unloaded, only with the player's permission: the saved
+  // setting, or a yes to a question that names the model, its provider and that another app may be using it.
+  if (replace) {
+    const replaced = await replaceModel(replace, { log, mayUnload, ask, memoryHome, withoutInput });
+    if (replaced) {
+      log(`Buddy will use ${replaced.label} for its moves because it passed its sample turn on this PC after Buddy made room for it.`);
+      return modelFrom(replaced);
+    }
+  }
+
+  // 5. The rules-based player, which always works.
+  log('Buddy will use the rules-based player for its moves because no local model could be used and no desktop assistant is connected.');
+  log(connectLine);
   return rulesPlayer();
+}
+
+const connectLine = 'To let a desktop assistant such as Claude or ChatGPT play instead, start Buddy with --assistant and connect it through ' +
+  'the tool helper (node src\\brain-mcp.js) or the question page. See docs/desktop-assistants.md.';
+
+const modelFrom = selected => ({
+  label: selected.label, kind: 'model', choose: selected.choose, explain: selected.explain, pick: selected.pick,
+  release: selected.release, restore: selected.restore, usesGraphics: true,
+});
+
+// Asks for permission (unless it is saved), then runs the offer: unload the other app's model, load the one that
+// fits and test it. Without a console and without permission, it says how to allow it and unloads nothing.
+async function replaceModel(replace, { log, mayUnload, ask, memoryHome, withoutInput }) {
+  const { provider, name, label } = replace;
+  if (!mayUnload()) {
+    if (!ask) {
+      log(`${provider} has ${name} loaded, and Buddy could load ${label} in its place, but another app may be using it. ` +
+        'To let Buddy unload it, start with --may-unload-models or set TTS_BUDDY_MAY_UNLOAD=1.');
+      return undefined;
+    }
+    const answer = await withoutInput(() => ask(`${provider} has ${name} loaded, and another app may be using it. Unload it so Buddy can load ${label}? ` +
+      'Type y for yes, always to allow this from now on, or press Enter to leave it: '));
+    const choice = String(answer ?? '').trim().toLowerCase();
+    if (choice === 'always') {
+      try {
+        saveSetting(memoryHome, 'mayUnloadModels', true);
+        log(`Buddy saved your answer: from now on it may unload another app's model to make room, and reloads it when it stops. ` +
+          `To change that, remove mayUnloadModels from ${settingsPath(memoryHome)}.`);
+      } catch {
+        log('Buddy could not save your answer, so it will ask again next time.');
+      }
+    } else if (!/^(y|yes)$/.test(choice)) {
+      log(`Buddy left ${name} loaded in ${provider}.`);
+      return undefined;
+    }
+  }
+  return withoutInput(() => replace.run({ report: log }));
 }
 
 const signalRunHelp = 'Commands: pause, resume, memory, stop';

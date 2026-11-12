@@ -1,6 +1,6 @@
 # Hardware and resource awareness
 
-Written 11 November 2026. The start-up checks and the back-off are built (see [what was built](#what-was-built)). The Flamme Rouge [benchmark](model-benchmark.md) is built too. Per-game sample turns are not. Buddy shares a PC with Tabletop Simulator, with Windows and with whatever else the player has running. A local model that takes too much graphics memory doesn't just make Buddy slow: it can freeze the game. This page sets out how Buddy should look at the hardware before it loads anything, and how it should back off while it plays.
+Written 11 November 2026. The start-up checks and the back-off are built (see [what was built](#what-was-built)), and on 12 November so were processor load and [making room](#making-room) by replacing another app's model. The Flamme Rouge [benchmark](model-benchmark.md) is built too. Per-game sample turns are not. Buddy shares a PC with Tabletop Simulator, with Windows and with whatever else the player has running. A local model that takes too much graphics memory doesn't just make Buddy slow: it can freeze the game. This page sets out how Buddy should look at the hardware before it loads anything, and how it should back off while it plays.
 
 ## Why
 
@@ -36,7 +36,7 @@ That shows a small model can take legal, reasonable turns. The first [benchmark]
 So each game needs its own measure of "good enough":
 - **Game-specific sample turns at start-up.** Today the start-up check is one Signal Run turn, even when the table is Flamme Rouge. Each game adapter should supply its own sample turns with a known best answer.
 - **An offline benchmark.** Run a model against the rules-based Buddy over many seeded games in the rules engine, with no table needed, and record the win rate and time per choice. That gives each game a list of models it has been tested with. This exists for Flamme Rouge (see the [benchmark](model-benchmark.md)).
-- **Choose the most capable model that fits.** Among models that fit in memory, pass the game's sample turns and don't slow the table: one the player already has loaded comes first, then the best one the game has been tested with, then the default small model.
+- **Choose the most capable model that fits.** Among models that fit in memory, pass the game's sample turns and don't slow the table: one the player already has loaded comes first, then the best one the game has been tested with, then the rest, larger first.
 
 ## What was built
 
@@ -48,14 +48,38 @@ Built on 11 November 2026 in `src/resources.js`, with the selection logic in `sr
 - Allowance for a model's context on top of its size on disk: 1 GB.
 - Back-off: two table calls in a row over 3 seconds, or under 0.5 GB of graphics memory free.
 - Graphics memory is read at start-up, before each model load, and at most every 5 seconds during play.
+- Processor load is sampled for one second at start-up and before each model load, at the same time as the graphics reading, and about once a second while a model answers its sample turn. It is not sampled during play, so it never holds up a move.
+- The processor counts as busy at 85% or more. While it is busy, a model over 6 GB counts as large and isn't used, loaded or not.
 - In messages a GB is 2^30 bytes, as Windows counts it.
 
-**How a model is chosen.** Among models that fit: one that is already loaded, then models the game has been tested with (none listed yet), then the Ollama default, then LM Studio's copy of it, then the rest, smaller first. At most three are tried. While each answers its sample turn, Buddy pings the table once a second, and two slow answers in a row drop that model.
+**How a model is chosen.** Among models that fit: one that is already loaded, then models the game has been tested with (from its game memory), then the rest, larger first, because a larger model is usually the stronger player. Between models of the same size, the Ollama default comes first, then LM Studio's copy of it. At most three are tried. While each answers its sample turn, Buddy pings the table once a second, and two slow answers in a row drop that model. So do two busy processor readings in a row, for a large model.
+
+**Who plays, in order** (see [desktop assistants](desktop-assistants.md#what-was-built)):
+1. What the player pinned: `--baseline`, `--assistant` or `TTS_BUDDY_MODEL`.
+2. A local model that fits without unloading anything and passes its sample turn.
+3. A desktop assistant that is connected. It costs the PC no graphics memory and disturbs no other app, so it comes before unloading anyone else's model.
+4. A local model that fits once another app's model is unloaded, only with the player's permission (see [making room](#making-room)).
+5. The rules-based player.
+
+### Making room
+
+Another app may have a model loaded, such as the 27B model the Codex app uses through LM Studio on the development PC. Unloading it can interrupt that app's work, so Buddy never does it on its own.
+
+- **When.** No local model fits beside the loaded one, no desktop assistant is connected, and unloading that one model would leave room for a model Buddy hasn't tried yet. Buddy picks the smallest loaded model that makes enough room, and only in Ollama or LM Studio (Unsloth Studio has no unload call Buddy uses). Without a graphics reading it only does this when that model is the only one loaded, and only for a model of 6 GB or less.
+- **Permission.** Either a saved setting, or a yes at start-up:
+  - `start-buddy.cmd --may-unload-models` allows it for that start, and so does `TTS_BUDDY_MAY_UNLOAD=1`.
+  - `"mayUnloadModels": true` in Buddy's `settings.json` (in `%LOCALAPPDATA%\TTS Buddy\`, or the folder `TTS_BUDDY_HOME` names) allows it every time. Answering `always` to the question saves it there.
+  - Otherwise Buddy asks, for example: "LM Studio has qwen3.5-27b loaded, and another app may be using it. Unload it so Buddy can load LM Studio qwen3-4b-instruct-2507? Type y for yes, always to allow this from now on, or press Enter to leave it:". Anything but y, yes or always leaves the model loaded.
+  - With no console to ask on and no permission, Buddy unloads nothing and says how to allow it.
+- **What happens.** Buddy unloads the model with the provider's own call, reads the memory again (up to five readings a second apart, while the provider frees it), then loads its own model and gives it the usual sample turn. If that model doesn't fit or fails, Buddy unloads it and reloads the other app's model straight away.
+- **When Buddy stops.** It unloads its own model first, then reloads the other app's model with the provider's own call: at once with the saved setting or the flag, otherwise after a yes to "Buddy unloaded qwen3.5-27b from LM Studio when it started. Reload it now? [y/N]". LM Studio gets back the context length the model had. Without a yes Buddy leaves it unloaded and says so.
+- One plain line says each step: what was unloaded and why, what was reloaded, or what was left as it was.
 
 **What the player sees at start-up.** One line, for example:
 - "24 GB graphics card, 20 GB free. Buddy keeps 3 GB free for Tabletop Simulator and Windows, so it can load a model of up to 16 GB."
 - "24 GB graphics card, 1 GB free. LM Studio has qwen3.5-27b loaded. Buddy needs 3 GB free for Tabletop Simulator and Windows, so it won't use a local model." This is followed by advice to unload that model or start with `--baseline`.
 - "Buddy could not read the graphics card's memory (nvidia-smi was not found), so it will play safe: it won't use a model over 6 GB or load one beside another model."
+- With the processor busy, a second line: "The processor is at 93% over the last second, so Buddy won't use a local model over 6 GB, which would slow the game down."
 
 **While playing.** Buddy pauses once and says why, for example "Buddy paused because the table took more than 3 seconds to answer twice in a row, which suggests the game is struggling. Type resume when it runs smoothly again."
 
@@ -66,14 +90,15 @@ Built on 11 November 2026 in `src/resources.js`, with the selection logic in `sr
 - With several NVIDIA cards, Buddy plans with the first one it can read.
 - The start-up sample turn is still Signal Run's, even on a Flamme Rouge table.
 
-**Checked so far.** Automated tests with fakes for the measurements, the providers and the table. The real measurement was run once on the development PC and read its RTX 4090 in about a tenth of a second. Nothing has been checked with Tabletop Simulator running yet: whether 3 GB is the right reserve, whether the slow-table rule ever pauses during normal play, and whether the once-a-second ping disturbs the game.
+**Checked so far.** Automated tests with fakes for the measurements, the processor readings, the providers and the table. The real measurement was run once on the development PC and read its RTX 4090 in about a tenth of a second. Nothing has been checked with Tabletop Simulator running yet: whether 3 GB is the right reserve, whether the slow-table rule ever pauses during normal play, and whether the once-a-second ping disturbs the game. Making room has not been tried with a real model: no real model was unloaded or loaded while it was built, because a live game was running on the development PC. Whether 85% is the right processor threshold is also unchecked.
 
 ## What this doesn't do yet
 
 - It reads NVIDIA cards only. AMD and Intel cards fall back to the cautious rule.
 - Windows doesn't report graphics memory per program on this kind of card, so Buddy can't say how much the game itself is using. That's why the reserve is a fixed amount per game for now.
 - The per-game sample turns in "Is the model good enough for the game?" are planned, not built, and no model is listed as tested for a game yet. Until then Buddy can't tell a strong model from a weak one when it starts.
-- It doesn't look at processor load.
+- It doesn't watch processor load during play, only at start-up and during the sample turn.
+- Larger is only a stand-in for stronger. A thinking model, such as the 27B model in LM Studio, uses Buddy's short reply on reasoning and fails its sample turn whatever its size, and costs a load and an unload first.
 
 ## Done means
 

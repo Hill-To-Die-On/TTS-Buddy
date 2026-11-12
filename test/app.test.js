@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
@@ -34,6 +34,7 @@ async function launch(t, onMessage, options = {}) {
   // Each game's memory goes in the test's own folder, never in local app data.
   const historyFile = join(dir, 'games', 'flamme-rouge', 'history.jsonl');
   const brainFile = join(dir, 'brain.json');
+  options.beforeStart?.(dir);
   const run = runBuddy({
     argv: ['--local', '--baseline'], env: {}, stdin, stdout: new Writable({ write: (_chunk, _encoding, done) => done() }),
     log: line => lines.push(String(line)), error: line => lines.push(String(line)), bridge,
@@ -42,7 +43,7 @@ async function launch(t, onMessage, options = {}) {
     brainPort: 0, brainFile,
     ...options,
   });
-  return { tts, stdin, lines, run, historyFile, brainFile };
+  return { tts, stdin, lines, run, historyFile, brainFile, memoryHome: dir };
 }
 
 test('start-buddy --baseline races Flamme Rouge to the finish with the rules-based Buddy', async t => {
@@ -319,7 +320,9 @@ test('a pinned model Buddy loaded is unloaded when it stops', async t => {
 
 // Choosing the player (docs/desktop-assistants.md): what the player asked for, then a local model that fits, then a
 // desktop assistant that is connected, then the rules-based player, which always works. One plain line says which.
-const noAssistant = 'Buddy will use the rules-based player for its moves because no local model could be used and no desktop assistant is connected. To use one, start with --assistant.';
+const noAssistant = 'Buddy will use the rules-based player for its moves because no local model could be used and no desktop assistant is connected.';
+const connectLine = 'To let a desktop assistant such as Claude or ChatGPT play instead, start Buddy with --assistant and connect it through ' +
+  'the tool helper (node src\\brain-mcp.js) or the question page. See docs/desktop-assistants.md.';
 const privacy = "The desktop assistant's provider receives the public state of the table and Buddy's own cards, never your hand. " +
   "Buddy's cards show in the assistant's window and on the question page, so keep those out of sight for a fair game.";
 const joined = (lines, label) => lines.some(line => line.startsWith(`Buddy joined Flamme Rouge (${label}, `));
@@ -447,4 +450,158 @@ test('an assistant that stops answering pauses Buddy, and baseline carries on wi
   assert.equal(await run, 0);
   assert.ok(lines.includes('Buddy will use the rules-based player for the rest of this game.'));
   assert.equal(lines.filter(line => /did not answer within/.test(line)).length, 1);
+});
+
+// Making room by replacing another app's model (docs/resource-awareness.md, "Making room"). The order: a local model
+// that fits without unloading anything, then a connected assistant, then replacing another app's model with
+// permission, then the rules-based player. These fakes stand in for the offer selectLocalPlayer makes.
+function replaceOffer() {
+  const calls = { runs: 0, restores: [] };
+  const replace = {
+    provider: 'LM Studio', name: 'qwen3.5-27b', label: 'LM Studio qwen3-4b-instruct-2507',
+    run: async ({ report }) => {
+      calls.runs++;
+      report('Buddy unloaded qwen3.5-27b from LM Studio to make room for LM Studio qwen3-4b-instruct-2507.');
+      return {
+        ...modelPlayer, label: 'LM Studio qwen3-4b-instruct-2507',
+        restore: async options => {
+          calls.restores.push(options);
+          options.report('Buddy reloaded qwen3.5-27b in LM Studio, as it was before Buddy started.');
+        },
+      };
+    },
+  };
+  return { calls, selectPlayer: async () => ({ refused: true, replace }) };
+}
+const question = 'LM Studio has qwen3.5-27b loaded, and another app may be using it. Unload it so Buddy can load LM Studio qwen3-4b-instruct-2507? ' +
+  'Type y for yes, always to allow this from now on, or press Enter to leave it: ';
+
+test('a connected assistant comes before unloading another app\'s model', async t => {
+  const { calls, selectPlayer } = replaceOffer();
+  let brainFile;
+  const started = await launch(t, tableHandler(new FakeFlammeRouge()), {
+    argv: ['--local', '--may-unload-models'], measure: async () => short,
+    selectPlayer: async options => {
+      await connectAssistant(brainFile);
+      return selectPlayer(options);
+    },
+  }).then(result => {
+    brainFile = result.brainFile;
+    return result;
+  });
+  await until(() => joined(started.lines, 'desktop assistant'), 'the join');
+  started.stdin.write('stop\n');
+  assert.equal(await started.run, 0);
+  assert.equal(calls.runs, 0, 'the other app\'s model was left alone');
+  assert.ok(started.lines.includes('Buddy will use a desktop assistant for its moves because no local model fits without unloading another app\'s model, and one is connected.'), started.lines.join('\n'));
+});
+
+test('with permission Buddy replaces another app\'s model, and reloads it when it stops', async t => {
+  for (const permission of [{ argv: ['--local', '--may-unload-models'] }, { argv: ['--local'], env: { TTS_BUDDY_MAY_UNLOAD: '1' } }]) {
+    const { calls, selectPlayer } = replaceOffer();
+    const { stdin, lines, run } = await launch(t, tableHandler(new FakeFlammeRouge()), {
+      ...permission, measure: async () => short, selectPlayer, ask: async () => assert.fail('the setting answers the question'),
+    });
+    await until(() => joined(lines, 'LM Studio qwen3-4b-instruct-2507'), 'the join');
+    stdin.write('stop\n');
+    assert.equal(await run, 0);
+    assert.equal(calls.runs, 1);
+    assert.deepEqual(calls.restores.map(options => options.permitted), [true]);
+    assert.ok(lines.includes('Buddy unloaded qwen3.5-27b from LM Studio to make room for LM Studio qwen3-4b-instruct-2507.'));
+    assert.ok(lines.includes('Buddy will use LM Studio qwen3-4b-instruct-2507 for its moves because it passed its sample turn on this PC after Buddy made room for it.'), lines.join('\n'));
+    assert.ok(lines.includes('Buddy reloaded qwen3.5-27b in LM Studio, as it was before Buddy started.'));
+  }
+});
+
+test('without permission and without a console, another app\'s model is never unloaded, and Buddy says how to allow it', async t => {
+  const { calls, selectPlayer } = replaceOffer();
+  const { stdin, lines, run } = await launch(t, tableHandler(new FakeFlammeRouge()), { argv: ['--local'], measure: async () => short, selectPlayer });
+  await until(() => joined(lines, 'deterministic'), 'the join');
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+  assert.equal(calls.runs, 0);
+  assert.ok(lines.includes('LM Studio has qwen3.5-27b loaded, and Buddy could load LM Studio qwen3-4b-instruct-2507 in its place, but another app may be using it. ' +
+    'To let Buddy unload it, start with --may-unload-models or set TTS_BUDDY_MAY_UNLOAD=1.'), lines.join('\n'));
+  assert.ok(lines.includes(noAssistant));
+});
+
+test('Buddy asks before it unloads another app\'s model: no answer leaves it, yes unloads it, always saves the setting', async t => {
+  const declined = replaceOffer();
+  const asked = [];
+  const first = await launch(t, tableHandler(new FakeFlammeRouge()), {
+    argv: ['--local'], measure: async () => short, selectPlayer: declined.selectPlayer, ask: async text => { asked.push(text); return ''; },
+  });
+  await until(() => joined(first.lines, 'deterministic'), 'the join');
+  first.stdin.write('stop\n');
+  assert.equal(await first.run, 0);
+  assert.deepEqual(asked, [question]);
+  assert.equal(declined.calls.runs, 0);
+  assert.ok(first.lines.includes('Buddy left qwen3.5-27b loaded in LM Studio.'), first.lines.join('\n'));
+
+  const once = replaceOffer();
+  const answers = ['y', 'n'];
+  const second = await launch(t, tableHandler(new FakeFlammeRouge()), {
+    argv: ['--local'], measure: async () => short, selectPlayer: once.selectPlayer, ask: async () => answers.shift(),
+  });
+  await until(() => joined(second.lines, 'LM Studio qwen3-4b-instruct-2507'), 'the join');
+  second.stdin.write('stop\n');
+  assert.equal(await second.run, 0);
+  assert.equal(once.calls.runs, 1);
+  assert.equal(once.calls.restores[0].permitted, false, 'a yes for this time is not the saved setting');
+  assert.equal(typeof once.calls.restores[0].ask, 'function', 'so Buddy asks again before reloading');
+
+  const always = replaceOffer();
+  const third = await launch(t, tableHandler(new FakeFlammeRouge()), {
+    argv: ['--local'], measure: async () => short, selectPlayer: always.selectPlayer, ask: async () => 'always',
+  });
+  await until(() => joined(third.lines, 'LM Studio qwen3-4b-instruct-2507'), 'the join');
+  third.stdin.write('stop\n');
+  assert.equal(await third.run, 0);
+  const saved = JSON.parse(readFileSync(join(third.memoryHome, 'settings.json'), 'utf8'));
+  assert.equal(saved.mayUnloadModels, true);
+  assert.ok(third.lines.some(line => line.startsWith('Buddy saved your answer: from now on it may unload another app\'s model to make room, and reloads it when it stops.')), third.lines.join('\n'));
+  assert.equal(always.calls.restores[0].permitted, true);
+});
+
+test('the saved setting lets Buddy replace another app\'s model without asking', async t => {
+  const { calls, selectPlayer } = replaceOffer();
+  const { stdin, lines, run, memoryHome } = await launch(t, tableHandler(new FakeFlammeRouge()), {
+    argv: ['--local'], measure: async () => short, selectPlayer, ask: async () => assert.fail('no question with the setting saved'),
+    beforeStart: home => writeFileSync(join(home, 'settings.json'), JSON.stringify({ mayUnloadModels: true })),
+  });
+  await until(() => joined(lines, 'LM Studio qwen3-4b-instruct-2507'), 'the join');
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+  assert.equal(calls.runs, 1);
+  assert.ok(memoryHome);
+});
+
+test('the rules-based player line says how to connect a desktop assistant', async t => {
+  const { stdin, lines, run } = await launch(t, tableHandler(new FakeFlammeRouge()), {
+    argv: ['--local'], measure: async () => plenty, selectPlayer: async () => undefined,
+  });
+  await until(() => joined(lines, 'deterministic'), 'the join');
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+  assert.ok(lines.includes(connectLine), lines.join('\n'));
+});
+
+test('during play Buddy reads graphics memory without a processor sample', async t => {
+  const options = [];
+  const agent = new FakeFlammeRouge();
+  const { stdin, lines, run } = await launch(t, tableHandler(agent), {
+    argv: ['--local'],
+    measure: async given => {
+      options.push(given);
+      return plenty;
+    },
+    selectPlayer: async () => modelPlayer,
+    strain: { checkEveryMs: 0 },
+  });
+  await until(() => joined(lines, 'test model'), 'the join');
+  stdin.write('start\n');
+  await until(() => options.some(given => given?.processorMs === 0), 'an in-play reading');
+  stdin.write('stop\n');
+  assert.equal(await run, 0);
+  assert.notEqual(options[0]?.processorMs, 0, 'the start-up reading samples the processor');
 });
