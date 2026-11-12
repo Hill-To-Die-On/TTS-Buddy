@@ -37,7 +37,7 @@ local function checkEffects(m, list, where, deployed)
       for _,g in ipairs(m.setup.reserved or {}) do if g==e.group then reserved = reserved+1 end end
       deployed[e.group] = (deployed[e.group] or 0)+1
       if deployed[e.group]>reserved then return at..': '..tostring(e.group)..' is not a reserved group left to deploy' end
-      if type(e.to)~='table' or not (e.to.point or e.to.area) then return at..': deploy where?' end
+      if type(e.to)~='table' or not (e.to.point or e.to.points or e.to.area) then return at..': deploy where?' end
     end
     if e.kind=='choose' then
       if not SIDES[e.by] then return at..': who chooses?' end
@@ -55,7 +55,44 @@ local function checkText(v, where)
   elseif type(v)=='table' then for k,x in pairs(v) do local why = checkText(x, where..'.'..tostring(k)); if why then return why end end end
 end
 
-function M.validate(m, units)
+-- Every place an effect, object, point or starting square names, checked against the mission's grid (a map
+-- definition in Buddy's map format, maps/FORMAT.md).
+local function parseAt(at) local x, y = tostring(at):match('^(%d+),(%d+)$'); return tonumber(x), tonumber(y) end
+local function onGrid(grid, at)
+  local x, y = parseAt(at)
+  local row = x and grid.rows[y]
+  local c = row and row:sub(x, x)
+  return c~=nil and c~='' and c~='#' and c~='b' and c~='x'
+end
+local function gridPoint(grid, id) for _,p in ipairs(grid.points or {}) do if p.id==id then return p end end end
+local function checkGrid(m, grid)
+  if grid.id~=m.map.grid then return 'the grid is '..tostring(grid.id)..', the mission names '..tostring(m.map.grid) end
+  for _,o in ipairs(m.map.objects or {}) do
+    if o.kind=='terminal' or o.kind=='crate' then
+      local found = false
+      for _,p in ipairs(grid.points or {}) do if p.kind==o.kind and p.at==o.at and (o.kind=='crate' or p.id==o.id) then found = true end end
+      if not found then return 'object '..o.id..': the grid has no '..o.kind..' '..(o.kind=='terminal' and o.id..' ' or '')..'at '..tostring(o.at) end
+    elseif o.kind=='door' then
+      local d
+      for _,door in ipairs(grid.doors or {}) do if door.id==o.id then d = door end end
+      if not d then return 'object '..o.id..': the grid has no such door' end
+    end
+  end
+  for _,p in ipairs(m.map.points or {}) do
+    local g = gridPoint(grid, p.id)
+    if p.kind=='entrance' then for _,q in ipairs(grid.points or {}) do if q.kind=='entrance' then g = q end end end
+    if not g or g.at~=p.at then return 'point '..p.id..': not at '..tostring(p.at)..' on the grid' end
+  end
+  for _,name in ipairs(m.map.areas or {}) do
+    if not (grid.areas and grid.areas[name]) then return 'area '..name..': not on the grid' end
+  end
+  for group,list in pairs(m.setup.positions or {}) do
+    for _,at in ipairs(list) do if not onGrid(grid, at) then return 'starting square '..tostring(at)..' of '..group..' is not a square a figure can stand on' end end
+  end
+  return nil
+end
+
+function M.validate(m, units, grid)
   if type(m)~='table' then return 'not a mission' end
   for _,k in ipairs({'id', 'name', 'trust', 'source', 'setup', 'map', 'rules', 'events', 'endings', 'story'}) do
     if m[k]==nil then return 'missing '..k end
@@ -97,7 +134,44 @@ function M.validate(m, units)
   if not (winners.rebel and winners.imperial) then return 'needs an ending for each side' end
   why = checkEffects(m, m.rewards, 'rewards', deployed)
   if why then return why end
+  if units then
+    for group,list in pairs(s.positions or {}) do
+      local u = units[group]
+      if not u then return 'starting squares for '..group..', which is not a known unit' end
+      if #list~=(u.figures or 1) then return group..' needs '..(u.figures or 1)..' starting squares, one for each figure' end
+    end
+  end
+  if grid then
+    why = checkGrid(m, grid)
+    if why then return why end
+    local function places(list, at)
+      return each(list, function(e, i)
+        if e.kind=='deploy' then
+          for _,id in ipairs(e.to.points or (e.to.point and {e.to.point}) or {}) do
+            local p = gridPoint(grid, id)
+            if not p or p.kind~='deployment' then return at..' effect '..i..': no deployment point '..tostring(id)..' on the grid' end
+          end
+          if e.to.area and not (grid.areas and grid.areas[e.to.area]) then return at..' effect '..i..': no area '..e.to.area..' on the grid' end
+        end
+        if e.kind=='choose' then return each(e.options, function(o) return places(o.effects, at..' option '..o.id) end) end
+      end)
+    end
+    why = each(m.events, function(e) return places(e.effects, 'event '..e.id) end)
+    if why then return why end
+  end
   return checkText(m, m.id)
+end
+
+-- The squares a deploy effect's destination allows on the grid: a named point's square, any of several points, or
+-- every square of an area. Squares are 'x,y' strings in the grid's order.
+function M.squaresFor(m, to, grid)
+  local out = {}
+  for _,id in ipairs(to.points or (to.point and {to.point}) or {}) do
+    local p = gridPoint(grid, id)
+    if p then out[#out+1] = p.at end
+  end
+  if to.area and grid.areas and grid.areas[to.area] then for _,at in ipairs(grid.areas[to.area]) do out[#out+1] = at end end
+  return out
 end
 
 function M.rule(m, id) for _,r in ipairs(m.rules) do if r.id==id then return r end end end

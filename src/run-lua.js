@@ -27,7 +27,7 @@ const suites = [
   ['test/horrified-rules.lua', 'Horrified rules tests passed'],
   ['test/horrified-tutorial.lua', 'Horrified tutorial tests passed'],
   ['test/horrified-agent.lua', 'Horrified agent tests passed', [horrifiedBundle]],
-  ['test/ia-maps.lua', 'Imperial Assault Aftermath placement tests passed'],
+  ['test/ia-maps.lua', 'Imperial Assault Aftermath grid tests passed'],
   ['test/ia-profile.lua', 'Imperial Assault profile tests passed'],
   ['test/ia-tactics.lua', 'Imperial Assault tactics tests passed'],
   ['test/ia-tactics-sight.lua', 'Imperial Assault line of sight tests passed'],
@@ -36,6 +36,7 @@ const suites = [
   ['test/ia-tactics-abilities.lua', 'Imperial Assault ability tests passed'],
   ['test/ia-units.lua', 'Imperial Assault unit card tests passed'],
   ['test/ia-missions.lua', 'Imperial Assault mission tests passed'],
+  ['test/ia-campaign.lua', 'Imperial Assault campaign tests passed'],
   ['test/ia-tactics-skirmish.lua', '10 seeded Imperial Assault skirmishes passed'],
 ];
 let failed = false;
