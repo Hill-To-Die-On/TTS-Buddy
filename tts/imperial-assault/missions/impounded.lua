@@ -40,13 +40,16 @@ IAMissions.impounded = {
     initial = {'officerElite', 'nexu', 'nexuElite', 'royalGuard'},
     reserved = {},
     open = 3,
-    -- The guide draws each Nexu as a round portrait over a corner of four squares, so which two squares it takes is a
-    -- guess (sure: low): both are taken as lying north to south, anchored at their north square.
+    -- The guide draws each Nexu as a round portrait centred on the corner of four squares (checked on the scan on 12
+    -- November 2026): the Elite Nexu's on 16,5, 17,5, 16,6 and 17,6, the Nexu's on 14,7, 15,7, 14,8 and 15,8. Which two
+    -- of the four a base takes is a choice the map doesn't settle; both lie east to west, as the tactics engine stands a
+    -- Nexu, on the north pair, anchored at the west square. The Elite Nexu can't lie east to west from 17,5: the map
+    -- ends at column 17.
     positions = {
       officerElite = {'2,5'},
       royalGuard = {'4,3', '4,5'},
-      nexu = {'15,7'},
-      nexuElite = {'17,5'},
+      nexu = {'14,7'},
+      nexuElite = {'16,5'},
     },
     special = 'Set one green neutral mission token aside: it becomes the hatch.',
   },

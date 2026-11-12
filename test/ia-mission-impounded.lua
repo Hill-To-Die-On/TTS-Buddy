@@ -32,8 +32,12 @@ do -- the rules
 end
 
 do -- the tactics engine sets it up
-  local s = K.tactics(I, grid, {sizes={nexu={1, 2}, nexuElite={1, 2}}})  -- both lying north to south (see the mission's note)
-  local nexu = s.figures['nexu-1']; eq(nexu.w, 1); eq(nexu.h, 2)
+  -- Each Nexu lies east to west, as the tactics engine stands it, on the north two of the four squares its portrait
+  -- covers on the guide's map: the Elite Nexu on 16,5 and 17,5 (the map ends at column 17), the Nexu on 14,7 and 15,7.
+  local s = K.tactics(I, grid)
+  local nexu, elite = s.figures['nexu-1'], s.figures['nexuElite-1']
+  eq(nexu.x, 14); eq(nexu.y, 7); eq(nexu.w, 2); eq(nexu.h, 1)
+  eq(elite.x, 16); eq(elite.y, 5); eq(elite.w, 2); eq(elite.h, 1, 'the Elite Nexu fits inside the map')
   eq(T.check(s), nil)
 end
 

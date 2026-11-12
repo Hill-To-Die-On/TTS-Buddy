@@ -266,7 +266,10 @@ local function checkGrid(m, grid)
     end
   end
   for _,t in ipairs(m.tokens or {}) do
-    if t.at and not onGrid(grid, t.at) and not t.onTerrain then return 'token '..t.id..': '..tostring(t.at)..' is not a square on the grid' end
+    -- A token may sit on terrain no figure can enter when it says so, or when the grid's point there does (onTerrain).
+    local placed = t.onTerrain
+    for _,p in ipairs(grid.points or {}) do if p.at==t.at and p.onTerrain then placed = true end end
+    if t.at and not onGrid(grid, t.at) and not placed then return 'token '..t.id..': '..tostring(t.at)..' is not a square on the grid' end
   end
   for _,f in ipairs(m.figures or {}) do
     if f.at and not onGrid(grid, f.at) then return 'mission figure '..f.id..': '..tostring(f.at)..' is not a square a figure can stand on' end

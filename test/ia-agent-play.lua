@@ -184,13 +184,12 @@ eq(holders, 1, 'one hero holds the second token')
 print('Imperial Assault play status phase tests passed')
 
 -- Every Core campaign mission sets up at the table: per-group positions, attackable doors on a doorway square, health
--- in threat levels, heroes with no entrance. Impounded's Elite Nexu stands off its map (a mission data error, recorded
--- in Project Memory's contradictions); this test says so until the mission is fixed.
+-- in threat levels, heroes with no entrance.
 dofile('tts/imperial-assault/missions/campaign.lua'); dofile('tts/imperial-assault/missions/core-campaign.lua')
 local ids = {}
 for id in pairs(IACampaigns.core.missions) do ids[#ids+1] = id end
 table.sort(ids)
-local KNOWN = {impounded='stands off the map'}
+local KNOWN = {}
 local setUp = 0
 for _,id in ipairs(ids) do
   dofile('tts/imperial-assault/missions/'..id..'.lua')
@@ -204,8 +203,8 @@ for _,id in ipairs(ids) do
     setUp = setUp+1
   end
 end
-eq(setUp, #ids-1)
-print('Every Core campaign mission but Impounded sets up')
+eq(setUp, #ids)
+print('Every Core campaign mission sets up')
 
 -- Seeded plays to the end, both sides by Buddy's players, checked after every choice ---------------------------------------
 for seed=1,3 do

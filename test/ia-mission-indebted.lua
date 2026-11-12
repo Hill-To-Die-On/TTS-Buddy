@@ -41,6 +41,8 @@ do -- the grid is sound and loads
   end
   eq(count.terminal, 3); eq(count.crate, 4); eq(count.deployment, 3); eq(count.entrance, 1)
   eq(list(cannons), 'cannon-yellow@5,3 cannon-red@14,3 cannon-green@9,13')
+  eq(IAMap.square(m, 9, 13), 'blocking', 'the green cannon stands on blocking terrain (a solid red outline round 9,13)')
+  for _,p in ipairs(m.points) do if p.id=='cannon-green' then yes(p.onTerrain, 'its point sits on the terrain') end end
 end
 
 do -- the mission is valid, on its own and against its grid
