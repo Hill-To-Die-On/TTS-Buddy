@@ -27,7 +27,7 @@ const suites = [
   ['test/horrified-rules.lua', 'Horrified rules tests passed'],
   ['test/horrified-tutorial.lua', 'Horrified tutorial tests passed'],
   ['test/horrified-agent.lua', 'Horrified agent tests passed', [horrifiedBundle]],
-  ['test/ia-maps.lua', 'Imperial Assault Aftermath placement tests passed'],
+  ['test/ia-maps.lua', 'Imperial Assault Aftermath grid tests passed'],
   ['test/ia-profile.lua', 'Imperial Assault profile tests passed'],
   ['test/ia-tactics.lua', 'Imperial Assault tactics tests passed'],
   ['test/ia-tactics-sight.lua', 'Imperial Assault line of sight tests passed'],

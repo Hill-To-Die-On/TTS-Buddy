@@ -62,6 +62,16 @@ function M.validate(def)
   end
   for _,at in ipairs(def.walls or {}) do edge(at, 'wall') end
   for _,at in ipairs(def.impassable or {}) do edge(at, 'impassable edge') end
+  for _,at in ipairs(def.blocked or {}) do edge(at, 'blocking edge') end
+  local inArea = {}
+  for name,list in pairs(def.areas or {}) do
+    for _,at in ipairs(list) do
+      local x, y = parseAt(at)
+      if not x or not terrainAt(def, x, y) then bad('area '..tostring(name)..': '..tostring(at)..' is not a square on the map')
+      elseif inArea[at] and inArea[at]~=name then bad('square '..at..' is in two areas, '..inArea[at]..' and '..tostring(name))
+      else inArea[at] = name end
+    end
+  end
   local doorIds = {}
   for _,d in ipairs(def.doors or {}) do
     if type(d)~='table' or type(d.id)~='string' then bad('a door needs an id') else
@@ -97,7 +107,7 @@ function M.validate(def)
   return problems
 end
 
--- A loaded map: squares[y][x] is the terrain name (nil for no square), edges[key] is 'wall', 'impassable' or 'door:<id>'.
+-- A loaded map: squares[y][x] is the terrain name (nil for no square), edges[key] is 'wall', 'impassable', 'blocked' or 'door:<id>'; areas[name] lists its squares.
 function M.load(def, skipCheck)
   if not skipCheck then
     local problems = M.validate(def)
@@ -115,6 +125,19 @@ function M.load(def, skipCheck)
   for _,at in ipairs(def.impassable or {}) do
     local x, y, side = parseEdge(at); local x2, y2 = neighbour(x, y, side)
     m.edges[edgeKey(x, y, x2, y2)] = 'impassable'
+  end
+  for _,at in ipairs(def.blocked or {}) do
+    local x, y, side = parseEdge(at); local x2, y2 = neighbour(x, y, side)
+    m.edges[edgeKey(x, y, x2, y2)] = 'blocked'
+  end
+  m.areas, m.areaAt = {}, {}
+  for name,list in pairs(def.areas or {}) do
+    m.areas[name] = {}
+    for _,at in ipairs(list) do
+      local x, y = parseAt(at)
+      m.areas[name][#m.areas[name]+1] = {x=x, y=y}
+      m.areaAt[x..','..y] = name
+    end
   end
   for _,d in ipairs(def.doors or {}) do
     local door = {id=d.id, colour=d.colour, edges={}}
@@ -140,12 +163,14 @@ end
 
 -- The terrain of a square, or nil if there is no square there.
 function M.square(m, x, y) return m.squares[y] and m.squares[y][x] end
--- What lies between two orthogonally adjacent squares: nil (open), 'wall', 'impassable', 'edge' (the map edge) or 'door:<id>'.
+-- What lies between two orthogonally adjacent squares: nil (open), 'wall', 'impassable', 'blocked', 'edge' (the map edge) or 'door:<id>'.
 function M.edge(m, x, y, x2, y2)
   if math.abs(x-x2)+math.abs(y-y2)~=1 then error('not orthogonal neighbours', 2) end
   if not M.square(m, x, y) or not M.square(m, x2, y2) then return 'edge' end
   return m.edges[edgeKey(x, y, x2, y2)]
 end
+-- The named area a square belongs to (a mission's "Storage Room"), or nil.
+function M.areaOf(m, x, y) return m.areaAt and m.areaAt[x..','..y] end
 -- Points of one kind (all points if kind is nil).
 function M.pointsOf(m, kind)
   local out = {}
