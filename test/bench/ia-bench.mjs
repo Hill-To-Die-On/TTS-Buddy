@@ -11,6 +11,9 @@
 // a,b (default: all with a grid), --heroes fenn,gaarkhan,diala, --activations N (each hero's activations a round; left
 // out, as the rules give them: three heroes pass a second token round, two heroes should be given 2), --settings name=value,... for the Imperial player, --rebel-settings name=value,... for the
 // Rebel player, --check (check the state after every choice; slower), --out PATH (raw results; default in the temp folder).
+// --team buddy: two heroes a game, picked by seed from the six, the first played by a scripted stand-in for a person and
+// the second by the Rebel Buddy (IARebel); --team script: the same pairs with both scripted, to compare. --decline: the
+// scripted person says no to every proposal.
 import { readdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism, constants, setPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -90,7 +93,16 @@ export function summary(results, wilson) {
   };
 }
 
-export async function runBench({ games = 100, firstSeed = 1, workers, missions, heroes, activations, settings = {}, rebelSettings = {}, check = false, onGame } = {}) {
+const allHeroes = ['fenn', 'gaarkhan', 'diala', 'gideon', 'jyn', 'mak'];
+// The two heroes of a team game on this seed: a fixed draw, the same for --team buddy and --team script.
+export function pairFor(seed) {
+  let x = (seed * 7919 + 104729) % 2147483647;
+  const next = n => { for (let i = 0; i < 3; i++) x = (x * 48271) % 2147483647; return Math.floor((x / 2147483647) * n); };
+  const pool = [...allHeroes];
+  return [pool.splice(next(pool.length), 1)[0], pool.splice(next(pool.length), 1)[0]];
+}
+
+export async function runBench({ games = 100, firstSeed = 1, workers, missions, heroes, activations, settings = {}, rebelSettings = {}, check = false, team, decline = false, onGame } = {}) {
   const races = pool(workers);
   try {
     const available = await races.missions();
@@ -102,7 +114,13 @@ export async function runBench({ games = 100, firstSeed = 1, workers, missions, 
       const cell = { mission, results: [] };
       cells.push(cell);
       for (let seed = firstSeed; seed < firstSeed + games; seed++) {
-        jobs.push(races.play({ mission, seed, heroes, activations, settings, rebelSettings, check })
+        let game = { mission, seed, heroes, activations, settings, rebelSettings, check };
+        if (team) {
+          const [person, buddy] = pairFor(seed);
+          game = { ...game, heroes: [person, buddy], accept: !decline,
+            rebels: team === 'buddy' ? [{ id: 'person', kind: 'person', heroes: [person] }, { id: 'buddy', kind: 'buddy', heroes: [buddy] }] : undefined };
+        }
+        jobs.push(races.play(game)
           .catch(error => ({ seed, mission, error: error.message }))
           .then(result => { cell.results.push(result); onGame?.(result); }));
       }
@@ -126,6 +144,8 @@ async function main(argv) {
   const missions = option(argv, 'missions', '') ? option(argv, 'missions').split(',') : undefined;
   const settings = pairs(option(argv, 'settings', ''));
   const rebelSettings = pairs(option(argv, 'rebel-settings', ''));
+  const team = option(argv, 'team');
+  if (team && !['buddy', 'script'].includes(team)) { say('--team is buddy or script.'); return 1; }
   try { setPriority(constants.priority.PRIORITY_BELOW_NORMAL); } catch {}
   const ttsOpen = Boolean(await checkTabletopSimulator());
   const cores = availableParallelism();
@@ -143,7 +163,9 @@ async function main(argv) {
   if (Object.keys(rebelSettings).length) say(`Rebel settings: ${JSON.stringify(rebelSettings)}`);
   const started = Date.now();
   let played = 0;
+  if (team) say(team === 'buddy' ? 'Teams: a scripted person and the Rebel Buddy, two heroes picked by seed.' : 'Teams: the same hero pairs, both scripted.');
   const cells = await runBench({ games, firstSeed, workers, missions, heroes, activations, settings, rebelSettings, check: argv.includes('--check'),
+    team, decline: argv.includes('--decline'),
     onGame: () => { played++; if (played % 25 === 0) say(`  ${played} games played`); } });
   const pct = x => (100 * x).toFixed(1) + '%';
   say('');
@@ -156,12 +178,19 @@ async function main(argv) {
       `heroes wounded ${s.meanHeroesWounded.toFixed(2)}, Imperial figures defeated ${s.meanImperialDefeated.toFixed(2)}, threat spent ${s.meanThreatSpent.toFixed(1)}`);
     say(`  time per choice: Empire ${s.msPerImperialChoice.toFixed(0)} ms (slowest ${s.slowestImperialChoiceMs.toFixed(0)} ms, ${s.imperialChoicesPerGame.toFixed(0)} a game), ` +
       `Rebels ${s.msPerRebelChoice.toFixed(0)} ms (slowest ${s.slowestRebelChoiceMs.toFixed(0)} ms), in Fengari`);
+    if (team) {
+      const done = cell.results.filter(r => !r.error);
+      const sum = key => done.reduce((t, r) => t + (r[key] ?? 0), 0);
+      const [rl, rh] = wilson(s.games - s.imperialWins, s.games);
+      say(`  the Rebels won ${s.games - s.imperialWins} of ${s.games}, ${pct(1 - s.imperialWinRate)} (95%: ${pct(rl)} to ${pct(rh)}); ` +
+        `per game ${(sum('proposals') / Math.max(1, s.games)).toFixed(2)} proposals, ${(sum('waits') / Math.max(1, s.games)).toFixed(2)} waits`);
+    }
     for (const r of cell.results.filter(r => r.error).slice(0, 3)) say(`  seed ${r.seed} failed: ${r.error}`);
   }
   const minutes = (Date.now() - started) / 60000;
   say(`${played} games in ${minutes.toFixed(1)} minutes.`);
   writeFileSync(out, JSON.stringify({ tool: 'test/bench/ia-bench.mjs', argv, startedAt: new Date(started).toISOString(), minutes, games, firstSeed, workers,
-    heroes, activations, settings, rebelSettings, cells }, null, 1));
+    heroes, activations, settings, rebelSettings, team, cells }, null, 1));
   say('Raw results: ' + out);
   return cells.some(cell => cell.summary.errors) ? 1 : 0;
 }

@@ -1,16 +1,16 @@
 # Imperial Assault players
 
-Buddy's Imperial player, a scripted Rebel player to test it against, and an offline games master that plays a whole mission through the tactics rules. Pure Lua 5.2 with no Tabletop Simulator calls, like the tactics. Load order is in `files.json`: after the tactics (`../tactics/files.json`) and the mission tracker (`../missions/mission.lua`) with the missions themselves.
+Buddy's Imperial player, the Rebel Buddy (Buddy playing one hero beside people), a scripted Rebel player to test them against, and an offline games master that plays a whole mission through the tactics rules. Pure Lua 5.2 with no Tabletop Simulator calls, like the tactics. Load order is in `files.json`: after the tactics (`../tactics/files.json`) and the mission tracker (`../missions/mission.lua`) with the missions themselves.
 
 | File | What it holds |
 |---|---|
 | `eval.lua` | `IAEval`: exact attack odds from the dice (every face of every die, surges spent as well as they can be), spaces and walking distances, line of sight from squares a figure might move to (cached for each decision), and the surge and reroll steps both players share |
 | `view.lua` | `IAView`: what each side may know |
 | `imperial.lua` | `IAImperial`: Buddy's rules-based Imperial player, its named weights, and the lettered questions for bigger choices |
-| `rebel.lua` | `IARebelBot`: the scripted Rebel player, for tests and benchmarks only |
+| `rebel.lua` | `IARebel`: the Rebel Buddy, a teammate for people; `IARebelBot`: the same play with no teammate manners, the scripted stand-in for tests and benchmarks |
 | `match.lua` | `IAMatch`: a mission played to its end, both players choosing, the tracker deciding what fires |
 
-Tests: `test/ia-player.lua` (marker `Imperial Assault player tests passed`, about 45 seconds). Benchmark: `test/bench/ia-bench.mjs` (outside `npm test`).
+Tests: `test/ia-player.lua` (marker `Imperial Assault player tests passed`, about 90 seconds) and `test/ia-rebel.lua` (`Imperial Assault Rebel Buddy tests passed`). Benchmark: `test/bench/ia-bench.mjs` (outside `npm test`).
 
 ## The contract
 
@@ -48,22 +48,61 @@ The weights are `IAImperial.DEFAULTS`, by name, like Horrified's Buddy. `IAImper
 | `choose` | a mission's choice for the Empire (Aftermath's Lockdown) | weighs each option's effects: tougher terminals by how threatened each is, a resealed door by the heroes it shuts out |
 | `stage` | anything else, such as agenda cards and upgrades between missions (`ask.choices`, each with a `value`) | the highest value |
 
-## The scripted Rebel player
+## The Rebel Buddy (`IARebel`)
 
-It goes for the objective: it attacks the objects the mission names, and opens the door in front of them. It kills the figures blocking that door or guarding a terminal. It weighs the Imperial figures' expected attacks where it stands, rests when strained or badly hurt, strains to reach an objective, and uses Charge. With three heroes it gives the extra activation token to the healthiest hero that didn't hold it. It is not a strong player and is not meant for the table.
+Buddy playing one hero (or more) beside people, while another Buddy seat runs the Empire. The API is stable for the table agent's Rebel Buddy seat.
+
+**`IARebel.choose(s, tracker, view, settings)` returns `result, reason`.** `view` is the Rebel side's (`IAView.of(match, 'rebel')`, or the agent's own of the same shape) plus:
+
+| Field | Meaning |
+|---|---|
+| `own` | the heroes this Buddy plays (all Rebel heroes when left out) |
+| `partners` | the heroes people play (every other Rebel hero when left out) |
+| `declined` | `{[key]=true}`: proposals the person said no to, so they aren't proposed again |
+| `mustAct` | at the choice of which hero activates, don't wait for the others |
+| `legal` | the legal choices (`IATactics.legal(s)` when left out) |
+
+`result` is one of three things, and `reason` is always one line in plain words:
+
+- **A choice from the legal list:** its own hero's move, decided by itself.
+- **`{type='propose', about='hero', hero=, choice=, text=, reason=}`:** a choice that moves or uses a person's hero. That covers the person's hero's own decisions (if Buddy is ever asked) and abilities used on that hero, such as Gideon's Command. The agent puts `text` to that person as a yes or no. On yes it acts with `result.choice`; on no it asks again with `result.choice.key` in `view.declined`.
+- **`{type='wait', hero=, reason=}`:** only at the choice of which hero activates. Buddy has no hero ready, or a person's hero is better placed (it can work on an objective now, or is `yieldBy` spaces nearer one). The agent lets the person go, or asks again with `mustAct=true` when nobody else can.
+
+`IARebel.concerns(s)` says which hero the choice now is about: the activating figure, the attacker, the defender for defence rerolls, or the figure an order or interrupt moves. It returns nil for the Rebels' shared choice of who activates. The agent uses it to route each Rebel choice to the right seat.
+
+**What it plays for.** The scripted player's aims (below), plus teammate manners, each a named weight:
+- `shareOut`: the objective a person's hero is nearer counts that many spaces further, so Buddy takes another one.
+- `leave`: less for attacking the objective a person's hero is better placed for while that hero may still act this round.
+- `cover`: more for hitting an Imperial figure that threatens a person's hero, and more when that hero is hurt.
+- `blockPartner`: it avoids squares on a person's hero's shortest walk to its objective.
+- `friendlyFire`: Blast damage to a person's hero counts against a surge.
+- `heal` and `protect`: healing a person's hero and guarding it. These value abilities that heal or add block to a neighbour; no Core hero ability heals another hero in the tactics yet.
+
+**`IARebel.stage(cards, view, choices, settings)` handles the stage between missions.** `choices` are the campaign layer's legal Rebel choices (`IACampaign.rebelChoices` or `missionChoices`). `view = {record=IACampaign.rebelView(r), own={...}, declined={}}`.
+- Class cards for its own heroes it takes itself, with a reason.
+- Buying items spends the shared credits, so it is a proposal (`about='credits'`), for a weapon of its hero's kind first, then armour.
+- The next mission (`about='mission'`) and ending the stage (`about='stage'`) are proposals too.
+
+It never reads the Imperial part of a record. `IACampaign.rebelView` already leaves it out.
+
+**Hidden information.** It reads only the Rebel view: never the Empire's reserves, unrevealed events, agenda or class cards in hand. `test/ia-rebel.lua` checks this with paired states that differ only in those.
+
+**`IARebelBot`** is the same player in script mode (`view.script`). It plays whatever heroes it is given, never proposes and never waits. It stands in for the person in team benchmarks and plays every hero in the older ones. Its aims: go for the objective, open the doors in the way, kill door blockers and terminal guards, weigh Imperial fire, rest and strain, and take orders and interrupts (Command, Quick Draw, Return Fire) when they pay. With three heroes it gives the extra activation token to the healthiest hero that didn't hold it.
 
 ## The offline games master (`IAMatch`)
 
-`IAMatch.new{mission=, heroes=, seed=, settings=, rebelSettings=, ask=, check=}` sets the mission up. The initial groups go where the mission map shows them, and each hero goes on the free square nearest the entrance. `IAMatch.play(m)` plays to the end. After every choice it reports doors opened, objects destroyed and every hero wounded to the tracker, and it carries out what fires: deploys (asking the Empire where), tougher terminals, a resealed and locked door, a new deployment point, and the mission's choices. It also runs the status phase's deploy-and-reinforce step, and with three heroes it passes the second activation token on at the end of each round (Rules Reference, Status Phase step 4). `check=true` checks the state after every choice.
+`IAMatch.new{mission=, heroes=, seed=, settings=, rebelSettings=, rebels=, accept=, ask=, check=}` sets the mission up:
+- the initial groups where the mission map shows them;
+- each hero on the free square nearest the entrance;
+- the mission's attackable objects through `IATactics.addObject`;
+- its door locks, as `allow[door] = {[side]=false}` for a rule that names a side.
 
-Where it differs from the table for now. Each item is recorded in `project_memory/operations/contradictions.md` for the tactics session:
+`rebels` splits the heroes between Rebel players: `{{id=, kind='buddy'|'person'|'script', heroes={...}}, ...}`. Each Rebel choice goes to the player of the hero it concerns. For who activates next, each player in turn is offered its own heroes, and the Rebel Buddy may wait. A Buddy proposal goes to the person, and the scripted person says yes unless `accept=false`. Left out, one scripted player plays every hero.
 
-- **Attacking objects isn't in the tactics rules yet.** So each attackable terminal is an Imperial object figure on its square: unit `object=true`, health and defence from the mission rule, never activating. The full attack rules reach it, including Blast, Cleave and Self-Destruct, as the guide says they reach objects. But no figure may stop on a terminal, and a hero passing over one pays 1 more. The mission's extra block next to an Imperial figure is set on the object before every choice.
-- **The door lock.** The mission's doors-locked rule isn't passed to the state, because there it would lock the heroes out as well. It is applied to Imperial choices instead.
-- **A resealed door** stands as an object on the free doorway square that most heroes can walk to. Destroying it opens the door.
-- **The state check and Self-Destruct.** `IATactics.check` refuses the end-of-round pause for Self-Destruct, which the rules themselves create. The match accepts exactly that case.
-- **Not modelled:** class cards, items, the three-hero Heroic reward cards, and command and agenda cards.
+`IAMatch.play(m)` plays to the end. After every choice it reports doors opened, objects destroyed and every hero wounded to the tracker, and it carries out what fires: deploys (asking the Empire where), tougher terminals, a resealed and locked door, a new deployment point, and the mission's choices. It also runs the status phase's deploy-and-reinforce step. Heroes' activations follow the rules: two each with two heroes; with three, a second token passed on at the end of each round (Rules Reference, Status Phase step 4). `check=true` checks the state after every choice.
+
+Not modelled yet: the hero class cards' effects (coming from the tactics), items, the Heroic and Legendary reward cards for three- and two-hero parties, and command and agenda cards.
 
 ## Benchmark
 
-`node test/bench/ia-bench.mjs --run` plays every mission with a grid (Aftermath so far) on fixed seeds. It uses 4 workers by default, because the PC is shared. Options are in the file's header: `--games`, `--first-seed`, `--settings name=value,...`, `--rebel-settings`, `--heroes`, `--activations`, `--check`. The results are in [the Imperial Assault plan's progress](../../../docs/imperial-assault.md#progress).
+`node test/bench/ia-bench.mjs --run` plays every mission with a grid (Aftermath so far) on fixed seeds. It uses 4 workers by default, because the PC is shared. Options are in the file's header: `--games`, `--first-seed`, `--settings name=value,...`, `--rebel-settings`, `--heroes`, `--activations`, `--team buddy|script` (two heroes picked by seed, a scripted person with the Rebel Buddy, or both scripted), `--decline`, `--check`. The results are in [the Imperial Assault plan's progress](../../../docs/imperial-assault.md#progress).

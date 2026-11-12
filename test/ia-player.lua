@@ -111,9 +111,11 @@ do -- the match sets Aftermath up: heroes at the entrance, the initial groups, f
   local d = math.max(math.abs(m.s.figures.fenn.x-3), math.abs(m.s.figures.fenn.y-1))
   yes(d<=2, 'the heroes start by the entrance')
   local terminals = 0
-  for _,id in ipairs(m.s.order) do if m.s.figures[id].unit.object then terminals = terminals+1 end end
-  eq(terminals, 4, 'four terminals')
-  eq(m.s.figures['terminal-1'].unit.health, 4)
+  for _,id in ipairs(m.s.objectOrder) do if m.s.objects[id].kind=='terminal' then terminals = terminals+1 end end
+  eq(terminals, 4, 'four terminals, as the tactics objects')
+  eq(m.s.objects['terminal-1'].unit.health, 4)
+  eq(m.s.objects['terminal-1'].blockBeside.amount, 1, 'a block more beside an Imperial figure')
+  eq(m.s.allow['atrium-door'].imperial, false, 'the door is locked to Imperial figures only')
   eq(T.chooser(m.s), 'rebel', 'the Rebels go first in a campaign')
   local legal = M.legal(m)
   yes(#legal>0)

@@ -73,6 +73,7 @@ const suites = [
   ['test/ia-story-d.lua', 'Imperial Assault story d tests passed'],
   ['test/ia-tactics-skirmish.lua', '10 seeded Imperial Assault skirmishes passed'],
   ['test/ia-player.lua', 'Imperial Assault player tests passed'],
+  ['test/ia-rebel.lua', 'Imperial Assault Rebel Buddy tests passed'],
   ['test/ia-agent-play.lua', 'Imperial Assault play tests passed'],
   ['test/ia-agent.lua', 'Imperial Assault agent tests passed', [iaBundle]],
 ];
