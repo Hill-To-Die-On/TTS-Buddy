@@ -181,7 +181,8 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
 - **Tests:** the rules on a made-up card set, the card data, saving in game memory, and 60 seeded whole campaigns. Each campaign uses stubbed mission results and checks the record after every step. Between them they reach every story mission, both finales, Captured and the agenda missions.
 - **Still open:**
   - Card effects in play belong to the tactics engine.
-  - The extra side mission on the separate log sheet is still unsettled. **Buddy's Imperial player, 12 November 2026.** It's in `tts/imperial-assault/player/`, with a full reference in its README.
+  - The extra side mission on the separate log sheet is still unsettled.
+**Buddy's Imperial player, 12 November 2026.** It's in `tts/imperial-assault/player/`, with a full reference in its README.
 - **The Imperial player** (`IAImperial.choose`) always returns one of the legal choices. It reads the mission's endings to know what to protect, how long to hold out and whether wounding every hero wins. It reads its reserves and unrevealed events from its own view, and nothing the Rebels keep to themselves.
   - It focus-fires, using exact odds from the dice and the chance of wounding.
   - It weighs the heroes' sight lines and expected attacks against each square.
