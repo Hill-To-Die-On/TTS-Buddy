@@ -376,8 +376,10 @@ function T.occupancy(s)
 end
 
 function T.hasKeyword(u, word) return u.keywords~=nil and u.keywords[word]==true end
-local function freeMover(f) return T.hasKeyword(f.unit, 'mobile') or T.hasKeyword(f.unit, 'massive') end
-local function massive(f) return T.hasKeyword(f.unit, 'massive') end
+-- A keyword on the figure's card, or one a class card gives it (Jetpacks: Mobile).
+function T.figureHas(f, word) return T.hasKeyword(f.unit, word) or (f.extraKeywords~=nil and f.extraKeywords[word]==true) end
+local function freeMover(f) return T.figureHas(f, 'mobile') or T.figureHas(f, 'massive') end
+local function massive(f) return T.figureHas(f, 'massive') end
 T.isMassive = massive
 
 -- May figure f enter square sq (whose occupant, if any, is who)? Blocking and impassable spaces only for Mobile and
@@ -404,6 +406,8 @@ end
 local function steps(s, f, x, y, w, h, occ, free, prep)
   local out = {}
   local mode = free and 'free' or 'move'
+  -- Art of Movement: no extra cost for difficult terrain or hostile figures, without Mobile's other freedoms.
+  local plain = free or (f.cards~=nil and f.cards.artOfMovement==true)
   if w==1 and h==1 then
     -- Small figures, the common case, straight from the prepared steps.
     local row = prep[mode][key(x, y)]
@@ -415,7 +419,7 @@ local function steps(s, f, x, y, w, h, occ, free, prep)
         local who = occ[k]
         if mayEnter(s, f, target, who) then
           local cost = 1
-          if not free then
+          if not plain then
             if target.terrain=='difficult' then cost = cost+1 end
             if who and who~=f.id and s.figures[who].side~=f.side then cost = cost+1 end
           end
@@ -440,7 +444,7 @@ local function steps(s, f, x, y, w, h, occ, free, prep)
         if who and who~=f.id and s.figures[who].side~=f.side then extraHostile = true end
       end
     end
-    if not free then cost = cost+(extraTerrain and 1 or 0)+(extraHostile and 1 or 0) end
+    if not plain then cost = cost+(extraTerrain and 1 or 0)+(extraHostile and 1 or 0) end
     out[#out+1] = {x=nx, y=ny, w=nw, h=nh, cost=cost}
   end
   for _,d in ipairs(DIRECTIONS) do

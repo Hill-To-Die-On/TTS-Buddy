@@ -163,6 +163,10 @@ Tested in `test/ia-tactics-abilities.lua` (and `test/ia-tactics.lua` for Mobile 
 | K12 | Special actions: Force Choke (2 damage and 1 strain to a hostile figure in sight); Brutality (two attacks at different targets, which count as its one attack); Get Into Position (both actions: 4 movement points and Focus); Saber Strike (melee, red and yellow dice, Pierce 3); Slam (a red die's damage to an adjacent hostile figure, then a small one may be pushed 1 space); Command (2 strain: a friendly figure within 3 spaces may interrupt to move or attack); General's Orders (up to 2 other friendly figures may each interrupt to move). | cards; RRG: Actions, Attack |
 | K13 | Interrupts: Executor (a friendly figure within 3 spaces is defeated: move up to 2 spaces, then attack; once a round); Forward Vengeance (and may move 1 space); Return Fire (no damage suffered from an attack: attack the attacker; once a round); Quick Draw (2 strain, as a hostile figure starts its activation: attack it with a pistol; once a round, twice with two activations); Opportunist (healthy side: after an attack that dealt damage, move 1 space). An interrupt resolves fully, then play resumes. | cards; RRG: Interrupt |
 
+## Class cards
+
+The 75 Core class cards (hero decks and the three Imperial decks) are each pinned by a test in `test/ia-tactics-classes.lua`, from the cards themselves (The User's crops); see `tactics/README.md`, Class cards.
+
 ## Still to settle
 
 - **Interior spaces** for Massive figures: built (a map's `interior` squares, proposed for the map format); no map lists them yet.
