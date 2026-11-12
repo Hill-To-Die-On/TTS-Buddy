@@ -31,13 +31,14 @@ IAMap.define{
     '#######.....dd..',   -- 10: the entrance at 16,10
     '########..#....#',   -- 11: a corridor at 9,11 to 10,11
     '#######....#####',   -- 12: the south room 8,12 to 11,15; green point at 8,12
-    '#######.....####',   -- 13: a crate at 8,13; the green cannon at 9,13 (see below); an alcove at 12,13 to 12,14
+    '#######.b...####',   -- 13: a crate at 8,13; the green cannon's emplacement (blocking) at 9,13; an alcove at 12,13 to 12,14
     '#######.....####',   -- 14
     '#######....#####',   -- 15: a terminal at 10,15
   },
-  -- FORMAT GAP: the guide outlines 9,13 in red (blocking terrain) with the green pulse cannon on it. The format cannot
-  -- put a point or token on a square that cannot be entered, so 9,13 is written as open floor and the cannon's point
-  -- is marked blocks=true. Line of sight across 9,13 is therefore not blocked here as it should be.
+  -- The green pulse cannon stands on blocking terrain: a thin solid red outline runs round all four sides of 9,13,
+  -- just inside the square (checked on a 3x zoom of the scan on 12 November 2026, crops in the library's
+  -- grid-work\indebted-*.png). So 9,13 is blocking, and the cannon's point sits on it with onTerrain=true; heroes
+  -- interact with the cannon from a square next to it.
   walls = {
     '11,8 E',   -- the crate's corner of the central forest against the east forest (both borders drawn, paper between)
     '15,7 S',   -- the Cell against the east forest
@@ -58,7 +59,7 @@ IAMap.define{
     {kind='crate', at='8,13'},
     {kind='token', id='cannon-yellow', colour='yellow', at='5,3'},   -- the Imperial mission tokens: pulse cannons
     {kind='token', id='cannon-red', colour='red', at='14,3'},
-    {kind='token', id='cannon-green', colour='green', at='9,13', blocks=true},
+    {kind='token', id='cannon-green', colour='green', at='9,13', onTerrain=true},
     {kind='token', id='shortatha', colour='red', at='15,7'},        -- the Rebel mission token
   },
   areas = {

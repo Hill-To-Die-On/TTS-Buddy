@@ -108,7 +108,7 @@ A `choose` effect (`by` a side, `options` of `{id=, text=, effects=}`, `once=tru
 
 `units` is `IATactics.UNITS`. Units the Core missions deploy that the tactics session has not added yet are listed in `IAMission.PENDING_UNITS` and accepted until they arrive (`IAMission.unitIds(units)` shows which are still pending).
 
-Given the grid too, it also checks that every terminal, crate, door, token and point is where the grid has it, that every starting square is one a figure can stand on, and that every deploy names a deployment point or area the grid has. `IAMission.squaresFor(mission, to, grid)` lists the squares a deploy's destination allows.
+Given the grid too, it also checks that every terminal, crate, door, token and point is where the grid has it, that a token stands on a square a figure can enter unless it, or the grid's point there, has `onTerrain=true` (Indebted's green cannon on its emplacement), that every starting square is one a figure can stand on, and that every deploy names a deployment point or area the grid has. `IAMission.squaresFor(mission, to, grid)` lists the squares a deploy's destination allows.
 
 ## Campaigns
 
