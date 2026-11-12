@@ -173,7 +173,7 @@ test('the campaign: Buddy saves the play group\'s record and loads the next miss
   assert.notEqual(pub.mission, 'aftermath');
   const saved = loadCampaign({ home, group: 'friday' });
   assert.equal(saved.played[0].mission, 'aftermath'); assert.equal(saved.played[0].winner, 'rebel');
-  assert.ok(lines.some(l => l.includes('because')), 'the Rebel Buddy said why it chose for its hero');
+  assert.ok(lines.some(l => l.startsWith('Red (Buddy, Gaarkhan): Gaarkhan takes') || l.startsWith('Red (Buddy, Gaarkhan) asks')), 'the Rebel Buddy said what and why for its hero, or asked first');
   for (const l of lines) secretFree(l, 'the Buddy window');
   assert.ok(!lines.some(l => /agenda/i.test(l)), 'the Empire\'s purchases stay secret');
 });

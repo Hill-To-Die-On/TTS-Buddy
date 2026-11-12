@@ -406,7 +406,7 @@ local function stageLoop(limit)
 end
 pub = stageLoop(80)
 assert(reasons>0 or said('Gaarkhan'), 'the Rebel Buddy chose for its own hero')
-assert(said('because'), 'and said why')
+assert(said('Red (Buddy, Gaarkhan): Gaarkhan takes') or said('Red (Buddy, Gaarkhan) asks:'), 'and said what and why, or asked first')
 eq(pub.phase, 'campaign'); assert(pub.campaign.need, 'the next mission is waiting to be loaded')
 hasnt(table.concat((function() local t = {} for i,s in ipairs(W.said) do t[i] = s.text end return t end)(), '\n'), 'agenda card', 'the Empire\'s purchases stay secret')
 -- The Node side sends the mission's two files, then continue.

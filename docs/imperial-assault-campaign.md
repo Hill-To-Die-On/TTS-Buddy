@@ -82,9 +82,10 @@ Started 12 November 2026.
 - **Black plays `IAImperial`'s pick,** offered as `suggested` in its view.
   - Each bigger choice also comes as `view.question`: the deploy point and area, the threat plan, a mission's choice and the Imperial upgrades.
   - With a local model or desktop assistant chosen, Node puts that question to it through Horrified's `pick` route. An answer off the list keeps the rules-based one.
-- **A Rebel seat can be a Buddy.** It plays `IARebel` when ia-player adds it, and `IARebelBot` until then, from its own seat's view and a tracker with the mission's unrevealed events taken out.
-  - It asks the person first, with protocol v2's yes and no, before it uses an ability on their hero (Gideon's Command), hits their hero with Blast, buys an item with the party's credits, or picks the next mission.
-  - Its own hero's class cards it takes itself, and says what and why.
+- **A Rebel seat can be a Buddy.** It plays ia-player's `IARebel` from its own seat's view and a tracker with the mission's unrevealed events taken out. Its pick is worked out once a revision, so what its view offers is what it acts on.
+  - When `IARebel.choose` proposes a move that touches a person's hero, the table asks that person first, with protocol v2's yes and no. The agent's own check does the same for Gideon's Command and for Blast hitting their hero, as a safety net. A no is passed back as declined, so it isn't proposed again.
+  - When it waits to let a person's hero go first, it isn't waited for, unless its hero is the only one ready.
+  - Between missions, `IARebel.stage` takes its own hero's class cards and says what it took. Buying with the party's credits, the next mission and ending the stage are proposals the person says yes or no to.
   - Paired hidden-state tests (`test/ia-agent.lua`) show that two tables differing only in the Empire's secrets give it the same view and the same pick.
 - **The campaign runs at the table** (`agent/stage.lua`, on ia-campaign's `IACampaign`).
   - `--campaign <group>` starts the play group's campaign, or carries on its saved one.

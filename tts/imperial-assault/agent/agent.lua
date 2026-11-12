@@ -124,20 +124,19 @@ local function touchesPerson(st, colour, c)
   return nil
 end
 
--- The campaign choices a seat makes: Black the Imperial ones; a Rebel seat those about its own hero, and the party's
--- shared ones when it is a person (or when no person sits at the Rebels' side).
+-- The campaign choices a seat makes: Black the Imperial ones; a Rebel seat those about its own hero and the party's
+-- shared ones (a Rebel Buddy proposes a shared one to a person, who says yes or no).
 local function stageFor(st, colour)
   local out = {}
   local cs = st.campaign
   local mine = seat(st, colour)
   if not mine then return out end
-  local persons = #people(st)
   for _,ch in ipairs(S.choices(cs)) do
     if mine.side=='imperial' then
       if ch.side=='imperial' then out[#out+1] = ch end
     elseif ch.side=='rebel' then
       if ch.hero and ch.hero==mine.hero then out[#out+1] = ch
-      elseif (ch.shared or not ch.hero) and (mine.controller=='person' or persons==0) then out[#out+1] = ch end
+      elseif ch.shared or not ch.hero then out[#out+1] = ch end
     end
   end
   return out
@@ -171,7 +170,7 @@ local function legalFor(st, colour)
     for n,ch in ipairs(stageFor(st, colour)) do
       if not st.declined[rev..'|'..ch.id] then
         local a = {id=rev..':c'..n, type='campaign', label=ch.label, stage=ch}
-        if controller(st, colour)=='buddy' and seat(st, colour).side=='rebel' and (ch.kind=='buy' or ch.kind=='mission' or ch.kind=='luck') then
+        if controller(st, colour)=='buddy' and seat(st, colour).side=='rebel' and (ch.kind=='buy' or ch.kind=='mission' or ch.kind=='luck' or ch.kind=='done') then
           a.needsConsentFrom = people(st)[1]
         end
         out[#out+1] = a
@@ -181,6 +180,67 @@ local function legalFor(st, colour)
   return out
 end
 A.legalFor = legalFor
+
+-- A Rebel Buddy's pick from its own player (IARebel; IARebelBot until that is loaded), worked out once a revision so its
+-- view and its act agree: {id=, reason=, needsConsentFrom=, text=} for a choice (a proposal needs that seat's yes),
+-- {wait=true} when it lets a person's hero go first, or {} when it has nothing to choose.
+local function others(st, colour)
+  local out = {}
+  for _,s in ipairs(st.seats) do if s.side=='rebel' and s.controller~='empty' and s.colour~=colour and s.hero then out[#out+1] = s.hero end end
+  return out
+end
+local function declinedNow(st)
+  local out, prefix = {}, tostring(st.revision)..'|'
+  for k in pairs(st.declined) do if string.sub(k, 1, #prefix)==prefix then out[string.sub(k, #prefix+1)] = true end end
+  return out
+end
+local function rebelResult(st, colour, actions)
+  st.rebelPicks = st.rebelPicks or {}
+  local cached = st.rebelPicks[colour]
+  if cached and cached.rev==st.revision then return cached end
+  local s0 = seat(st, colour)
+  local res = {rev=st.revision}
+  st.rebelPicks[colour] = res
+  if #actions==0 or not s0 or s0.side~='rebel' or s0.controller~='buddy' then return res end
+  local ok, r, why = nil, nil, nil
+  if staging(st) then
+    local choices = {}
+    for i,a in ipairs(actions) do choices[i] = a.stage end
+    if IARebel and IARebel.stage then
+      ok, r, why = pcall(IARebel.stage, IACampaignCards.core, {record=S.publicRecord(st.campaign), own={s0.hero}, declined=declinedNow(st)}, choices)
+    else
+      ok, r, why = pcall(S.buddyPick, st.campaign, choices, s0.hero)
+    end
+  elseif playing(st) then
+    local p = st.play
+    local raw = {}
+    for i,a in ipairs(actions) do raw[i] = a.rules end
+    local view = IAView.of(p, 'rebel')
+    view.legal, view.own, view.partners, view.declined = raw, {s0.hero}, others(st, colour), declinedNow(st)
+    local ready = P.readySeats(p)
+    view.mustAct = not (#ready>1 or (#ready==1 and ready[1]~=colour))
+    ok, r, why = pcall(IARebel and IARebel.choose or IARebelBot.choose, p.s, P.publicTracker(p), view)
+  end
+  if not ok or type(r)~='table' then
+    -- No pick (or a player error): its own choices go to the first legal one; it never waits forever.
+    if playing(st) then res.id = actions[1].id end
+    return res
+  end
+  local target = r
+  if r.type=='wait' then res.wait = true; res.reason = why or r.reason; return res end
+  if r.type=='propose' then
+    target = r.choice
+    res.needsConsentFrom = (r.about=='hero' and seatOfHero(st, r.hero)) or people(st)[1]
+    res.text = r.text
+  end
+  res.reason = why or r.reason
+  local k = target and (target.key or (target.type and TX.actionKey(target)))
+  for _,a in ipairs(actions) do
+    if (a.rules and k and a.rules.key==k) or (a.stage and target and a.stage.id==target.id) then res.id = a.id end
+  end
+  return res
+end
+
 local function viewAction(a)
   local v = {id=a.id, type=a.type, label=a.label, needsConsentFrom=a.needsConsentFrom}
   local c = a.rules
@@ -203,7 +263,12 @@ function A.waitingFor(st)
     local p = st.play
     local who = P.chooserSeat(p, A.IMPERIAL)
     if who then out[1] = {seat=who, kind=p.decisions[1] and 'decision' or 'turn'}
-    elseif P.chooser(p)=='rebel' then for _,c in ipairs(P.readySeats(p)) do out[#out+1] = {seat=c, kind='turn'} end end
+    elseif P.chooser(p)=='rebel' then
+      -- A Rebel Buddy may let a person's hero go first; when it is the only one ready it must act.
+      for _,c in ipairs(P.readySeats(p)) do
+        if controller(st, c)~='buddy' or not rebelResult(st, c, legalFor(st, c)).wait then out[#out+1] = {seat=c, kind='turn'} end
+      end
+    end
   elseif staging(st) then
     -- Buddy seats first, so a Rebel Buddy makes its own hero's choices before the people close the stage with Done.
     local persons = {}
@@ -212,7 +277,7 @@ function A.waitingFor(st)
         -- A Rebel Buddy waits only when it has a choice of its own to make; the party's done is the people's.
         local buddyRebel = s.side=='rebel' and s.controller=='buddy'
         if s.controller=='person' then persons[#persons+1] = {seat=s.colour, kind='campaign'}
-        elseif not buddyRebel or S.buddyPick(st.campaign, stageFor(st, s.colour), s.hero) then
+        elseif not buddyRebel or rebelResult(st, s.colour, legalFor(st, s.colour)).id then
           out[#out+1] = {seat=s.colour, kind=s.side=='imperial' and 'decision' or 'campaign'}
         end
       end
@@ -369,29 +434,13 @@ local function suggest(st, colour, actions, question)
     local i = string.byte(question.answer or 'A')-64
     return actions[i] and actions[i].id or actions[1].id
   end
-  if staging(st) then
-    if s0.side=='rebel' then
-      local choices = {}
-      for i,a in ipairs(actions) do choices[i] = a.stage end
-      local pick, why = S.buddyPick(st.campaign, choices, s0.hero)
-      if pick then for _,a in ipairs(actions) do if a.stage.id==pick.id then a.reason = why; return a.id end end end
-      return nil
-    end
-    return actions[1].id
-  end
-  if not playing(st) then return actions[1].id end
+  if s0.side=='rebel' then return rebelResult(st, colour, actions).id end
+  if staging(st) or not playing(st) then return actions[1].id end
   local p = st.play
   local raw = {}
   for i,a in ipairs(actions) do raw[i] = a.rules end
-  local ok, pick = nil, nil
-  if s0.side=='imperial' then
-    local view = IAView.of(p, 'imperial'); view.legal = raw
-    ok, pick = pcall(IAImperial.choose, p.s, p.tracker, view, p.settings)
-  else
-    local R = IARebel or IARebelBot
-    local view = IAView.of(p, 'rebel'); view.legal = raw
-    ok, pick = pcall(R.choose, p.s, P.publicTracker(p), view)
-  end
+  local view = IAView.of(p, 'imperial'); view.legal = raw
+  local ok, pick = pcall(IAImperial.choose, p.s, p.tracker, view, p.settings)
   if ok and type(pick)=='table' then
     local k = pick.key or TX.actionKey(pick)
     for _,a in ipairs(actions) do if a.rules.key==k then return a.id end end
@@ -418,8 +467,11 @@ function A.view(st, T, colour)
     if q then v.question = q; v.decision = {kind=q.kind, prompt=q.text, options=list} end
     v.suggested = suggest(st, colour, actions, q) or J.null
   elseif s0 and s0.controller=='buddy' then
-    v.suggested = suggest(st, colour, actions, nil) or J.null
-    for _,a in ipairs(actions) do if a.id==v.suggested and a.reason then v.reason = a.reason end end
+    local res = rebelResult(st, colour, actions)
+    v.suggested = res.id or J.null
+    v.reason = res.reason
+    -- A proposal (its move touches a person's hero, or spends the party's credits) carries the seat to ask.
+    if res.needsConsentFrom then for i,a in ipairs(actions) do if a.id==res.id then list[i].needsConsentFrom = res.needsConsentFrom end end end
   end
   return v
 end
@@ -637,7 +689,9 @@ local function applyStage(st, T, colour, a)
   local ok, why = S.choose(st.campaign, a.stage)
   if not ok then return false, why end
   local line = seatLabel(st, colour)..': '..a.label..'.'
-  if a.reason then line = seatLabel(st, colour)..': '..a.label..', because '..a.reason..'.' end
+  -- A Rebel Buddy says what it chose for its own hero, and why: IARebel's reason is a sentence of its own.
+  if a.reason and string.find(a.reason, '^%u') then line = seatLabel(st, colour)..': '..a.reason
+  elseif a.reason then line = seatLabel(st, colour)..': '..a.label..', because '..a.reason..'.' end
   -- The Imperial player's purchases stay secret: the Rebels hear only that it chose.
   if seat(st, colour).side=='imperial' then line = (a.stage.kind=='done') and 'The Empire is done with its upgrades.' or 'The Empire makes an upgrade.' end
   say(st, T, line)
@@ -649,6 +703,10 @@ end
 
 local function applyAction(st, T, colour, a)
   if a.type=='campaign' then return applyStage(st, T, colour, a) end
+  -- A Rebel Buddy's reason for its own hero's move, said before the move.
+  if a.reason and seat(st, colour).side=='rebel' and controller(st, colour)=='buddy' and a.type~='activate' then
+    say(st, T, seatLabel(st, colour)..': '..a.reason)
+  end
   return applyMission(st, T, a)
 end
 
@@ -656,7 +714,7 @@ end
 local function begin(st, T, colour, a)
   if a.needsConsentFrom and controller(st, a.needsConsentFrom)=='person' then
     st.pending = {kind='consent', seat=a.needsConsentFrom, actor=colour, action=a,
-      prompt=a.needsConsentFrom..', '..seatLabel(st, colour)..' asks: '..a.label..'. Do you agree?'}
+      prompt=a.needsConsentFrom..', '..seatLabel(st, colour)..' asks: '..(a.prompt or (a.label..'. Do you agree?'))}
     bump(st)
     say(st, T, st.pending.prompt)
     return 'waiting', 'Waiting for '..a.needsConsentFrom..' to agree.'
@@ -826,12 +884,13 @@ function A.act(st, T, req)
   local action = nil
   for _,a in ipairs(actions) do if a.id==req.actionId then action = a end end
   if not action then return outcome(st, 'rejected', 'That is not one of '..colour..'\'s choices now.') end
-  -- The reason a Rebel Buddy gives for its own hero's choice, said with it.
-  if action.type=='campaign' and seat(st, colour).side=='rebel' then
-    local choices = {}
-    for i,a in ipairs(actions) do choices[i] = a.stage end
-    local pick, why = S.buddyPick(st.campaign, choices, seat(st, colour).hero)
-    if pick and pick.id==action.stage.id then action.reason = why end
+  -- A Rebel Buddy's own pick carries its reason, and a proposal the seat to ask and the words to ask with.
+  if seat(st, colour).side=='rebel' then
+    local res = rebelResult(st, colour, actions)
+    if res.id==action.id then
+      action.reason = res.reason
+      if res.needsConsentFrom then action.needsConsentFrom, action.prompt = res.needsConsentFrom, res.text end
+    end
   end
   local result, reason = begin(st, T, colour, action)
   return outcome(st, result, reason)
