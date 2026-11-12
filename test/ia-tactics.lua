@@ -82,22 +82,31 @@ do -- walls and the map edge
   local r = T.reach(s,'a',9); eq(count(r), 2); yes(r['1,1']); yes(r['1,3'])
   eq(count(T.reach(game({rows={'.#.'}}, {fig('a','rebel',1,1)}), 'a', 9)), 0, 'no squares to cross')
 end
-do -- no diagonal step past the end of a wall
+do -- diagonal steps (Movement; appendix II): past the end of a single wall, yes (example 3); through the corner
+   -- where two walls meet, or between a wall and a blocked square, no (example 5)
   local map = {rows={'...','...','...'}, walls={'1,1 E'}} -- a short wall between (1,1) and (2,1)
   local r = T.reach(game(map, {fig('a','rebel',1,2)}), 'a', 2)
-  eq(r['2,1'].cost, 2, 'around the end of the wall'); eq(r['2,2'].cost, 1); eq(r['2,3'].cost, 1)
+  eq(r['2,1'].cost, 1, 'diagonally past the end of the wall'); eq(r['2,2'].cost, 1); eq(r['2,3'].cost, 1)
   local r2 = T.reach(game(map, {fig('a','rebel',1,1)}), 'a', 3)
-  eq(r2['2,2'].cost, 2, 'the wall end is on the corner'); eq(r2['2,1'].cost, 3)
+  eq(r2['2,2'].cost, 1, 'the wall end on the corner does not stop it'); eq(r2['2,1'].cost, 2, 'but the wall itself does')
+  local L = {rows={'...','...','...'}, walls={'1,1 E', '2,1 S'}} -- walls meeting at corner (1,1): west and south of (2,1)
+  eq(T.reach(game(L, {fig('a','rebel',1,2)}), 'a', 1)['2,1'], nil, 'between two walls that meet at the corner')
+  eq(T.reach(game(L, {fig('a','rebel',1,2)}), 'a', 3)['2,1'].cost, 3, 'so the long way round')
+  eq(T.reach(game(L, {fig('a','rebel',1,1)}), 'a', 1)['2,2'].cost, 1, 'the other diagonal passes outside the corner')
+  local wb = {rows={'...','.b.','...'}, walls={'1,1 E'}} -- the wall end at (1,1) with a blocked square across it
+  eq(T.reach(game(wb, {fig('a','rebel',1,2)}), 'a', 1)['2,1'], nil, 'between a wall and a blocked square')
 end
-do -- blocking and impassable spaces cannot be entered, nor passed diagonally (M6) unless the switch says so
+do -- blocking and impassable spaces cannot be entered, but a figure may step diagonally past their corner (example 1, 2)
   local r = T.reach(game({rows={'.b.','...'}}, {fig('a','rebel',1,1)}), 'a', 4)
-  eq(r['2,1'], nil); eq(r['2,2'].cost, 2, 'round by 1,2'); eq(r['3,1'].cost, 4, 'and 3,2')
+  eq(r['2,1'], nil); eq(r['2,2'].cost, 1, 'past the blocked square'); eq(r['3,1'].cost, 2, 'and past it again')
   local r2 = T.reach(game({rows={'.x.','...'}}, {fig('a','rebel',1,1)}), 'a', 4)
-  eq(r2['2,1'], nil); eq(r2['3,1'].cost, 4)
-  T.RULES.diagonalPastTerrain = true
-  r = T.reach(game({rows={'.b.','...'}}, {fig('a','rebel',1,1)}), 'a', 2)
-  eq(r['2,2'].cost, 1, 'the other reading'); eq(r['3,1'].cost, 2)
-  T.RULES.diagonalPastTerrain = false
+  eq(r2['2,1'], nil); eq(r2['3,1'].cost, 2)
+  local r3 = T.reach(game({rows={'.b.','.x.','...'}}, {fig('a','rebel',1,2)}), 'a', 9)
+  eq(r3['2,1'], nil); eq(r3['2,2'], nil)
+  local r4 = T.reach(game({rows={'b..','..x'}}, {fig('a','rebel',2,1)}), 'a', 1)
+  eq(r4['1,2'].cost, 1, 'past one obstacle'); eq(r4['3,1'].cost, 1)
+  local r5 = T.reach(game({rows={'.b','x.'}}, {fig('a','rebel',1,1)}), 'a', 9)
+  eq(r5['2,2'], nil, 'between a blocked square and an impassable one (example 5)')
 end
 do -- impassable edges stop movement, figures stop diagonal steps nowhere
   eq(count(T.reach(game({rows={'...'}, impassable={'1,1 E'}}, {fig('a','rebel',1,1)}), 'a', 9)), 0)
@@ -109,14 +118,20 @@ do -- doors: closed is a wall, open is nothing
   eq(count(T.reach(s,'a',9)), 0)
   s.doors.d.open = true; eq(T.reach(s,'a',9)['3,1'].cost, 2)
 end
-do -- Mobile: no extra costs, may pass blocking terrain and figures, may not end there
+do -- Mobile: no extra costs, may move through and stop in blocking and impassable terrain, not stop on a figure
   local s = game({rows={'.bd..'}}, {fig('a','imperial',1,1,grunt{keywords={mobile=true}}), fig('h','rebel',4,1)})
   local r = T.reach(s,'a',4)
-  eq(r['2,1'], nil); eq(r['3,1'].cost, 2); eq(r['4,1'], nil); eq(r['5,1'].cost, 4)
+  eq(r['2,1'].cost, 1, 'may stop in blocking terrain'); eq(r['3,1'].cost, 2); eq(r['4,1'], nil); eq(r['5,1'].cost, 4)
+  eq(T.reach(game({rows={'.x.'}, impassable={'1,1 E'}}, {fig('a','imperial',1,1,grunt{keywords={mobile=true}})}), 'a', 2)['3,1'].cost, 2,
+    'through an impassable edge and space')
+  eq(count(T.reach(game({rows={'...'}, walls={'1,1 E'}}, {fig('a','imperial',1,1,grunt{keywords={mobile=true}})}), 'a', 9)), 0, 'never through a wall')
 end
-do -- Massive (UNSURE, treated like Mobile for movement)
+do -- Massive: no extra costs; may move through and stop in blocking and impassable terrain, and stop on other figures
+   -- (they are pushed aside); never enters another Massive figure's square; never through a wall
   local s = game({rows={'.d...'}}, {fig('a','imperial',1,1,grunt{keywords={massive=true}}), fig('h','rebel',3,1)})
-  local r = T.reach(s,'a',4); eq(r['2,1'].cost, 1); eq(r['3,1'], nil); eq(r['4,1'].cost, 3)
+  local r = T.reach(s,'a',4); eq(r['2,1'].cost, 1); eq(r['3,1'].cost, 2, 'may stop on a figure'); eq(r['4,1'].cost, 3)
+  local s2 = game({rows={'.b...'}}, {fig('a','imperial',1,1,grunt{keywords={massive=true}}), fig('m','rebel',3,1,grunt{keywords={massive=true}})})
+  local r2 = T.reach(s2,'a',4); eq(r2['2,1'].cost, 1, 'may stop in blocking terrain'); eq(r2['3,1'], nil); eq(r2['4,1'], nil, 'cannot pass another Massive figure')
 end
 do -- large figures keep their shape, need room for every square, and can turn a quarter for a point (simplified)
   local big = grunt{size={2,2}}
@@ -238,12 +253,13 @@ do -- a side with nothing left to activate lets the other side carry on
   eq(s.turn, 'imperial'); must(T.act(s, {type='activate', group='b', figure='b'})); must(T.act(s, {type='end'}))
   eq(s.round, 2)
 end
-do -- skirmish initiative passes each round; threat rises by the threat level
+do -- skirmish initiative passes each round, and a skirmish has no threat (Status Phase in a Skirmish); in a campaign
+   -- threat rises by the threat level
   local s = game(open(6,6), {fig('h','rebel',1,1,HERO), fig('a','imperial',6,1)}, {mode='skirmish', initiative='imperial', threat=0, threatLevel=3})
   eq(s.turn, 'imperial')
   must(T.act(s, {type='activate', group='a', figure='a'})); must(T.act(s, {type='end'}))
   must(T.act(s, {type='activate', group='h', figure='h'})); must(T.act(s, {type='end'}))
-  eq(s.round, 2); eq(s.initiative, 'rebel'); eq(s.turn, 'rebel'); eq(s.threat, 3)
+  eq(s.round, 2); eq(s.initiative, 'rebel'); eq(s.turn, 'rebel'); eq(s.threat, 0)
   local c = game(open(6,6), {fig('h','rebel',1,1,HERO), fig('a','imperial',6,1)})
   must(T.act(c, {type='activate', group='h', figure='h'})); must(T.act(c, {type='end'}))
   must(T.act(c, {type='activate', group='a', figure='a'})); must(T.act(c, {type='end'}))
@@ -288,7 +304,7 @@ do -- doors open by interacting from a square beside them
   eq(find(T.legal(s2), 'interact', 'target', 'side'), nil, 'unless the mission locks it to Imperial figures')
   s2.allow = {side=true, t=true}
   yes(find(T.legal(s2), 'interact', 'target', 'side'), 'allowed')
-  eq(find(T.legal(s2), 'interact', 'target', 't'), nil, 'diagonally past a closed door is not next to it')
+  yes(find(T.legal(s2), 'interact', 'target', 't'), 'diagonally past the end of a closed door is still next to it (Adjacent)')
   local s3 = game(map, {fig('h','rebel',3,1,HERO), fig('e','imperial',1,1)}, {initiative='imperial', mode='skirmish'})
   must(T.act(s3, {type='activate', group='e', figure='e'}))
   yes(find(T.legal(s3), 'interact', 'target', 'side'), 'in a skirmish anyone may (UNSURE)')
@@ -303,13 +319,13 @@ do -- Imperial Officer's order: another friendly figure within 2 spaces may move
   eq(s.active.actions, 1); eq(s.pending.kind, 'order')
   local opts = T.legal(s); yes(find(opts, 'ordered', 'to', '6,2')); yes(find(opts, 'ordered'), 'it may stay put')
   must(T.act(s, {type='ordered', to='3,2'})); eq(s.figures.t.x, 3); eq(s.pending, nil)
-  yes(find(T.legal(s), 'special', 'target', 't'), 'it may be taken again (R5)')
+  eq(find(T.legal(s), 'special'), nil, 'each special action once an activation (Actions)')
 end
 
 -- Legal actions -----------------------------------------------------------------------------------------------
 do -- every option is accepted, every key is different, and anything else is refused
   local map = {rows={'......','..b...','......'}, doors={{id='d', at='5,1 E'}}}
-  local s = game(map, {fig('h','rebel',5,1,HERO,{strain=1, conditions={'weakened'}}), fig('e','imperial',1,1)})
+  local s = game(map, {fig('h','rebel',5,1,HERO,{strain=1, conditions={'bleeding'}}), fig('e','imperial',1,1)})
   must(T.act(s, {type='activate', group='h', figure='h'}))
   local opts = T.legal(s)
   local seen = {}

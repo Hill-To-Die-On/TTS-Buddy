@@ -8,6 +8,8 @@ dofile('tts/imperial-assault/maps/training-yard.lua')
 for _,f in ipairs({'dice','units','map','sight','rules'}) do dofile('tts/imperial-assault/tactics/'..f..'.lua') end
 local T = IATactics
 local YARD = IAMap.maps['training-yard']
+-- L7: the sampled yard pairs that see one way only under the guide's line of sight (filled in from a run, then pinned).
+local ONE_WAY = '1,4 and 4,5; 1,4 and 9,8; 2,5 and 4,5; 5,3 and 9,8; 5,7 and 8,3'
 local function eq(a,b,label) if a~=b then error((label or 'value')..': '..tostring(a)..' ~= '..tostring(b), 2) end end
 local function yes(v,label) if not v then error((label or 'check')..' should hold', 2) end end
 local function no(v,label) if v then error((label or 'check')..' should not hold', 2) end end
@@ -103,15 +105,12 @@ do -- M5: impassable terrain cannot be entered
   local s = game(YARD, {fig('h','rebel',5,5,HERO), fig('i','imperial',7,1)})
   eq(T.reach(s, 'h', 4)['5,6'], nil)
 end
-do -- M6: no diagonal past a wall corner; past blocking terrain refused by default, allowed by the switch
-  local s = game(YARD, {fig('h','rebel',3,3,HERO), fig('g','rebel',5,4,HERO), fig('i','imperial',7,1)})
-  eq(T.reach(s, 'h', 1)['4,4'], nil, 'the wall on 3,4 E touches the corner')
-  eq(T.reach(s, 'g', 2)['6,5'].cost, 2, 'past the blocking 6,4: round by 5,5')
-  T.RULES.diagonalPastTerrain = true
-  eq(T.reach(s, 'g', 2)['6,5'].cost, 1, 'the other reading')
-  eq(T.reach(s, 'h', 1)['4,4'], nil, 'walls still stop it')
-  T.RULES.diagonalPastTerrain = false
-  eq(T.reach(s, 'g', 2)['6,5'].cost, 2)
+do -- M6 (settled by the guide: Movement, appendix II): a diagonal step may pass the end of one wall or the corner of
+   -- one blocked square, but not a diagonal intersection of walls, blocking or impassable terrain
+  local s = game(YARD, {fig('h','rebel',3,3,HERO), fig('g','rebel',5,4,HERO), fig('w','rebel',3,2,HERO), fig('i','imperial',7,1)})
+  eq(T.reach(s, 'h', 1)['4,4'].cost, 1, 'past the end of the wall on 3,4 E')
+  eq(T.reach(s, 'g', 1)['6,5'].cost, 1, 'past the corner of the blocking square 6,4')
+  eq(T.reach(s, 'w', 1)['4,3'], nil, 'not across the row-2 wall where two of its edges meet')
 end
 do -- M7 and M8: friendly figures are free to pass; hostile ones cost 1 more; nobody stops on a figure
   local s = game(line(4), {fig('m','rebel',1,1), fig('f','rebel',2,1)})
@@ -149,7 +148,8 @@ local function sees(map, a, b, others, sizes)
 end
 do -- L1 to L3
   eq(sees(line(6), {1,1}, {6,1}), true, 'L1')
-  eq(sees(YARD, {4,5}, {2,5}), false, 'L2: across the wall on 3,5 E')
+  eq(sees(YARD, {5,4}, {2,4}), false, 'L2: across the wall on 3,4 E')
+  eq(sees(YARD, {4,5}, {2,5}), true, 'but beside the lower end of that wall a figure leans round it (appendix example 6)')
   eq(sees(YARD, {5,1}, {5,3}), false, 'L2: through the closed door-north')
   eq(sees(line(5), {1,1}, {5,1}, {{3,1}}), false, 'L3')
 end
@@ -163,12 +163,11 @@ end
 do -- L5 and L6
   eq(sees(YARD, {7,6}, {3,6}), true, 'L5: over the impassable squares 5,6 and 6,6')
   local ok, s = sees(YARD, {3,4}, {4,4})
-  eq(ok, false, 'L6: neighbours across the wall on 3,4 E'); eq(T.adjacent(s, 'a', 'b'), false)
+  eq(T.adjacent(s, 'a', 'b'), false, 'L6: neighbours across the wall on 3,4 E are not adjacent')
+  eq(ok, true, 'but see each other round the top end of the wall (appendix example 6), so no melee without Reach')
 end
-do -- L7 (check): symmetry for small figures, over every pair in a sample of the yard. Under our reading it does NOT
-   -- always hold: corner to two corners is not reciprocal. From 7,6 the attacker's south-west corner lies west of the
-   -- wall end at corner (7,6) and both lines to the top edge of 9,8 pass under the wall; from 9,8 every pair of 7,6's
-   -- corners includes that wall end or a corner behind the wall. The four pairs are pinned so any change shows.
+do -- L7 (settled: the guide says sight need not be two-way, appendix examples 2 and 3). Over every pair in a sample of
+   -- the yard, the pairs that see one way only are pinned so any change shows.
   local spots = {{1,4}, {2,5}, {3,8}, {4,5}, {5,1}, {5,3}, {5,7}, {7,6}, {8,3}, {9,8}, {10,4}, {12,4}, {10,7}, {3,6}}
   local pairs_, asymmetric = 0, {}
   for i=1,#spots do for j=i+1,#spots do
@@ -178,21 +177,19 @@ do -- L7 (check): symmetry for small figures, over every pair in a sample of the
     if ab~=ba then asymmetric[#asymmetric+1] = table.concat(spots[i], ',')..' and '..table.concat(spots[j], ',') end
   end end
   print('L7: '..pairs_..' pairs on the yard, '..#asymmetric..' not symmetric'..(#asymmetric>0 and (': '..table.concat(asymmetric, '; ')) or ''))
-  -- Under the Learn to Play's reading (any two corners, no overlapping lines) two of the first draft's four pairs
-  -- become symmetric (5,3 and 12,4; 7,6 and 9,8); two remain.
-  eq(table.concat(asymmetric, '; '), '5,3 and 3,6; 5,7 and 8,3', 'the pairs that are not symmetric')
+  eq(table.concat(asymmetric, '; '), ONE_WAY, 'the pairs that see one way only')
 end
 do -- L8: a large attacker may trace from any of its squares
   local m = {rows=line(6,3).rows, walls={'1,1 S', '2,1 S', '3,1 S', '4,1 S'}}
-  eq(sees(m, {4,1}, {1,3}), false, 'a small figure at 4,1 cannot see past the end of the wall')
-  eq(sees(m, {4,1}, {1,3}, nil, {a={2,1}}), true, 'a 2x1 figure there also stands on 5,1, past the end')
+  eq(sees(m, {3,1}, {1,3}), false, 'a small figure at 3,1 cannot see past the wall')
+  eq(sees(m, {3,1}, {1,3}, nil, {a={2,1}}), true, 'a 2x1 figure there also stands on 4,1, whose corner is the end of the wall')
 end
 
 -- 4. Range and targets --------------------------------------------------------------------------------------------
 do -- G1: counting spaces
   local _, s = sees(line(6), {1,1}, {6,1}); eq(T.distance(s, 'a', 'b'), 5)
   _, s = sees({rows={'..b..'}}, {1,1}, {5,1}); eq(T.distance(s, 'a', 'b'), nil, 'not through blocking terrain')
-  _, s = sees({rows={'..x..'}}, {1,1}, {5,1}); eq(T.distance(s, 'a', 'b'), 4, 'through impassable terrain (check)')
+  _, s = sees({rows={'..x..'}}, {1,1}, {5,1}); eq(T.distance(s, 'a', 'b'), 4, 'through impassable terrain (settled: Counting Spaces)')
 end
 do -- G2 to G4
   local melee = unit{attack={type='melee', dice={'red'}, surges={}}}
@@ -204,10 +201,14 @@ do -- G2 to G4
   s = game(line(10), {fig('a','rebel',1,1), fig('b','imperial',9,1)}); activate(s, 'a')
   yes(find(T.legal(s), 'attack', 'target', 'b'), 'G4: eight squares away, in sight')
 end
-do -- G5: "within N" counts the path round a wall: the Officer orders within 2, and 4,4 is 3 from 3,4 on the yard
-  local s = game(YARD, {fig('h','rebel',1,4,HERO), fig('o','imperial',3,4,'officer'), fig('t','imperial',4,4,'stormtrooper'), fig('n','imperial',3,5,'stormtrooper')}, {initiative='imperial'})
+do -- G5: "within N" counts the path, not the straight line: from 7,2 on the yard, 8,3 is diagonally next to it across
+   -- the row-2 wall, but there is no way round with door-north closed, while 5,1 is 2 spaces away
+  local s = game(YARD, {fig('h','rebel',1,4,HERO), fig('o','imperial',7,2,'officer'), fig('t','imperial',8,3,'stormtrooper'), fig('n','imperial',5,1,'stormtrooper')}, {initiative='imperial'})
   activate(s, 'o')
-  eq(T.distance(s, 'o', 't'), 3); eq(find(T.legal(s), 'special', 'target', 't'), nil); yes(find(T.legal(s), 'special', 'target', 'n'))
+  eq(T.distance(s, 'o', 't'), nil); eq(find(T.legal(s), 'special', 'target', 't'), nil)
+  eq(T.distance(s, 'o', 'n'), 2); yes(find(T.legal(s), 'special', 'target', 'n'))
+  s.doors['door-north'].open = true
+  yes(T.distance(s, 'o', 't')>2, 'with the door open, the way round through it is longer than 2')
 end
 
 -- 5. Attacks and dice ---------------------------------------------------------------------------------------------
@@ -328,9 +329,13 @@ do -- I2: a hero on the crate's square takes it
   activate(s, 'h'); must(T.act(s, {type='interact', target='crate-5,7'}))
   eq(s.tokens['crate-5,7'].active, false); eq(last(s, 'interact').kind, 'crate')
 end
-do -- I3: the red terminal (which no one may stand on) is used from beside it, and reported
+do -- I3: the red terminal is used from beside it, and reported. (The yard marks it blocks=true, so no one may stand on
+   -- it there; by the guide terminals never block movement or sight, so that mark is the map's own rule.)
   local s = game(YARD, {fig('h','rebel',9,2,HERO), fig('i','imperial',12,4)})
-  eq(T.reach(s, 'h', 1)['10,2'], nil, 'the terminal blocks its square')
+  eq(T.reach(s, 'h', 1)['10,2'], nil, 'the yard\'s blocks=true')
+  local plain = game({rows={'....'}, points={{kind='terminal', id='t', at='2,1'}}}, {fig('h','rebel',1,1,HERO), fig('i','imperial',4,1)})
+  eq(T.reach(plain, 'h', 1)['2,1'].cost, 1, 'an ordinary terminal can be stood on (Terminal Tokens)')
+  eq(T.sight(plain, 'h', 'i'), true, 'and does not block sight')
   activate(s, 'h'); must(T.act(s, {type='interact', target='terminal-red'})); eq(last(s, 'interact').token, 'terminal-red')
 end
 do -- I4: Imperial figures interact with tokens and crates only where the mission allows (doors: see test/ia-tactics.lua)
@@ -363,11 +368,12 @@ do -- D3 and D4: reinforcing a defeated stormtrooper for 2 threat; never past th
   T.harm(w, w.figures['o-1'], 3)
   no(T.reinforce(w, 'o', {point='green', pay=true}), 'D3: a group with nobody left'); eq(w.threat, 10)
 end
-do -- D5: deployed in the activation phase, a group waits for the next round; deployed at the end of the round, it is ready
+do -- D5 (settled: Deployment): a deployed card goes on the table ready, so a group deployed during the round may
+   -- activate in it; one deployed at the end of the round is ready for the next
   local s = game(YARD, {fig('h','rebel',1,4,HERO), fig('i','imperial',12,4)})
   T.deploy(s, {id='late', unit='stormtrooper', point='green'})
   activate(s, 'h'); endTurn(s)
-  eq(T.legal(s)[1].group, 'i'); eq(#T.legal(s), 1, 'the new group cannot activate in round 1')
+  yes(find(T.legal(s), 'activate', 'group', 'late'), 'the new group may activate in round 1'); activate(s, 'late-1'); endTurn(s); activate(s, 'late-2'); endTurn(s); activate(s, 'late-3'); endTurn(s)
   activate(s, 'i'); local opts = {endOfRound=function(st) T.deploy(st, {id='end', unit='officer', point='red'}) end}
   must(T.act(s, {type='end'}, opts))
   eq(s.round, 2); eq(s.groups['end'].used, 0, 'ready for round 2'); eq(s.groups.late.used, 0)

@@ -159,56 +159,131 @@ function T.edgeKind(s, id)
   if door then return nil end
   return s.map.edges[id]
 end
-local function blocks(kind, mode) return kind=='wall' or (mode=='move' and kind=='impassable') end
+local function blocks(kind, mode)
+  if kind=='wall' then return true end
+  return kind=='impassable' and mode=='move'
+end
 
 function T.square(s, x, y) return s.map.squares[key(x, y)] end
 
--- Rule switches, for readings still to confirm (rules-coverage.md marks them "check").
---   diagonalPastTerrain (M6): false, the default, refuses a diagonal step (moving or counting) past a square that the
---   step could not enter itself, so neither orthogonal route between the two squares is open; true allows it, and
---   only walls then stop a diagonal.
---   sightCornersShareEdge (L1): false, the default and the Learn to Play's reading, lets the two sight lines go to any
---   two different corners of a target square, as long as they do not overlap; true is the first draft's reading, two
---   corners on one edge.
-T.RULES = T.RULES or {diagonalPastTerrain=false, sightCornersShareEdge=false}
+-- Rule switch, kept for a reading the Rules Reference Guide settled:
+--   sightCornersShareEdge (L1): true, the default and the guide's reading, wants the two sight lines to go to two
+--   corners of the target square that share an edge; false lets them go to any two corners (the Learn to Play draft).
+T.RULES = T.RULES or {sightCornersShareEdge=true}
 
--- A square that a step of this mode may not enter: off the map always; blocking or impassable terrain for movement
--- (Mobile and Massive figures are let through elsewhere); blocking terrain for counting spaces.
-local function shut(sq, mode)
+-- The four squares round a corner, by the diagonal pointing into each.
+local QUADRANTS = {{-1,-1}, {1,-1}, {1,1}, {-1,1}}
+local function quadrantKey(cx, cy, qx, qy) return key(cx+(qx>0 and 1 or 0), cy+(qy>0 and 1 or 0)) end
+T.quadrantKey = quadrantKey
+
+-- What counts as an obstacle at a corner, in each mode (Rules Reference Guide: Adjacent, Line of Sight, Movement and
+-- Counting Spaces, and their appendix examples):
+--   'sight' (sight lines and adjacency): walls, closed doors, the map edge, blocking terrain;
+--   'count' (counting spaces): the same;
+--   'move'  (movement): those, impassable edges and impassable spaces too;
+--   'free'  (Mobile and Massive figures moving): walls, closed doors and the map edge only.
+-- Figures are never obstacles at a corner.
+local function hardSquare(sq, mode)
   if not sq then return true end
-  if mode=='move' then return sq.terrain=='blocking' or sq.terrain=='impassable' end
-  if mode=='count' then return sq.terrain=='blocking' end
-  return false
+  if mode=='free' then return false end
+  if sq.terrain=='blocking' then return true end
+  return mode=='move' and sq.terrain=='impassable'
 end
--- Can something pass from square (x, y) to its neighbour (x+dx, y+dy)? Three modes:
---   'move'  movement: stopped by walls and impassable edges;
---   'count' counting spaces (G1): stopped by walls, and never into blocking terrain;
---   'sight' adjacency: stopped by walls only.
--- A diagonal step is refused when any edge that stops it touches the corner it passes through, so no one cuts round
--- the end of a wall, even a wall that only ends at that corner (UNSURE). For moving and counting it is also refused
--- past a square it could not enter (M6), unless T.RULES.diagonalPastTerrain says otherwise. The squares to the side
--- are only judged on terrain; figures there never stop a diagonal step.
-local function rawStep(s, x, y, dx, dy, mode)
-  local squares = s.map.squares
-  local target = squares[key(x+dx, y+dy)]
-  if not target or (mode=='count' and shut(target, mode)) then return false end
-  local edgeMode = mode=='move' and 'move' or 'sight'
-  if dx==0 or dy==0 then return not blocks(T.edgeKind(s, stepEdge(x, y, dx, dy)), edgeMode) end
-  local cx, cy = dx>0 and x or x-1, dy>0 and y or y-1
-  for _,e in ipairs(cornerEdges(cx, cy)) do if blocks(T.edgeKind(s, e[1]), edgeMode) then return false end end
-  if mode~='sight' and not T.RULES.diagonalPastTerrain then
-    if shut(squares[key(x+dx, y)], mode) or shut(squares[key(x, y+dy)], mode) then return false end
+local function edgeMode(mode) return mode=='move' and 'move' or 'sight' end
+
+local function sgn(v) if v>0 then return 1 elseif v<0 then return -1 end return 0 end
+-- The guide's corner rule: a line (or a diagonal step) that passes through corner (cx, cy) in direction (dx, dy) is
+-- stopped there when obstacles meet it from both sides: walls or edges running away from the corner on either side of
+-- the line, or obstacle squares diagonally on either side. An obstacle on one side only (the end of a single wall,
+-- the corner of one blocking square) lets it pass; walls lying along the line take no side. ignore lists squares that
+-- never count (the attacker's and target's own). Used at every corner a sight line touches, its two ends included.
+-- The obstacles at a corner in a mode, each as the direction it lies in from the corner ({dx, dy}, plus the square's key
+-- for an obstacle square). For sight they are kept with the prepared steps, as lines touch the same corners again and
+-- again; while those are being built (building is set), they are worked out afresh.
+local building = false
+local function obstacleList(s, cx, cy, mode)
+  local out = {}
+  for _,e in ipairs(cornerEdges(cx, cy)) do
+    local kind = T.edgeKind(s, e[1])
+    if blocks(kind, edgeMode(mode)) and (mode~='free' or kind=='wall') then out[#out+1] = {e[2], e[3]} end
   end
-  return true
+  for _,q in ipairs(QUADRANTS) do
+    local k = quadrantKey(cx, cy, q[1], q[2])
+    if hardSquare(s.map.squares[k], mode) then out[#out+1] = {q[1], q[2], k} end
+  end
+  return out
+end
+local function obstacles(s, cx, cy, mode)
+  if mode~='sight' or building then return obstacleList(s, cx, cy, mode) end
+  local c = T.prepared(s)
+  local ck = key(cx, cy)
+  local list = c.cornerObstacles[ck]
+  if not list then list = obstacleList(s, cx, cy, mode); c.cornerObstacles[ck] = list end
+  return list
+end
+function T.squeezed(s, cx, cy, dx, dy, mode, ignore)
+  local plus, minus = false, false
+  for _,o in ipairs(obstacles(s, cx, cy, mode)) do
+    if not (o[3] and ignore and ignore[o[3]]) then
+      local side = sgn(dx*o[2]-dy*o[1])
+      if side>0 then plus = true elseif side<0 then minus = true end
+    end
+  end
+  return plus and minus
+end
+
+-- The corner rule at one end of a sight line. The line starts (or ends) at corner (cx, cy), which belongs to the square
+-- lying diagonally (ux, uy) from it, and leaves the corner in direction (dx, dy). Seen from that square, the line bends
+-- through the corner: it is stopped when obstacles lie on both sides of the bend, that is in both of the two angles
+-- that the square's diagonal and the line's direction cut round the corner. So a line from the end of a single wall
+-- passes in any direction (the guide's appendix example 6), a line from a corner in the middle of a wall may run along
+-- the wall or away on its own side but not over to the far side, and a line reaching a target's corner in the middle
+-- of a wall gets there only from the target's side (example 3). When the line heads straight back into its own square
+-- nothing can stop it there.
+function T.squeezedEnd(s, cx, cy, ux, uy, dx, dy, ignore)
+  local turn = sgn(ux*dy-uy*dx)
+  if turn==0 then
+    if ux*dx+uy*dy>0 then return false end
+    return T.squeezed(s, cx, cy, dx, dy, 'sight', ignore)
+  end
+  local inside, outside = false, false
+  local function place(rx, ry)
+    local a, b = sgn(ux*ry-uy*rx), sgn(rx*dy-ry*dx)
+    if a==0 or b==0 then return end -- along the square's diagonal or along the line itself
+    if a==turn and b==turn then inside = true else outside = true end
+  end
+  for _,o in ipairs(obstacles(s, cx, cy, 'sight')) do
+    if not (o[3] and ignore and ignore[o[3]]) then place(o[1], o[2]) end
+  end
+  return inside and outside
+end
+
+-- Can something pass from square (x, y) to its neighbour (x+dx, y+dy)?
+--   'move'  movement: not across a wall, closed door or impassable edge;
+--   'free'  Mobile and Massive figures: not across a wall or closed door;
+--   'count' counting spaces: not across a wall or closed door, and never into blocking terrain;
+--   'sight' adjacency: not across a wall or closed door.
+-- A diagonal step is refused only through a diagonal intersection, by the corner rule above: obstacles on both sides
+-- of the step. So a figure may step diagonally past the end of one wall or the corner of one blocking square, but not
+-- between a wall and a blocking square, nor across the corner where two walls meet. Which squares a figure may enter
+-- at all is decided by the movement rules below, not here.
+local function rawStep(s, x, y, dx, dy, mode)
+  local target = s.map.squares[key(x+dx, y+dy)]
+  if not target or (mode=='count' and target.terrain=='blocking') then return false end
+  if dx==0 or dy==0 then return not blocks(T.edgeKind(s, stepEdge(x, y, dx, dy)), edgeMode(mode)) end
+  local cx, cy = dx>0 and x or x-1, dy>0 and y or y-1
+  return not T.squeezed(s, cx, cy, dx, dy, mode)
 end
 
 local DIRECTIONS = {{-1,-1}, {0,-1}, {1,-1}, {-1,0}, {1,0}, {-1,1}, {0,1}, {1,1}}
 T.DIRECTIONS = DIRECTIONS
 local DIRECTION_INDEX = {}
 for i,d in ipairs(DIRECTIONS) do DIRECTION_INDEX[(d[1]+1)*3+d[2]+2] = i end
+local MODES = {'move', 'free', 'sight', 'count'}
 
 -- Worked out once for each state and each way its doors stand, and kept aside (never saved with the state): every
--- square's legal steps in both modes, and every wall (closed doors included) as a segment in corner coordinates.
+-- square's legal steps in each mode, every wall (closed doors included) as a segment in corner coordinates, and the
+-- corners where something could stop a sight line.
 -- A few states at most, newest first: MoonSharp may not honour weak tables, so the cache is kept small by hand.
 local cache, CACHE_SIZE = {}, 4
 local function cached(s)
@@ -228,40 +303,40 @@ local function edgeSegment(id)
 end
 function T.prepared(s)
   local c = cached(s)
-  if c and c.map==s.map and c.diagonalPastTerrain==T.RULES.diagonalPastTerrain then
+  if c and c.map==s.map then
     local same = true
     for id,d in pairs(s.doors) do if c.open[id]~=d.open then same = false break end end
     if same then return c end
   end
-  c = {map=s.map, diagonalPastTerrain=T.RULES.diagonalPastTerrain, open={}, move={}, sight={}, count={}, walls={}, wallSet={}}
+  c = {map=s.map, open={}, walls={}, wallSet={}, sightCorners={}, cornerObstacles={}}
+  building = true
+  for _,m in ipairs(MODES) do c[m] = {} end
   for id,d in pairs(s.doors) do c.open[id] = d.open end
   for k,sq in pairs(s.map.squares) do
-    local mv, st, ct = {}, {}, {}
-    for i,d in ipairs(DIRECTIONS) do
-      mv[i] = rawStep(s, sq.x, sq.y, d[1], d[2], 'move'); st[i] = rawStep(s, sq.x, sq.y, d[1], d[2], 'sight')
-      ct[i] = rawStep(s, sq.x, sq.y, d[1], d[2], 'count')
+    for _,m in ipairs(MODES) do
+      local row = {}
+      for i,d in ipairs(DIRECTIONS) do row[i] = rawStep(s, sq.x, sq.y, d[1], d[2], m) end
+      c[m][k] = row
     end
-    c.move[k], c.sight[k], c.count[k] = mv, st, ct
   end
   local ids, list = {}, {}
   for id in pairs(s.map.edges) do ids[id] = true end
   for id in pairs(s.map.doorOf) do ids[id] = true end
   for id in pairs(ids) do list[#list+1] = id end
   table.sort(list)
-  -- cornerWalls: for each corner that a wall touches, the directions the walls run away from it
-  c.cornerWalls = {}
   for _,id in ipairs(list) do
     if T.edgeKind(s, id)=='wall' then
       local w = edgeSegment(id)
       c.walls[#c.walls+1] = w; c.wallSet[id] = true
-      local dx, dy = w[3]-w[1], w[4]-w[2]
-      for _,e in ipairs({{w[1], w[2], dx, dy}, {w[3], w[4], -dx, -dy}}) do
-        local ck = key(e[1], e[2])
-        c.cornerWalls[ck] = c.cornerWalls[ck] or {}
-        table.insert(c.cornerWalls[ck], {e[3], e[4]})
-      end
+      c.sightCorners[key(w[1], w[2])] = true; c.sightCorners[key(w[3], w[4])] = true
     end
   end
+  for _,sq in pairs(s.map.squares) do
+    if sq.terrain=='blocking' then
+      for cx=sq.x-1,sq.x do for cy=sq.y-1,sq.y do c.sightCorners[key(cx, cy)] = true end end
+    end
+  end
+  building = false
   remember(s, c)
   return c
 end
@@ -287,33 +362,47 @@ function T.occupancy(s)
   return occ
 end
 
-local function enterable(sq, free) return sq and (free or (sq.terrain~='blocking' and sq.terrain~='impassable')) end
-local function canMove(prep, x, y, dx, dy)
-  local row = prep.move[key(x, y)]
+function T.hasKeyword(u, word) return u.keywords~=nil and u.keywords[word]==true end
+local function freeMover(f) return T.hasKeyword(f.unit, 'mobile') or T.hasKeyword(f.unit, 'massive') end
+local function massive(f) return T.hasKeyword(f.unit, 'massive') end
+T.isMassive = massive
+
+-- May figure f enter square sq (whose occupant, if any, is who)? Blocking and impassable spaces only for Mobile and
+-- Massive figures; a Massive figure never enters a square holding another Massive figure.
+local function mayEnter(s, f, sq, who)
+  if not sq then return false end
+  if not freeMover(f) and (sq.terrain=='blocking' or sq.terrain=='impassable') then return false end
+  if who and who~=f.id and massive(f) and massive(s.figures[who]) then return false end
+  return true
+end
+local function canStepBy(prep, mode, x, y, dx, dy)
+  local row = prep[mode][key(x, y)]
   return row~=nil and row[DIRECTION_INDEX[(dx+1)*3+dy+2]]==true
 end
 
 -- Moving from one position to the next costs 1 movement point, plus 1 if any square entered is difficult terrain, plus
--- 1 if a hostile figure stands in any square entered. Mobile and Massive figures pay neither extra and may pass
--- blocking terrain (UNSURE for Massive; see the README).
--- Large figures (simplified, UNSURE): they slide one square in any of the eight directions keeping their shape, each
--- of their squares making a legal step; a base longer one way than the other may instead turn a quarter about one of
--- its squares for 1 point, as long as the new squares are beside a square it keeps.
+-- 1 if a hostile figure stands in any square entered (both, for a square with both). Mobile and Massive figures pay
+-- neither extra, may move through blocking and impassable terrain and impassable edges, and only walls and closed
+-- doors stop them (Rules Reference Guide: Mobile, Massive).
+-- Large figures: they slide one square orthogonally, never diagonally, keeping their shape, each of their squares
+-- making a legal step and the extra costs paid once a point however many squares are entered; a base longer one way
+-- than the other may instead turn a quarter for 1 point, keeping at least half the squares it had (Large Figures).
 local function steps(s, f, x, y, w, h, occ, free, prep)
   local out = {}
+  local mode = free and 'free' or 'move'
   if w==1 and h==1 then
     -- Small figures, the common case, straight from the prepared steps.
-    local row = prep.move[key(x, y)]
+    local row = prep[mode][key(x, y)]
     for i,d in ipairs(DIRECTIONS) do
       if row[i] then
         local nx, ny = x+d[1], y+d[2]
         local k = key(nx, ny)
         local target = s.map.squares[k]
-        if enterable(target, free) then
+        local who = occ[k]
+        if mayEnter(s, f, target, who) then
           local cost = 1
           if not free then
             if target.terrain=='difficult' then cost = cost+1 end
-            local who = occ[k]
             if who and who~=f.id and s.figures[who].side~=f.side then cost = cost+1 end
           end
           out[#out+1] = {x=nx, y=ny, w=1, h=1, cost=cost}
@@ -330,7 +419,7 @@ local function steps(s, f, x, y, w, h, occ, free, prep)
       local k = key(sq[1], sq[2])
       if not old[k] then
         local target = s.map.squares[k]
-        if not enterable(target, free) then return end
+        if not mayEnter(s, f, target, occ[k]) then return end
         if not check(sq[1], sq[2]) then return end
         if target.terrain=='difficult' then extraTerrain = true end
         local who = occ[k]
@@ -340,27 +429,28 @@ local function steps(s, f, x, y, w, h, occ, free, prep)
     if not free then cost = cost+(extraTerrain and 1 or 0)+(extraHostile and 1 or 0) end
     out[#out+1] = {x=nx, y=ny, w=nw, h=nh, cost=cost}
   end
-  local large = w>1 or h>1
   for _,d in ipairs(DIRECTIONS) do
     local dx, dy = d[1], d[2]
-    local okAll = not (large and dx~=0 and dy~=0) -- Learn to Play: a large figure cannot move diagonally
-    for _,sq in ipairs(T.footprint(x, y, w, h)) do
-      if not canMove(prep, sq[1], sq[2], dx, dy) then okAll = false break end
+    if dx==0 or dy==0 then
+      local okAll = true
+      for _,sq in ipairs(T.footprint(x, y, w, h)) do
+        if not canStepBy(prep, mode, sq[1], sq[2], dx, dy) then okAll = false break end
+      end
+      if okAll then try(x+dx, y+dy, w, h, function() return true end) end
     end
-    if okAll then try(x+dx, y+dy, w, h, function() return true end) end
   end
   if w~=h then
-    -- Turn a quarter: the new footprint keeps at least one square, and each new square is one orthogonal step
-    -- from a kept square.
+    -- Turn a quarter: the new footprint keeps at least half the old squares, and each new square is one orthogonal
+    -- step from a kept square.
     local nw, nh = h, w
     for ax=x-nw+1, x+w-1 do for ay=y-nh+1, y+h-1 do
       local keeps = {}
       for _,sq in ipairs(T.footprint(ax, ay, nw, nh)) do if old[key(sq[1], sq[2])] then keeps[#keeps+1] = sq end end
-      if #keeps>0 then
+      if #keeps*2>=w*h then
         try(ax, ay, nw, nh, function(sx, sy)
           for _,kq in ipairs(keeps) do
             local dx, dy = sx-kq[1], sy-kq[2]
-            if math.abs(dx)+math.abs(dy)==1 and canMove(prep, kq[1], kq[2], dx, dy) then return true end
+            if math.abs(dx)+math.abs(dy)==1 and canStepBy(prep, mode, kq[1], kq[2], dx, dy) then return true end
           end
           return false
         end)
@@ -370,22 +460,22 @@ local function steps(s, f, x, y, w, h, occ, free, prep)
   return out
 end
 
+-- May figure f stop at this position? Every square on the map; no blocking or impassable terrain, unless the figure
+-- is Mobile or Massive (both may stop there, by the guide); no other figure, unless f is Massive (then the figures
+-- there are pushed aside, see T.pushAside), but never another Massive figure.
 local function canEnd(s, f, x, y, w, h, occ)
   for _,sq in ipairs(T.footprint(x, y, w, h)) do
     local k = key(sq[1], sq[2])
     local target = s.map.squares[k]
-    if not enterable(target, false) then return false end
-    if occ[k] and occ[k]~=f.id then return false end
+    if not mayEnter(s, f, target, occ[k]) then return false end
+    if occ[k] and occ[k]~=f.id and not massive(f) then return false end
   end
   return true
 end
 
-function T.hasKeyword(u, word) return u.keywords~=nil and u.keywords[word]==true end
-local function freeMover(f) return T.hasKeyword(f.unit, 'mobile') or T.hasKeyword(f.unit, 'massive') end
-
 -- Every position figure id can reach and stop on with mp movement points: {[posKey]={x=, y=, w=, h=, cost=}}.
--- A figure may pass through friendly and hostile figures but not stop on any figure, and never enters blocking or
--- impassable terrain unless it is Mobile or Massive (and even then cannot stop there). Its own position is left out.
+-- A figure may pass through friendly and hostile figures but not stop on any figure (a Massive one may, pushing them),
+-- and never enters blocking or impassable terrain unless it is Mobile or Massive. Its own position is left out.
 function T.reach(s, id, mp)
   local f = s.figures[id]
   local occ = T.occupancy(s)
@@ -411,6 +501,58 @@ function T.reach(s, id, mp)
     if k~=start and canEnd(s, f, p.x, p.y, p.w, p.h, occ) then out[k] = {x=p.x, y=p.y, w=p.w, h=p.h, cost=cost} end
   end
   return out
+end
+
+-- After a Massive figure stops on squares holding other figures, each of them is pushed to the closest empty square it
+-- may stand on, the mover's friendly figures first (Massive). Counted as spaces are counted; ties go north, then west
+-- (the guide leaves the choice to each figure's controller: UNSURE, simplified). Returns the ids pushed.
+function T.pushAside(s, mover)
+  local m = s.figures[mover]
+  local mine = {}
+  for _,sq in ipairs(T.squaresOf(m)) do mine[key(sq[1], sq[2])] = true end
+  local victims = {}
+  for _,id in ipairs(s.order) do
+    local o = s.figures[id]
+    if o.alive and id~=mover then
+      for _,sq in ipairs(T.squaresOf(o)) do if mine[key(sq[1], sq[2])] then victims[#victims+1] = o break end end
+    end
+  end
+  table.sort(victims, function(a, b)
+    local fa, fb = a.side==m.side, b.side==m.side
+    if fa~=fb then return fa end
+    return a.id<b.id
+  end)
+  local pushed = {}
+  for _,o in ipairs(victims) do
+    local occ = T.occupancy(s)
+    local prep = T.prepared(s).count
+    local dist, queue, head = {}, {}, 1
+    for _,sq in ipairs(T.squaresOf(o)) do dist[key(sq[1], sq[2])] = 0; queue[#queue+1] = sq end
+    local spots = {}
+    while head<=#queue do
+      local sq = queue[head]; head = head+1
+      local k = key(sq[1], sq[2])
+      local row = prep[k]
+      for i,d in ipairs(DIRECTIONS) do
+        local nx, ny = sq[1]+d[1], sq[2]+d[2]
+        local nk = key(nx, ny)
+        if row and row[i] and dist[nk]==nil then dist[nk] = dist[k]+1; queue[#queue+1] = {nx, ny} end
+      end
+    end
+    for k,d in pairs(dist) do
+      local x, y = T.parsePos(k)
+      local ok = true
+      for _,sq in ipairs(T.footprint(x, y, o.w, o.h)) do
+        local sk = key(sq[1], sq[2])
+        local here = s.map.squares[sk]
+        if not here or here.terrain=='blocking' or here.terrain=='impassable' or (occ[sk] and occ[sk]~=o.id) or mine[sk] then ok = false end
+      end
+      if ok then spots[#spots+1] = {x=x, y=y, d=d} end
+    end
+    table.sort(spots, function(a, b) if a.d~=b.d then return a.d<b.d elseif a.y~=b.y then return a.y<b.y end return a.x<b.x end)
+    if spots[1] then o.x, o.y = spots[1].x, spots[1].y; pushed[#pushed+1] = o.id end
+  end
+  return pushed
 end
 
 -- The same, as a list sorted by key, so that choices come out in the same order everywhere.
