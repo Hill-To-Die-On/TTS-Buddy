@@ -23,8 +23,7 @@ local function onDoor(colour, door)
     return {{kind='addCounter', counter='red-'..door, by=1},
       {kind='instruction', text='When that door opens, threat rises by the threat level.'}}
   elseif colour=='green' then
-    return {{kind='setFlag', flag='green-'..door},
-      {kind='instruction', text='After each attack on that door resolves, the attacker suffers 2 damage.'}}
+    return {{kind='setFlag', flag='green-'..door, text='After each attack on that door resolves, the attacker suffers 2 damage (event burn-'..door..').'}}
   else
     return {{kind='addCounter', counter='yellow-'..door, by=1},
       {kind='instruction', text='When that door opens, each hero within 5 spaces of it tests Strength and is stunned on a failure.'}}
@@ -64,6 +63,12 @@ for _,door in ipairs(DOORS) do
 end
 local flags = {}
 for _,door in ipairs(DOORS) do flags['green-'..door] = false end
+-- A green token by a door burns whoever attacks it, after each attack resolves (doorAttacked).
+for _,door in ipairs(DOORS) do
+  doorEvents[#doorEvents+1] = {id='burn-'..door, when={on='doorAttacked', door=door, ['if']={flag='green-'..door}}, repeating=true,
+    text='A green token by the door: the attacker suffers 2 damage.',
+    effects={{kind='damage', amount=2, target='attacker'}}}
+end
 
 local events = {
   {id='guarded', when={on='doorOpened', match={door={'hangar-north-door', 'hangar-east-door'}}},

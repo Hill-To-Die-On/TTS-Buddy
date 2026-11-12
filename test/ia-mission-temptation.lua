@@ -54,16 +54,16 @@ do -- the mission checks out, alone and against its grid
   for _,k in ipairs({'intro', 'rebelWin', 'imperialWin'}) do yes(P.story[k] and #P.story[k]<260, 'a short '..k) end
 end
 
-do -- the tactics engine can set the starting position up (the elite Nexu stands in as the Nexu, pending its card)
+do -- the tactics engine can set the starting position up
   local groups = {{id='heroes', side='rebel', unit='diala', figures={{id='diala', at={12,10}}}}}
   for _,g in ipairs(P.setup.initial) do
     local figs = {}
     for i,at in ipairs(P.setup.positions[g]) do local x, y = at:match('(%d+),(%d+)'); figs[i] = {id=g..'-'..i, at={tonumber(x), tonumber(y)}} end
-    groups[#groups+1] = {id=g, side='imperial', unit=T.UNITS[g] and g or 'nexu', figures=figs}
+    groups[#groups+1] = {id=g, side='imperial', unit=g, figures=figs}
   end
   local s = T.new{map=IAMap.maps.temptation, threat=0, threatLevel=P.setup.threatLevel, groups=groups, allow=M.rule(P, 'chamber-door-locked').allow}
   eq(T.check(s), nil, 'a legal starting position')
-  eq(s.allow['chamber-door'].imperial, false, 'no Imperial figure opens the door')
+  eq(s.allow['chamber-door'], 'diala', 'the door opens to Diala alone')
 end
 
 local function fresh() return M.new(P) end

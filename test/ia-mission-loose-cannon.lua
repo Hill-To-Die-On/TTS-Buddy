@@ -58,13 +58,12 @@ do -- setup, as the entry lists it
   eq(M.rule(L, 'no-threat-gain').kind, 'threatCap'); eq(M.rule(L, 'no-threat-gain').active, false, 'off until Strategic Withdrawal')
 end
 
-do -- Mak takes the walker before anyone acts
+do -- Mak takes the walker at setup, before anyone acts
   local ms = M.new(L)
-  local out = M.notify(ms, {on='startOfRound', round=1})
-  eq(ids(out.events), 'mak-takes-the-walker')
-  local fx = out.events[1].effects[1]
+  local out = M.start(ms)
+  local fx = out.effects[1]
   eq(fx.kind, 'switchSide'); eq(fx.to, 'rebel'); eq(fx.group, 'atst'); eq(fx.controller, 'mak')
-  eq(#M.notify(ms, {on='startOfRound', round=2}).events, 0, 'once only')
+  eq(#M.notify(ms, {on='startOfRound', round=1}).events, 0, 'nothing more at the first round')
 end
 
 do -- Chaos at the end of round 1, Strategic Withdrawal at the end of round 3, each once
@@ -107,7 +106,7 @@ end
 do -- endings: every Imperial figure defeated for the Rebels; round 7 or every hero wounded for the Empire
   local ms = M.new(L)
   eq(M.notify(ms, {on='defeated', figure='stormtrooperElite-1', group='stormtrooperElite', side='imperial', round=2}).ending, nil, 'one trooper is not all')
-  local out = M.notify(ms, {on='defeated', figure='eweb-1', group='all', side='imperial', round=4})
+  local out = M.notify(ms, {on='allDefeated', side='imperial', round=4})
   eq(out.ending.id, 'facility-cleared'); eq(out.ending.winner, 'rebel')
   eq(out.ending.effects[1].kind, 'rewardCard'); eq(out.ending.effects[1].card, 'Shadow Suit'); eq(out.ending.effects[1].hero, 'mak')
   eq(kinds(out.ending.rewards), 'xp credits influence'); eq(out.ending.rewards[2].perHero, 100); eq(out.ending.rewards[3].amount, 1)
@@ -126,14 +125,12 @@ do -- the story is short and in our own words
   for _,k in ipairs({'intro', 'rebelWin', 'imperialWin'}) do yes(L.story[k] and #L.story[k]<220, 'a short '..k) end
 end
 
-do -- the tactics engine can set the mission up on its grid (Mak is still pending, so Fenn stands in at the entrance;
-   -- the Royal Guard Champion is pending too, so a one-figure Royal Guard stands in for it)
-  local stand = {royalGuardChampion={unit='royalGuard'}}
-  local groups = {{id='heroes', side='rebel', unit='fenn', figures={{id='fenn', at={1,6}}}}}
+do -- the tactics engine can set the mission up on its grid, Mak at the entrance
+  local groups = {{id='heroes', side='rebel', unit='mak', figures={{id='mak', at={1,6}}}}}
   for _,g in ipairs(L.setup.initial) do
     local figs = {}
     for i,at in ipairs(L.setup.positions[g]) do local x, y = at:match('(%d+),(%d+)'); figs[i] = {id=g..'-'..i, at={tonumber(x), tonumber(y)}} end
-    groups[#groups+1] = {id=g, side=(g=='atst') and 'rebel' or 'imperial', unit=(stand[g] or {}).unit or g, figures=figs}
+    groups[#groups+1] = {id=g, side=(g=='atst') and 'rebel' or 'imperial', unit=g, figures=figs}
   end
   local s = T.new{map=G, threat=L.setup.threat, threatLevel=2, groups=groups}
   eq(T.check(s), nil, 'a legal starting position')

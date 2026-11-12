@@ -17,13 +17,13 @@ local function find(xs, kind, field, value)
   for _,x in ipairs(xs or {}) do if x.kind==kind and (field==nil or x[field]==value) then return x end end
 end
 
--- The groups of a mission's setup on its grid, with one hero; groups whose unit the tactics engine does not have yet
--- (IAMission.PENDING_UNITS) are left out, since the engine cannot build them.
+-- The groups of a mission's setup on its grid, with one hero, each with its own unit.
 local function setupState(m, grid, hero, extra)
   local groups = {{id='heroes', side='rebel', unit='fenn', figures={{id='fenn', at=hero}}}}
   local seen = {}
   for _,g in ipairs(m.setup.initial) do
-    if T.UNITS[g] and not seen[g] then
+    assert(T.UNITS[g], g..' is a unit of the roster')
+    if not seen[g] then
       seen[g] = true
       for gi,squares in ipairs(IAMission.positionGroups(m.setup.positions[g])) do
         local gid = gi==1 and g or g..'-'..string.char(96+gi)
@@ -47,13 +47,12 @@ do -- A New Threat
   eq(#IAMap.validate(grid), 0, 'the grid is sound')
   eq(M.validate(A, T.UNITS, grid), nil, 'A New Threat agrees with its grid')
   eq(list(A.setup.initial), 'nexuElite probeDroid probeDroid probeDroidElite'); eq(list(A.setup.reserved), 'weiss nexu'); eq(A.setup.open, 2)
-  eq(M.unitIds(T.UNITS).nexuElite, true); eq(M.unitIds(T.UNITS).weiss, true)
+  yes(T.UNITS.nexuElite, 'the elite Nexu is in the roster'); yes(T.UNITS.weiss, 'and General Weiss')
   eq(list(M.squaresFor(A, {point='yellow'}, grid)), '2,8', 'Weiss arrives at the yellow point')
 
-  -- The tactics engine: the two regular Probe Droid groups and the elite one; the elite Nexu is pending in the
-  -- engine, so it is left out.
+  -- The tactics engine: the two regular Probe Droid groups, the elite one and the elite Nexu.
   local s = setupState(A, grid, {6, 8})
-  eq(T.check(s), nil, 'a legal starting position')
+  eq(T.check(s), nil, 'a legal starting position'); yes(s.groups.nexuElite, 'the elite Nexu stands on the map')
   eq(s.figures['probeDroidElite-1'].x, 8); eq(s.figures['probeDroid-1'].y, 12); eq(s.figures['probeDroid-b-1'].x, 10)
 
   -- Defence Protocols: each door opening brings one response, each response once.

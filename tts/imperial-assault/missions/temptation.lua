@@ -46,17 +46,15 @@ IAMissions.temptation = {
     },
   },
 
-  -- heroActivations: the activation tokens each hero has, 1, or 2 in a two-hero party. FORMAT GAP: a mission cannot
-  -- read the party size, so Buddy sets ms.counters.heroActivations after IAMission.new.
-  counters = {pool=8, claimed=0, heroActivations=1},
+  -- heroActivations: the activation tokens each hero has, 1, or 2 in a two-hero party (IAMission.new(m, {heroes=n})).
+  counters = {pool=8, claimed=0, heroActivations={activations=1}},
 
   rules = {
     {id='inner-strength',
       text='Eight Rebel mission tokens in Diala\'s play area stand for her inner strength. Each status phase she discards one, then tests Insight and discards one more if she fails.'},
-    -- FORMAT GAP: s.allow names sides, not figures, so the tactics state can only refuse Imperial figures; Buddy must
-    -- also refuse every hero but Diala.
+    -- allow opens the door to Diala alone.
     {id='chamber-door-locked', kind='locked', to='all', doors={'chamber-door'}, except='diala',
-      allow={['chamber-door']={imperial=false}},
+      allow={['chamber-door']='diala'},
       text='The Holocron Chamber door is locked to every figure except Diala.'},
     {id='wounds-drain',
       text='When any hero is wounded, Diala discards one token for each activation token that hero has.'},

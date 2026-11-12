@@ -34,7 +34,7 @@ do -- the mission against its grid
   local s = G.setup
   eq(list(s.initial), 'eweb probeDroid trandoshan'); eq(list(s.reserved), 'atst ewebElite royalGuard stormtrooper'); eq(s.open, 4)
   eq(s.threatGain.threatLevel, 2); yes(s.optionalDeployment)
-  eq(G.counters.claimed, 0); eq(G.counters.disabled, 0); eq(G.supply, 12, 'twelve tokens set aside')
+  eq(G.counters.claimed.start, 0); eq(G.counters.claimed.max, 12, 'never more than the twelve in the supply'); eq(G.counters.disabled, 0); eq(G.supply, 12, 'twelve tokens set aside')
   local broken = K.copy(G); broken.scored = nil
   yes(M.validate(broken, T.UNITS), 'only a scored mission may end with no winner')
 end
@@ -47,8 +47,7 @@ do -- the rules
 end
 
 do -- the tactics engine sets it up; the AT-ST can come in at the yellow point
-  local s, skipped = K.tactics(G, grid)
-  eq(list(skipped), 'trandoshan', 'the Trandoshan Hunters wait for the tactics session')
+  local s = K.tactics(G, grid)
   yes(T.deploy(s, {id='atst', unit='atst', point='yellow'}), 'the AT-ST deploys at the yellow point')
   eq(T.check(s), nil)
 end

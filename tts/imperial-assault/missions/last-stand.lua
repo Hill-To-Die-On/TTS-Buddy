@@ -103,8 +103,8 @@ IAMissions['last-stand'] = {
       text='The first time a door to the Command Center opens: Darth Vader takes the field, the first and second doors shut, and the mission now ends when he falls.',
       effects={
         {kind='deploy', group='vader', to={point='red'}, text='Darth Vader deploys at the red point.'},
-        {kind='closeDoor', door='first-door', locked='all'},
-        {kind='closeDoor', door='second-door', locked='all'},
+        {kind='closeDoor', door='first-door', locked='all', restore=true},
+        {kind='closeDoor', door='second-door', locked='all', restore=true},
         {kind='enableRule', rule='vader-health'}, {kind='enableRule', rule='vader-acts-after-heroes'},
         {kind='enableRule', rule='vader-immune'}, {kind='enableRule', rule='vader-block'},
       }},

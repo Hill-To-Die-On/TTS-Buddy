@@ -76,6 +76,16 @@ local am = M.load(roomy)
 eq(#am.areas.hall, 2); eq(am.areas.nook[1].x, 4); eq(M.areaOf(am, 2, 1), 'hall'); eq(M.areaOf(am, 3, 1), nil)
 assert(mentions(problems(base{areas={hall={'9,9'}}}), 'area hall'), 'an area square off the map')
 assert(mentions(problems(base{areas={a={'1,1'}, b={'1,1'}}}), 'in two areas'), 'a square in two areas')
+-- A point may sit on terrain no figure can enter when it really does (a cannon on blocking ground, a walker's pad);
+-- interior squares are listed, by square or by area.
+assert(mentions(problems(base{points={{kind='entrance', at='1,1'}, {kind='token', id='cannon', at='2,2'}}}), 'blocking terrain'), 'not by accident')
+eq(#problems(base{points={{kind='entrance', at='1,1'}, {kind='token', id='cannon', at='2,2', onTerrain=true}}}), 0, 'but on purpose')
+assert(mentions(problems(base{points={{kind='entrance', at='2,2', onTerrain=true}}}), 'blocking'), 'never the entrance')
+local indoors = base{rows={'....', '....'}, areas={hall={'1,1', '2,1'}}, interior={'hall', '4,2'}}
+eq(#problems(indoors), 0)
+local im = M.load(indoors)
+assert(M.isInterior(im, 1, 1) and M.isInterior(im, 2, 1) and M.isInterior(im, 4, 2), 'the hall and 4,2 are interior'); assert(not M.isInterior(im, 3, 1))
+assert(mentions(problems(base{interior={'9,9'}}), 'interior 1'), 'an interior square off the map')
 print('Imperial Assault map format tests passed')
 
 -- Every map in the folder.

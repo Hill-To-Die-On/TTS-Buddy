@@ -32,9 +32,8 @@ do -- the rules
 end
 
 do -- the tactics engine sets it up
-  local s, skipped = K.tactics(I, grid, {sizes={nexu={1, 2}}})  -- lying north to south (see the mission's note)
+  local s = K.tactics(I, grid, {sizes={nexu={1, 2}, nexuElite={1, 2}}})  -- both lying north to south (see the mission's note)
   local nexu = s.figures['nexu-1']; eq(nexu.w, 1); eq(nexu.h, 2)
-  eq(list(skipped), 'nexuElite', 'the elite Nexu waits for the tactics session')
   eq(T.check(s), nil)
 end
 

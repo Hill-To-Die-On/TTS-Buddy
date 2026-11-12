@@ -104,7 +104,13 @@ end
 
 do -- the cannons: disabling one stops it firing; two disabled bring Divert Power and two red dice for the last
   local ms = M.new(I)
-  eq(#M.notify(ms, {on='interacted', target='cannon-red', result='fail', round=1}).events, 0, 'a failed test leaves it')
+  eq(ids(M.notify(ms, {on='interacted', target='cannon-red', result='fail', round=1}).events), 'cannon-red-strain', 'a failed test leaves it, with its strain')
+  eq(ms.counters['strain-red'], 0, 'no successes, no strain')
+  local ms2 = M.new(I)
+  M.notify(ms2, {on='interacted', target='cannon-yellow', result='fail', successes=1, round=1})
+  eq(ms2.counters['strain-yellow'], 1); yes(not ms2.tokens['cannon-yellow'].removed, 'one success is not enough')
+  local o2 = M.notify(ms2, {on='interacted', target='cannon-yellow', result='fail', successes=1, round=2})
+  yes(ms2.tokens['cannon-yellow'].removed, 'two failed attempts with a success each add up to the two needed')
   local out = M.notify(ms, {on='interacted', target='cannon-red', result='pass', round=1})
   eq(ids(out.events), 'cannon-red-disabled'); yes(ms.tokens['cannon-red'].removed); eq(ms.counters.cannons, 1)
   out = M.notify(ms, {on='endOfRound', round=1})

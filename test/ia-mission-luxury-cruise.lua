@@ -34,8 +34,7 @@ do -- the rules, with the FAQ's correction: doors locked to Rebel figures, which
 end
 
 do -- the tactics engine sets it up
-  local s, skipped = K.tactics(L, grid)
-  eq(list(skipped), '', 'every initial group is in the tactics engine')
+  local s = K.tactics(L, grid)
   eq(s.allow['west-door'].rebel, false, 'locked to the Rebels only')
   yes(T.deploy(s, {id='royalGuard', unit='royalGuard', point='green'}), 'the Royal Guards come in at the green point')
   eq(T.check(s), nil)

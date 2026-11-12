@@ -77,39 +77,39 @@ function K.point(grid, id)
   error('no point '..tostring(id)..' on '..grid.id)
 end
 
--- Sets the mission up in the tactics engine: a hero at the entrance (or extra Rebel groups given), and each initial
--- Imperial group on its starting squares. Units the tactics session has not added yet (IAMission.PENDING_UNITS) are
--- left out until they arrive; their names come back in skipped.
+-- Sets the mission up in the tactics engine: a hero at the entrance (the mission's required hero if it names one, or
+-- extra Rebel groups given), and each initial Imperial group on its starting squares, every one with its own unit.
 function K.tactics(m, grid, opts)
   opts = opts or {}
-  local groups, skipped = {}, {}
+  local groups = {}
   for _,g in ipairs(opts.rebels or {}) do groups[#groups+1] = g end
   if not opts.rebels then
     local map = IAMap.load(grid)
     local e = IAMap.pointsOf(map, 'entrance')[1]
-    groups[1] = {id='heroes', side='rebel', unit='fenn', figures={{id='fenn', at={e.x, e.y}}}}
+    local hero = opts.hero or (m.setup.requiredHeroes or {})[1] or 'fenn'
+    groups[1] = {id='heroes', side='rebel', unit=hero, figures={{id=hero, at={e.x, e.y}}}}
   end
   local seen = {}
   for _,g in ipairs(m.setup.initial) do
-    if T.UNITS[g] then
-      local figs = {}
-      local size = (opts.sizes or {})[g]
-      for i,at in ipairs((m.setup.positions or {})[g] or {}) do
-        figs[i] = {id=g..'-'..i, at=square(at), w=size and size[1], h=size and size[2]}
-      end
-      assert(#figs>0, g..' has starting squares')
-      local gid = seen[g] and g..'-2' or g
+    assert(T.UNITS[g], g..' is a unit of the roster')
+    if not seen[g] then
       seen[g] = true
-      groups[#groups+1] = {id=gid, side='imperial', unit=g, figures=figs}
-    else
-      skipped[#skipped+1] = g
+      local size = (opts.sizes or {})[g]
+      local groupsOf = IAMission.positionGroups((m.setup.positions or {})[g])
+      assert(#groupsOf>0, g..' has starting squares')
+      for gi,squares in ipairs(groupsOf) do
+        local gid = gi==1 and g or g..'-'..gi
+        local figs = {}
+        for i,at in ipairs(squares) do figs[i] = {id=gid..'-'..i, at=square(at), w=size and size[1], h=size and size[2]} end
+        groups[#groups+1] = {id=gid, side='imperial', unit=g, figures=figs}
+      end
     end
   end
   local allow = {}
   for _,r in ipairs(m.rules or {}) do for k,v in pairs(r.allow or {}) do allow[k] = v end end
   local s = T.new{map=grid, threat=m.setup.threat, threatLevel=m.setup.threatLevel, groups=groups, allow=allow}
   K.eq(T.check(s), nil, m.id..': a legal starting position')
-  return s, skipped
+  return s
 end
 
 -- Plays a list of facts through a fresh tracker and returns the tracker and the last result.

@@ -91,7 +91,9 @@ assert(said('Only the host'))
 press('Blue', 'Red: empty'); eq(st().seats[3].controller, 'person')
 press('Blue', 'Purple hero: none'); eq(st().seats[5].hero, 'diala')
 press('Blue', 'Purple hero: Diala'); eq(st().seats[5].hero, 'fenn')
-press('Blue', 'Purple hero: Fenn'); press('Blue', 'Purple hero: Gaarkhan'); eq(st().seats[5].hero, nil)
+-- On through the rest of the roster's heroes, and past the last one back to none.
+for _=1,30 do local h = st().seats[5].hero; if not h then break end; press('Blue', 'Purple hero: '..T.UNITS[h].name) end
+eq(st().seats[5].hero, nil, 'past the last hero, none again')
 local one = control('start', {seed=1})
 eq(one.result, 'applied', 'two heroes chosen')
 print('Imperial Assault agent seat tests passed')

@@ -70,7 +70,17 @@ Whether a figure may move or see diagonally past the corner of a wall is a rule,
 | `token` | A mission token; `colour` is neutral, red, blue, green or yellow, and `id` names it in the mission script. |
 | `objective` | Any other marked square a mission script names. |
 
+A point may sit on a square no figure can enter only when it really does, with `onTerrain=true` (a cannon on blocking ground, the four points on a walker's pad); never the entrance.
+
 `blocks=true` means the point's object also blocks movement into its square. By the Rules Reference, terminals, crates and tokens never block movement or sight, so the mark is only for an object a mission says blocks.
+
+## Interior spaces
+
+Optional `interior` lists the squares that are interior spaces (Massive figures cannot enter them in a campaign), each a square `'x,y'` or an area's name. `IAMap.isInterior(map, x, y)` tells.
+
+## Printed walls that block nothing
+
+When a mission says a printed wall blocks nothing, leave it out of `walls` and say why in the map's header and in a mission rule.
 
 ## Areas
 

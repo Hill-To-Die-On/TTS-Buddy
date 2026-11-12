@@ -81,9 +81,9 @@ IAMissions['a-new-threat'] = {
             effects={{kind='threat', amount=6}}},
           {id='probe-droids', text='Each Probe Droid may make 1 move and 1 attack.',
             effects={{kind='interrupt', actions={'move', 'attack'}, figure='each Probe Droid'}}},
-          -- Format gap: no way to name "the door that just opened" as a deploy destination; near names it in words.
+          -- near={fact='door'}: the door the fact that fired this event names (the one that just opened).
           {id='nexu', text='The reserved Nexu is placed on an interior space within 3 spaces of the opened door.',
-            effects={{kind='deploy', group='nexu', to={near='the opened door', within=3, interior=true}}}},
+            effects={{kind='deploy', group='nexu', to={near={fact='door'}, within=3, interior=true}}}},
         }},
       }},
     {id='revelation-red', when={on='interacted', match={kind='terminal', colour='red', result='pass'}},

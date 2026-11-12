@@ -57,21 +57,19 @@ do -- setup, as the guide lists it
   local c = M.rule(H, 'call-out'); eq(c.kind, 'interact'); eq(c.target, 'comlink'); eq(c.by, 'jyn')
 end
 
-do -- the tactics engine sets the mission up on its grid (Fenn stands in for Jyn and the Nexu for the elite one, until
-   -- the tactics session adds them)
+do -- the tactics engine sets the mission up on its grid, Jyn on her own square
   local groups = {
-    {id='jyn', side='rebel', unit='fenn', figures={{id='jyn', at=at('1,7')}}},
+    {id='jyn', side='rebel', unit='jyn', figures={{id='jyn', at=at(H.setup.heroStarts.jyn)}}},
     {id='hero-2', side='rebel', unit='diala', figures={{id='hero-2', at=at('1,3')}}},
   }
-  local standIn = {nexuElite='nexu'}
   for _,g in ipairs(H.setup.initial) do
     local figs = {}
     for i,sq in ipairs(H.setup.positions[g]) do figs[i] = {id=g..'-'..i, at=at(sq)} end
-    groups[#groups+1] = {id=g, side='imperial', unit=standIn[g] or g, figures=figs}
+    groups[#groups+1] = {id=g, side='imperial', unit=g, figures=figs}
   end
   local s = T.new{map=G, threat=0, threatLevel=H.setup.threatLevel, groups=groups, allow=M.rule(H, 'door-locked').allow}
   eq(T.check(s), nil, 'a legal starting position')
-  yes(T.deploy(s, {id='szark', unit='officer', point='yellow', figures=1, ready=true}), 'the yellow point takes a figure')
+  yes(T.deploy(s, {id='szark', unit='trandoshan', point='yellow', figures=1, ready=true}), 'Szark at the yellow point')
   eq(s.figures['szark-1'].x, 9); eq(s.figures['szark-1'].y, 7)
 end
 
@@ -97,12 +95,12 @@ do -- calling Szark out: the Gunfight, once
   eq(#out.events, 0, 'the Gunfight happens once')
 end
 
-do -- Szark's healing at the start of each round, after the Gunfight, as often as the Empire pays
+do -- Szark's healing each time he activates, after the Gunfight, as often as the Empire pays
   local ms = M.new(H)
-  eq(#M.notify(ms, {on='startOfRound', round=2}).events, 0, 'no healing before Szark is out')
+  eq(#M.notify(ms, {on='activationStarted', named='szark', round=2}).events, 0, 'no healing before Szark is out')
   M.notify(ms, {on='interacted', target='comlink', hero='jyn', round=2})
   for r=3,5 do
-    local out = M.notify(ms, {on='startOfRound', round=r})
+    local out = M.notify(ms, {on='activationStarted', named='szark', round=r})
     eq(ids(out.events), 'szark-recovers', 'round '..r)
     eq(#out.choices, 1); local c = out.choices[1]; eq(c.by, 'imperial'); eq(ids(c.options), 'heal pass')
     local got = M.choose(ms, c.ref, r==4 and 'pass' or 'heal')

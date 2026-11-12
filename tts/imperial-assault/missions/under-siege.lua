@@ -11,9 +11,8 @@ local function removeOptions()
   for _,door in ipairs(DOORS) do
     out[#out+1] = {id=door, text='Remove the '..door:gsub('%-door', '')..' door.', effects={
       {kind='removeDoor', door=door},
-      -- FAQ correction: every Rebel figure within 3 spaces, not only heroes. Format gap: no amount for "the damage a
-      -- roll shows", so the damage is an instruction inside the roll.
-      {kind='roll', dice={'red'}, effects={{kind='instruction',
+      -- FAQ correction: every Rebel figure within 3 spaces, not only heroes.
+      {kind='roll', dice={'red'}, effects={{kind='damage', amount={rolled='damage'}, within=3, of=door, target='each Rebel figure',
         text='Each Rebel figure (heroes and allies) within 3 spaces of the removed door suffers damage equal to the damage rolled.'}}},
     }}
   end
