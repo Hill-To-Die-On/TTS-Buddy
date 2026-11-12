@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { AgentClient, executeTransport, flammeRougeManifest, horrifiedManifest, loadAgentSource } from './agent.js';
+import { AgentClient, executeTransport, flammeRougeManifest, horrifiedManifest, imperialAssaultManifest, loadAgentSource } from './agent.js';
 import { luaString } from './lua.js';
 import { validateSnapshot } from './player.js';
 
@@ -39,6 +39,7 @@ const plain = (value, max) => String(value).replace(/[\u0000-\u001f\u007f]/g, ' 
 export const workshopAgents = [
   { game: 'flamme-rouge', manifest: flammeRougeManifest },
   { game: 'horrified', manifest: horrifiedManifest, protocol: 2 },
+  { game: 'imperial-assault', manifest: imperialAssaultManifest, protocol: 2 },
 ];
 const games = new Set(workshopAgents.map(entry => entry.game));
 
@@ -178,9 +179,9 @@ export class Recogniser {
   }
 }
 
-const titles = { 'flamme-rouge': 'Flamme Rouge', horrified: 'Horrified' };
+const titles = { 'flamme-rouge': 'Flamme Rouge', horrified: 'Horrified', 'imperial-assault': 'Imperial Assault' };
 
-const tables = 'Signal Run, or the Workshop game Flamme Rouge [ENG] [RUS] or Horrified - All Versions + Krampus Expansion - HD';
+const tables = 'Signal Run, or the Workshop game Flamme Rouge [ENG] [RUS], Horrified - All Versions + Krampus Expansion - HD or Imperial Assault 3D';
 
 export function recognitionMessage(result) {
   switch (result.reason) {

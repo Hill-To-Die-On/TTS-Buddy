@@ -61,3 +61,17 @@ Functions start a campaign, apply a mission's result, list the legal choices of 
 ## Progress
 
 Started 12 November 2026.
+
+**ia-agent: the table agent and Node side, built and tested offline (12 November 2026).**
+- **Agent:** `tts/imperial-assault/agent/` (`play.lua`, `table.lua`, `agent.lua`, `main.lua`) and `agent-files.json`, tested by `test/ia-agent-play.lua` and `test/ia-agent.lua` on a fake table. It sets up a mission from `missions/<id>.lua` and its grid, runs the tactics, reports facts to the mission tracker and carries out what fires, and keeps the Empire's secrets in Black's view alone.
+- **Node:** `src/imperial-assault.js`, with Imperial Assault's entries in `src/app.js`, `src/attach.js` and `src/multi-seat.js`. Tested by `test/imperial-assault.test.js` and `test/imperial-assault-app.test.js` against the real agent in Fengari.
+- **The map: Buddy's own grid, for now.** The mod's 3D Aftermath doesn't fit the Campaign Guide's layout under any turn, mirror or shift, so its squares can't serve line of sight. Buddy draws the guide's grid with vector lines where the mod's map table puts Aftermath, and puts its own pawns and blocks on it.
+  - It was meant to be decided by a live look at the mod's mission-load button. TTS wasn't running on the host this session, so that look is still owed.
+  - If the button's map does match, its placement goes in `IATable.LAYOUTS` and Buddy's lines can sit on the mod's tiles.
+- **For ia-player:** the agent calls `IAPlayer.choose(state, tracker, view)` when it is defined. `view.legal` lists the agent's choices: the tactics' own, plus `attackObject` and `decide` (the mission's decisions). The pick is offered as `suggested` in Black's view, and Node plays it. Add the player's files to `agent-files.json` before `agent.lua`.
+- **For ia-campaign:** Node imports `src/ia-campaign.js` if it exists and calls `createCampaign({memory, log})`. That returns `afterMission(result)`, giving Rebel-facing choices `{id, prompt, choices: [{id, label}]}` or null, and `answered({stage, choice, label})`. The result holds the mission, the winner, the ending, the round, the effects (mission card, credits, influence, xp), the heroes and the crates taken.
+- **For ia-tactics:**
+  - Attacking objects (terminals, a resealed door) is done in `play.lua` with surges spent automatically. It belongs in the tactics.
+  - `IATactics.check` refuses the tactics' own Self-Destruct pause (a pending end-of-round choice with no figure active).
+  - `s.allow[id]=false` locks a door to both sides, where Aftermath locks it to the Empire only (Project Memory contradictions).
+- **Still to do:** the live check of Aftermath's setup and one Imperial activation; the mod's tracker functions, called as Black, checked live.

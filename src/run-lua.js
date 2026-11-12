@@ -2,6 +2,7 @@ import {spawnSync} from 'node:child_process';
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {agentBundle} from './agent.js';
 
 // The Flamme Rouge table agent is tested as the single chunk Buddy's host sends to the game: the files listed in
 // tts/flamme-rouge/agent-files.json, read in order and joined with newlines.
@@ -13,6 +14,11 @@ writeFileSync(bundle, agentFiles.map(file => readFileSync(file, 'utf8')).join('\
 const horrifiedFiles = JSON.parse(readFileSync('tts/horrified/agent-files.json', 'utf8'));
 const horrifiedBundle = join(bundleDir, 'horrified-agent.lua');
 writeFileSync(horrifiedBundle, horrifiedFiles.map(file => readFileSync(file, 'utf8')).join('\n'));
+// The Imperial Assault table agent (protocol version 2). Its manifest is scoped: each file in a do block of its own
+// (src/agent.js, agentBundle).
+const iaManifest = JSON.parse(readFileSync('tts/imperial-assault/agent-files.json', 'utf8'));
+const iaBundle = join(bundleDir, 'imperial-assault-agent.lua');
+writeFileSync(iaBundle, agentBundle(iaManifest.files.map(file => readFileSync(file, 'utf8')), iaManifest.scoped === true));
 
 const suites = [
   ['test/rules.lua', 'Rule preview checks passed'],
@@ -38,6 +44,8 @@ const suites = [
   ['test/ia-missions.lua', 'Imperial Assault mission tests passed'],
   ['test/ia-campaign.lua', 'Imperial Assault campaign tests passed'],
   ['test/ia-tactics-skirmish.lua', '10 seeded Imperial Assault skirmishes passed'],
+  ['test/ia-agent-play.lua', 'Imperial Assault play tests passed'],
+  ['test/ia-agent.lua', 'Imperial Assault agent tests passed', [iaBundle]],
 ];
 let failed = false;
 for (const [file, marker, args = []] of suites) {

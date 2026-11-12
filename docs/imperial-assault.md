@@ -158,6 +158,22 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
   - Command, class and agenda cards.
   - Placing the grid on the TTS table. The mod's 3D Aftermath doesn't match the guide's layout under any rotation or offset, so the map has to be loaded once in TTS to find its door, terminals and crates.
 
+**The table agent and the Node side, 12 November 2026.** Built and tested offline. TTS wasn't running on the host, so the live check is still to do. The split of the work is in [the Core campaign plan](imperial-assault-campaign.md).
+- **Seats:** Black is Buddy, the Empire and games master, and can't be taken over. The Rebel seats are people, each with a hero: Fenn, Gaarkhan or Diala, the heroes the rules have so far.
+- **The map is Buddy's own grid.** It is drawn on the table where the mod puts Aftermath, with numbered columns and rows. Buddy puts its own pawns on it, and blocks for the terminals and crates. The mod's own 3D Aftermath isn't used, because its layout doesn't match the Campaign Guide's.
+- **Playing:**
+  - People move their hero's pawn, and Buddy reads where it was put down. Every choice is also a button on Buddy's board beside the map, and Done ends an activation.
+  - Dice are rolled in the rules logic and shown in chat and on the board.
+  - Threat, threat level and round follow on the mod's own trackers, through its Black-only controls.
+- **As games master** Buddy reports every fact to the mission tracker and carries out what fires:
+  - the reserves at Fortified, with the Empire choosing the E-Web's point;
+  - Lockdown's choice;
+  - the reinforcements in each status phase;
+  - the endings, said in our own short words.
+- **Secrets:** the Rebels never see the reserved groups, the mission's events before they fire, or the Empire's choices. Those are only in Black's view.
+- **The Imperial player** plays the first legal choice until ia-player's is in.
+- **After a mission** the result goes to the campaign stage, whose choices for the Rebels show on the board.
+
 ## Done means
 
 - The first mission played to its end with Buddy as the Empire and games master and a person as the Rebels, with every trigger firing at the right moment and the right side declared the winner.

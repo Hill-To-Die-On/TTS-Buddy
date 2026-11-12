@@ -159,7 +159,7 @@ test('an unknown table gets one clear message, no model start and no actions, an
   assert.equal(await run, 0);
   assert.equal(selected, false, 'no model is started before a supported table is found');
   assert.equal(lines.filter(line => /isn't one Buddy can play yet/.test(line)).length, 1);
-  assert.equal(handler.state.installs, 2, "each Workshop agent is tried once, not on every check");
+  assert.equal(handler.state.installs, 3, "each Workshop agent (Flamme Rouge, Horrified, Imperial Assault) is tried once, not on every check");
 });
 
 test('without a model or --baseline Buddy explains what to set, as before', async () => {

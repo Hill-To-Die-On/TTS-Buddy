@@ -1,0 +1,292 @@
+-- The Imperial Assault table: Buddy's own grid on the Imperial Assault 3D table, and its own pieces on it, kept in step
+-- with the play (tts/imperial-assault/agent/play.lua). The play is the authority; the table follows it.
+--
+-- Why Buddy's own grid: the mod's 3D Aftermath model does not match the Campaign Guide's layout under any turn, mirror
+-- or shift (maps/aftermath.lua, alignment), so its squares can't be trusted for line of sight. Buddy draws the guide's
+-- grid with vector lines (walls, blocking edges, the door, deployment points, difficult squares), labels its columns
+-- and rows, and puts plain markers of its own on it: a pawn for each figure, blocks for the terminals, crates and the
+-- door. Nothing of the mod's is moved; its own vector lines are kept and put back on cleanup. A layout says where the
+-- grid sits; LAYOUTS can later carry one lined up with a mod map, if a live load shows one matches.
+--
+-- The mod's trackers: threat, threat level and round are kept in step through its own global functions when they are
+-- there (ThreatAdd, ThreatSub, ThreatLevelAdd, EndofRound, read back with getThreat, getRound, getThreatLevel), called
+-- as the games master colour, Black. Each call is guarded; a table without them just shows Buddy's own numbers.
+IATable = IATable or {}
+local IT = IATable
+
+IT.LAYOUTS = {
+  aftermath = {origin={x=-1.5, z=5.5}, square=2.0, y=1.5, how='Buddy\'s own grid, centred where the mod\'s map table puts Aftermath', sure='medium'},
+}
+IT.NEAR = 0.35 -- in squares: a piece this close to its spot is left alone
+IT.READ = 0.45 -- in squares: a pawn this close to a square's centre is in that square
+IT.COLOURS = {rebel={0.25, 0.55, 1}, imperial={0.85, 0.85, 0.85}, wall={0.85, 0.2, 0.15}, blocked={1, 0.55, 0.1},
+  impassable={0.9, 0.9, 0.2}, door={0.6, 0.35, 0.15}, floor={0.35, 0.35, 0.35}, difficult={0.3, 0.75, 0.3},
+  green={0.2, 0.8, 0.2}, yellow={0.95, 0.85, 0.1}, red={0.9, 0.15, 0.15}, entrance={0.25, 0.55, 1},
+  terminal={0.2, 0.7, 0.95}, crate={0.55, 0.35, 0.15}}
+
+local function layoutFor(p) return IT.LAYOUTS[p.mission.map.grid] or IT.LAYOUTS.aftermath end
+IT.layoutFor = layoutFor
+local function gridOf(p) return IAMap.maps[p.mission.map.grid] end
+local function size(grid) return #grid.rows[1], #grid.rows end
+
+-- Squares and the table -------------------------------------------------------------------------------------------
+-- Square (x, y) of a w by h grid: x runs east (+x on the table), y south (-z), so north is towards the Rebels.
+function IT.corner(L, grid, cx, cy)
+  local W, H = size(grid)
+  return {x=L.origin.x+(cx-W/2)*L.square, y=L.y, z=L.origin.z+(H/2-cy)*L.square}
+end
+function IT.centre(L, grid, x, y, w, h)
+  w, h = w or 1, h or 1
+  local a = IT.corner(L, grid, x-1, y-1)
+  local b = IT.corner(L, grid, x-1+w, y-1+h)
+  return {x=(a.x+b.x)/2, y=L.y, z=(a.z+b.z)/2}
+end
+-- The square a table position is in, if it is clearly in one.
+function IT.squareAt(L, grid, pos)
+  local W, H = size(grid)
+  local fx = (pos.x-L.origin.x)/L.square+W/2
+  local fy = H/2-(pos.z-L.origin.z)/L.square
+  local x, y = math.floor(fx)+1, math.floor(fy)+1
+  if x<1 or y<1 or x>W or y>H then return nil end
+  local dx, dy = fx-(x-0.5), fy-(y-0.5)
+  if math.abs(dx)>IT.READ or math.abs(dy)>IT.READ then return nil end
+  return x, y
+end
+
+-- The grid, drawn ------------------------------------------------------------------------------------------------
+local function line(a, b, colour, thickness) return {points={{a.x, a.y+0.02, a.z}, {b.x, b.y+0.02, b.z}}, color=colour, thickness=thickness or 0.05} end
+local function edgeLine(L, grid, at, colour, thickness)
+  local x, y, side = string.match(at, '^(%d+),(%d+)%s+([NESW])$')
+  x, y = tonumber(x), tonumber(y)
+  local a, b
+  if side=='N' then a, b = {x-1, y-1}, {x, y-1}
+  elseif side=='S' then a, b = {x-1, y}, {x, y}
+  elseif side=='W' then a, b = {x-1, y-1}, {x-1, y}
+  else a, b = {x, y-1}, {x, y} end
+  return line(IT.corner(L, grid, a[1], a[2]), IT.corner(L, grid, b[1], b[2]), colour, thickness)
+end
+local function squareOutline(L, grid, x, y, colour, inset, thickness)
+  local i = inset or 0
+  local c = {IT.corner(L, grid, x-1+i, y-1+i), IT.corner(L, grid, x-i, y-1+i), IT.corner(L, grid, x-i, y-i), IT.corner(L, grid, x-1+i, y-i)}
+  local out = {}
+  for k=1,4 do out[#out+1] = line(c[k], c[k%4+1], colour, thickness) end
+  return out
+end
+
+-- Every line of the grid: square edges, then walls, blocking and impassable edges, the door, points and terrain.
+function IT.gridLines(p, doorsOpen)
+  local L, grid = layoutFor(p), gridOf(p)
+  local C = IT.COLOURS
+  local out = {}
+  local function add(list) for _,l in ipairs(list) do out[#out+1] = l end end
+  local W, H = size(grid)
+  local function open(x, y) local row = grid.rows[y]; local c = row and row:sub(x, x); return c~=nil and c~='' and c~='#' end
+  for y=1,H do for x=1,W do
+    if open(x, y) then
+      -- Each square's north and west edge, and the south and east ones on its far side when nothing is there.
+      out[#out+1] = edgeLine(L, grid, x..','..y..' N', open(x, y-1) and C.floor or C.wall, open(x, y-1) and 0.03 or 0.12)
+      out[#out+1] = edgeLine(L, grid, x..','..y..' W', open(x-1, y) and C.floor or C.wall, open(x-1, y) and 0.03 or 0.12)
+      if not open(x, y+1) then out[#out+1] = edgeLine(L, grid, x..','..y..' S', C.wall, 0.12) end
+      if not open(x+1, y) then out[#out+1] = edgeLine(L, grid, x..','..y..' E', C.wall, 0.12) end
+      if grid.rows[y]:sub(x, x)=='d' then add(squareOutline(L, grid, x, y, C.difficult, 0.2, 0.05)) end
+    end
+  end end
+  for _,at in ipairs(grid.walls or {}) do out[#out+1] = edgeLine(L, grid, at, C.wall, 0.12) end
+  for _,at in ipairs(grid.blocked or {}) do out[#out+1] = edgeLine(L, grid, at, C.blocked, 0.12) end
+  for _,at in ipairs(grid.impassable or {}) do out[#out+1] = edgeLine(L, grid, at, C.impassable, 0.12) end
+  for _,d in ipairs(grid.doors or {}) do
+    if not (doorsOpen and doorsOpen[d.id]) then
+      for _,at in ipairs(type(d.at)=='table' and d.at or {d.at}) do out[#out+1] = edgeLine(L, grid, at, C.door, 0.2) end
+    end
+  end
+  for _,pt in ipairs(p.mission.map.points or {}) do
+    local x, y = string.match(pt.at, '^(%d+),(%d+)$')
+    local colour = C[pt.colour or pt.kind] or C.floor
+    local live = p.points[pt.id]==nil or p.points[pt.id].active
+    if live then add(squareOutline(L, grid, tonumber(x), tonumber(y), colour, 0.08, 0.08)) end
+  end
+  return out
+end
+
+-- The pieces ------------------------------------------------------------------------------------------------------
+local function spawn(spec)
+  if not spawnObject then return nil end
+  local ok, obj = pcall(spawnObject, spec)
+  if ok then return obj end
+end
+local function setup(obj, name, description, tint)
+  if not obj then return end
+  pcall(function() obj.setName(name) end)
+  if description then pcall(function() obj.setDescription(description) end) end
+  if tint then pcall(function() obj.setColorTint(tint) end) end
+end
+local function dist(a, b) return math.sqrt((a.x-b.x)^2+(a.z-b.z)^2) end
+
+-- What Buddy put on the table: st.pieces[key] = guid. Keys: 'figure:<id>', 'object:<id>', 'label:<n>'.
+local function piece(st, T, k) local g = st.pieces[k]; return g and T.get(g) end
+
+local function figureText(p, f)
+  local parts = {}
+  local health = IATactics.stat(f, 'health')
+  parts[#parts+1] = f.damage..' of '..health..' damage'
+  if f.unit.hero then parts[#parts+1] = f.strain..' strain'; if f.wounded then parts[#parts+1] = 'wounded' end end
+  local conds = {}
+  for c in pairs(f.conditions) do conds[#conds+1] = c end
+  table.sort(conds)
+  if #conds>0 then parts[#parts+1] = table.concat(conds, ', ') end
+  return table.concat(parts, '; ')
+end
+
+-- Moves, adds and removes Buddy's pieces to match the play. Returns how many changed.
+function IT.sync(st, T, p)
+  local L, grid = layoutFor(p), gridOf(p)
+  local s = p.s
+  local changed = 0
+  local function place(k, pos, make, name, description, tint)
+    local obj = piece(st, T, k)
+    if not obj then
+      obj = make(pos)
+      if obj then st.pieces[k] = obj.getGUID(); changed = changed+1 end
+    elseif T.settled(obj) and dist(T.position(obj), pos)>IT.NEAR*L.square then
+      -- A piece someone is holding is left alone until they put it down.
+      T.move(obj, pos); changed = changed+1
+    end
+    if obj then
+      local said = st.labels[k]
+      local now = name..'|'..(description or '')
+      if said~=now then setup(obj, name, description, tint); st.labels[k] = now end
+    end
+    return obj
+  end
+  local function drop(k)
+    local obj = piece(st, T, k)
+    if obj then pcall(function() obj.destruct() end); changed = changed+1 end
+    st.pieces[k] = nil; st.labels[k] = nil
+  end
+  for _,id in ipairs(s.order) do
+    local f = s.figures[id]
+    local k = 'figure:'..id
+    if f.alive then
+      local pos = IT.centre(L, grid, f.x, f.y, f.w, f.h)
+      pos.y = L.y+0.5
+      local big = f.w>1 or f.h>1
+      place(k, pos, function(at)
+        return spawn({type=big and 'BlockSquare' or 'PlayerPawn', position=at, rotation={x=0, y=180, z=0},
+          scale=big and {x=f.w*L.square*0.4, y=0.4, z=f.h*L.square*0.4} or {x=L.square*0.45, y=L.square*0.45, z=L.square*0.45}})
+      end, IAPlay.figureName(p, id), figureText(p, f), IT.COLOURS[f.side])
+    else drop(k) end
+  end
+  for _,id in ipairs(p.objectOrder) do
+    local ob = p.objects[id]
+    local k = 'object:'..id
+    local gone = ob.destroyed or (ob.kind=='door' and s.doors[id] and s.doors[id].open)
+    if ob.kind=='door' or not ob.x then
+      -- The door is drawn as a line; it has no block of its own.
+    elseif gone then drop(k)
+    else
+      local pos = IT.centre(L, grid, ob.x, ob.y)
+      pos.y = L.y+0.3
+      local left = ob.attackable and (ob.attackable.health-ob.damage)..' of '..ob.attackable.health..' health' or nil
+      place(k, pos, function(at)
+        return spawn({type='BlockSquare', position=at, scale={x=L.square*0.25, y=0.25, z=L.square*0.25}})
+      end, IAPlay.objectName(p, id), left, IT.COLOURS[ob.kind] or IT.COLOURS.floor)
+    end
+  end
+  -- The grid's lines, redrawn when a door or point changes.
+  local doors = {}
+  for id,d in pairs(s.doors) do if d.open then doors[id] = true end end
+  local active = {}
+  for id,pt in pairs(p.points) do if pt.active then active[#active+1] = id end end
+  table.sort(active)
+  local doorKeys = {} for id in pairs(doors) do doorKeys[#doorKeys+1] = id end
+  table.sort(doorKeys)
+  local sig = table.concat(doorKeys, ',')..'|'..table.concat(active, ',')
+  if st.linesSig~=sig then
+    if st.modLines==nil then st.modLines = T.existingLines() end
+    local all = {}
+    for _,l in ipairs(st.modLines) do all[#all+1] = l end
+    for _,l in ipairs(IT.gridLines(p, doors)) do all[#all+1] = l end
+    T.lines(all)
+    st.linesSig = sig
+    changed = changed+1
+  end
+  -- Column and row numbers along the north and west edges.
+  if not st.labelled then
+    st.labelled = true
+    local W, H = size(grid)
+    local n = 0
+    local function text(pos, value)
+      n = n+1
+      local obj = spawn({type='3DText', position=pos, rotation={x=90, y=180, z=0}})
+      if obj then
+        pcall(function() obj.TextTool.setValue(value) end)
+        pcall(function() obj.TextTool.setFontSize(48) end)
+        st.pieces['label:'..n] = obj.getGUID()
+      end
+    end
+    for x=1,W do local c = IT.centre(L, grid, x, 1); text({x=c.x, y=L.y, z=c.z+L.square*0.85}, tostring(x)) end
+    for y=1,H do local c = IT.centre(L, grid, 1, y); text({x=c.x-L.square*0.85, y=L.y, z=c.z}, tostring(y)) end
+  end
+  return changed
+end
+
+-- Takes every piece of Buddy's off the table and puts the mod's own lines back.
+function IT.clear(st, T)
+  for k,g in pairs(st.pieces) do
+    local obj = T.get(g)
+    if obj then pcall(function() obj.destruct() end) end
+  end
+  st.pieces, st.labels, st.labelled, st.linesSig = {}, {}, false, nil
+  if st.modLines then T.lines(st.modLines); st.modLines = nil end
+end
+
+-- Reading a person's move: the square a figure's pawn now stands in, if it is at rest and clearly in one.
+function IT.readFigure(st, T, p, id)
+  local obj = piece(st, T, 'figure:'..id)
+  if not obj or not T.settled(obj) then return nil end
+  return IT.squareAt(layoutFor(p), gridOf(p), T.position(obj))
+end
+
+-- The mod's trackers --------------------------------------------------------------------------------------------------
+-- The games master's colour as the mod's controls see a clicking player.
+IT.BLACK = {color='Black', steam_name='Buddy', host=false, admin=true}
+local function call(name, ...)
+  local f = _G and _G[name]
+  if type(f)~='function' then return false end
+  local ok, out = pcall(f, ...)
+  if ok then return true, out end
+  return false
+end
+IT.callMod = call
+local function read(name)
+  local ok, v = call(name)
+  if ok and type(v)=='number' then return v end
+  return nil
+end
+
+-- Brings the mod's threat, threat level and round to the play's. Each loop is bounded, so a function that does
+-- nothing (or something else) can't hang the table. Returns what it did, for the tests and the notes.
+function IT.syncTrackers(st, T, p)
+  if st.trackers==false then return {} end
+  local s = p.s
+  local did = {}
+  local round = read('getRound')
+  if round and round<s.round then
+    for _=1,math.min(20, s.round-round) do if call('EndofRound', IT.BLACK) then did[#did+1] = 'EndofRound' end end
+  end
+  local level = read('getThreatLevel')
+  if level and s.threatLevel and level~=s.threatLevel then
+    for _=1,5 do
+      if read('getThreatLevel')==s.threatLevel then break end
+      if call('ThreatLevelAdd', IT.BLACK) then did[#did+1] = 'ThreatLevelAdd' end
+    end
+  end
+  for _=1,25 do
+    local threat = read('getThreat')
+    if not threat or threat==(s.threat or 0) then break end
+    local name = threat<(s.threat or 0) and 'ThreatAdd' or 'ThreatSub'
+    if not call(name, IT.BLACK) then break end
+    did[#did+1] = name
+  end
+  return did
+end
