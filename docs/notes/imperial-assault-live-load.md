@@ -42,7 +42,15 @@ Aftermath's tile models are not cached, and the Learn to Play's map diagram is v
 
 Done meanwhile: `maps/FORMAT.md` and `IAMap` now take impassable edges and doors wider than one square, as the tactics engine asked, with tests.
 
-**Needs The User:** draw the Aftermath story card and press its button once. The tile meshes then cache and the grid can be read offline.
+**The User's own library** (`X:\OneDrive\Games\Board Games\Star Wars Imperial Assault\`) was checked too:
+- `Maps/Combined_IA_Map_Sheets/Core/Core_1.pdf` and `Core_2.pdf` are each one 300 DPI image (31,510 and 21,006 by 7,200 pixels). They show the ten Core-product skirmish maps, assembled with tile seams removed: Mos Eisley Outskirts, Moisture Farm, Massassi Ruins, Corellian Underground, Imperial Labour Camp, Geonosis Foundry, Endor Wilderness, Imperial Research Lab, Kuat Space Station and Ord Mantell Junkyard.
+- They are not loose numbered tiles, and neither is anything else in the library: `ia_skirmish_maps.json` lists names and image paths only.
+- So they can't give Aftermath's grid. They will serve line-of-sight tests on skirmish maps later.
+- Two small previews and an index are in the library's `TTS Buddy` folder.
+
+The mod's Aftermath tiles use a handful of shared, generic meshes, with each tile's own art on top. For example, Core 22 and Core 23 share one mesh, and Core 18, 35 and 39 share another. None of those meshes, and none of the art, is cached.
+
+**Needs The User:** draw the Aftermath story card and press its button once. The tile meshes and art then cache, and the grid can be read offline. Alternatively, take the flat Aftermath image (`6f1cdc`) out of the Maps bag once.
 
 ## 4. The rule readings
 
@@ -99,5 +107,5 @@ Still open:
 ## What needs The User
 
 1. Switch the Learn to Play PDF on the table to its Rules Reference Guide state once, to cache it, and Legends of the Alliance too if wanted. That settles the open readings.
-2. Draw the Aftermath story card and press its button once, to cache the map and tile models. Then the grid can be read offline.
+2. Draw the Aftermath story card and press its button once, to cache the map and tile models. Then the grid can be read offline. The User's own library has no numbered tiles or campaign map, so this is still needed.
 3. Optionally, take out the three heroes' class decks once, to cache the starting weapons.
