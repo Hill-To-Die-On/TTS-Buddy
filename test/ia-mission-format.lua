@@ -57,7 +57,7 @@ local base = {
 
 do -- the fixture is a sound mission; mission figures may use units the tactics session has yet to add
   eq(M.validate(base, T.UNITS), nil)
-  eq(M.unitIds(T.UNITS).trandoshan, 'pending'); eq(M.unitIds(T.UNITS).stormtrooper, true)
+  eq(M.unitIds(T.UNITS).trandoshan, true, 'the Core roster is all in IATactics.UNITS'); eq(M.unitIds(T.UNITS).stormtrooper, true)
 end
 
 do -- the checker's refusals

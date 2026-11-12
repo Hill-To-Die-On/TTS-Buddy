@@ -44,9 +44,9 @@ local CARDS = {
     surges={'stun true', 'damage 2'}, abilities={'sentinel', 'forward-vengeance'}, traits='guardian brawler', elite=true},
   royalGuardChampion = {unique=true, figures=1, cost=15, health=13, speed=6, defence='black white', type='melee', dice='red green yellow',
     surges={'bleed true', 'pierce 2', 'damage 2'}, abilities={'brutality', 'executor'}, traits='guardian brawler', elite=true},
-  generalWeiss = {unique=true, figures=1, cost=16, health=15, speed=4, defence='black black', type='ranged', pool='3 max 2', accuracy=2,
+  weiss = {unique=true, figures=1, cost=16, health=15, speed=4, defence='black black', type='ranged', pool='3 max 2', accuracy=2,
     surges={'2: blast 3', 'pierce 2'}, abilities={'massive', 'generals-orders', 'epic-arsenal'}, traits='vehicle leader heavy-weapon', elite=true, massive=true},
-  darthVader = {unique=true, figures=1, cost=18, health=16, speed=4, defence='black black', type='melee', dice='red red yellow',
+  vader = {unique=true, figures=1, cost=18, health=16, speed=4, defence='black black', type='melee', dice='red red yellow',
     surges={'pierce 3', 'damage 2'}, abilities={'brutality', 'force-choke', 'foresight'}, traits='force-user leader brawler', elite=true},
   nexuElite = {figures=1, cost=6, health=8, speed=6, defence='white', type='melee', dice='red green', bleed=true, cleave=2,
     surges={'damage 2'}, abilities={'pounce', 'cunning', 'non-sentient'}, traits='creature brawler', mobile=true, elite=true},
@@ -157,6 +157,12 @@ do -- every card-read unit matches its card, and says so
   yes(T.ability(s.figures.g, 'disabling-shot'), 'healthy, Gideon has Disabling Shot')
   s.figures.g.wounded = true
   eq(T.ability(s.figures.g, 'disabling-shot'), nil, 'wounded, he does not'); yes(T.ability(s.figures.g, 'command'), 'but keeps Command')
+end
+
+-- The ids the mission data uses for the Core roster (missions/mission.lua listed them as pending until they were here).
+do
+  for _,id in ipairs({'royalGuardElite', 'royalGuardChampion', 'nexuElite', 'trandoshan', 'trandoshanElite', 'ig88', 'weiss', 'vader',
+    'jyn', 'mak', 'gideon', 'han', 'luke', 'chewbacca', 'rebelTrooper', 'rebelSaboteur'}) do yes(T.UNITS[id], id..' is in IATactics.UNITS') end
 end
 
 -- A figure 'a' at (1,1) with unit ua attacks 't' at (x,1) with unit ut, in a 7 by 3 room.

@@ -100,8 +100,7 @@ M.PREDICATES = {fired=true, notFired=true, flag=true, notFlag=true, counter=true
 
 -- Units the Core missions deploy that IATactics.UNITS does not have yet (the tactics session is adding them). A
 -- mission may name them; validate against UNITS plus this list until they arrive.
-M.PENDING_UNITS = {'royalGuardElite', 'royalGuardChampion', 'nexuElite', 'trandoshan', 'trandoshanElite',
-  'weiss', 'vader', 'ig88', 'jyn', 'mak', 'gideon', 'han', 'luke', 'chewbacca', 'rebelTrooper', 'rebelSaboteur'}
+M.PENDING_UNITS = {}
 function M.unitIds(units)
   local out = {}
   for id in pairs(units or {}) do out[id] = true end

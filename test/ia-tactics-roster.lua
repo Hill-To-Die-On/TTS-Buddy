@@ -121,7 +121,7 @@ do -- Priority Target (Elite Rebel Saboteur): figures do not block its line of s
   eq(T.sight(f, 'a', 't'), false, 'the regular Saboteur cannot')
 end
 do -- Epic Arsenal (General Weiss): any 3 attack dice, no more than 2 of one colour; Arsenal (IG-88): any 2
-  local s = game(line(6, 2), {fig('w','imperial',1,1,U.generalWeiss), fig('t','rebel',5,1,TARGET)}, {initiative='imperial'})
+  local s = game(line(6, 2), {fig('w','imperial',1,1,U.weiss), fig('t','rebel',5,1,TARGET)}, {initiative='imperial'})
   activate(s, 'w')
   local pools = {}
   for _,o in ipairs(T.legal(s)) do if o.type=='attack' and o.target=='t' then pools[o.pool] = true end end
@@ -163,14 +163,14 @@ end
 
 -- Special actions -----------------------------------------------------------------------------------------------------
 do -- Force Choke (Darth Vader): a hostile figure in sight suffers 2 damage and 1 strain
-  local s = game(line(5), {fig('v','imperial',1,1,U.darthVader), fig('h','rebel',4,1,HERO), fig('x','rebel',5,1,HERO)}, {initiative='imperial'})
+  local s = game(line(5), {fig('v','imperial',1,1,U.vader), fig('h','rebel',4,1,HERO), fig('x','rebel',5,1,HERO)}, {initiative='imperial'})
   activate(s, 'v')
   eq(find(T.legal(s), 'special', 'target', 'x'), nil, 'not out of sight')
   must(T.act(s, {type='special', ability='force-choke', target='h'}))
   eq(s.figures.h.damage, 2); eq(s.figures.h.strain, 1)
 end
 do -- Brutality (Darth Vader, Royal Guard Champion): two attacks, each at a different target
-  local s = game(line(4, 2), {fig('v','imperial',1,1,U.darthVader), fig('a','rebel',2,1,TARGET), fig('b','rebel',2,2,TARGET)}, {initiative='imperial'})
+  local s = game(line(4, 2), {fig('v','imperial',1,1,U.vader), fig('a','rebel',2,1,TARGET), fig('b','rebel',2,2,TARGET)}, {initiative='imperial'})
   activate(s, 'v'); must(T.act(s, {type='special', ability='brutality'}))
   eq(s.pending.kind, 'followAttack')
   must(T.act(s, {type='followAttack', target='a'}, {random=script({1, 1, 3, 6})})); settle(s)
@@ -209,7 +209,7 @@ do -- Command (Gideon): 2 strain; another friendly figure within 3 spaces may in
   eq(s.figures.g.strain, 2); yes(find(T.legal(s), 'ordered', 'target', 'e'), 'may attack'); yes(find(T.legal(s), 'ordered', 'to', '4,1'), 'or move')
 end
 do -- General's Orders (General Weiss): up to 2 other friendly figures may each interrupt to move
-  local s = game(line(8, 4), {fig('w','imperial',1,1,U.generalWeiss), fig('a','imperial',4,1,U.stormtrooper), fig('b','imperial',4,3,U.stormtrooper), fig('h','rebel',8,4,TARGET)}, {initiative='imperial'})
+  local s = game(line(8, 4), {fig('w','imperial',1,1,U.weiss), fig('a','imperial',4,1,U.stormtrooper), fig('b','imperial',4,3,U.stormtrooper), fig('h','rebel',8,4,TARGET)}, {initiative='imperial'})
   activate(s, 'w')
   local both = find(T.legal(s), 'special', 'target2', 'b')
   yes(both and both.target=='a', 'two figures at once'); must(T.act(s, both))
@@ -277,8 +277,8 @@ do
       group('luke', 'rebel', 'luke', {{1,8}}), group('han', 'rebel', 'han', {{2,8}}), group('chewie', 'rebel', 'chewbacca', {{3,9}}),
       group('gideon', 'rebel', 'gideon', {{1,10}}), group('jyn', 'rebel', 'jyn', {{2,10}}), group('mak', 'rebel', 'mak', {{3,10}}),
       group('troopers', 'rebel', 'rebelTrooperElite', {{4,10}, {5,10}, {4,9}}), group('saboteurs', 'rebel', 'rebelSaboteurElite', {{5,9}, {1,9}}),
-      group('vader', 'imperial', 'darthVader', {{11,1}}), group('champion', 'imperial', 'royalGuardChampion', {{12,2}}),
-      group('weiss', 'imperial', 'generalWeiss', {{9,1}}), group('ig88', 'imperial', 'ig88', {{12,4}}),
+      group('vader', 'imperial', 'vader', {{11,1}}), group('champion', 'imperial', 'royalGuardChampion', {{12,2}}),
+      group('weiss', 'imperial', 'weiss', {{9,1}}), group('ig88', 'imperial', 'ig88', {{12,4}}),
       group('hunters', 'imperial', 'trandoshanElite', {{11,3}, {12,3}}), group('guards', 'imperial', 'royalGuardElite', {{10,3}, {11,4}}),
       group('nexu', 'imperial', 'nexuElite', {{7,1}}), group('officer', 'imperial', 'officerElite', {{12,1}}),
     }}
