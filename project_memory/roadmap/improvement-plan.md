@@ -76,6 +76,7 @@ The private 0.1.0 ZIP contains the exact runtime and save that finished a script
 - [x] Imperial Assault · Choose the mod and plan Buddy as the Imperial player and campaign games master: mission rules, trigger points, both sides' win conditions, and running every Imperial unit. #post-mvp <!-- rm:imperial-assault-plan -->
 - [ ] Imperial Assault · Survey the mod live and draft the rules, the first mission's map grid and mission script. #post-mvp <!-- rm:imperial-assault-first-mission -->
 - [ ] Imperial Assault · Play the first mission with Buddy as the Empire and games master, then carry the campaign to a second mission. #post-mvp <!-- rm:imperial-assault-campaign -->
+- [ ] Imperial Assault · Make the Core campaign ready to test: every mission drafted, the stage between missions, Buddy's Imperial player and the live table agent, with a whole campaign played offline ([plan](../../docs/imperial-assault-campaign.md)). #post-mvp <!-- rm:imperial-assault-core-ready -->
 - [ ] Models · Let thinking models answer, then benchmark larger models. #post-mvp <!-- rm:thinking-models -->
 - [ ] Models · Give each game its own start-up sample turns and a list of models that pass its benchmark. #post-mvp <!-- rm:per-game-sample-turns -->
 - [x] Assistants · Build the local tools for a desktop assistant on the player's subscription (Claude, ChatGPT) to play as Buddy, with the same restricted question a local model gets. Tested with fakes only. #post-mvp <!-- rm:assistant-brain-tools -->
