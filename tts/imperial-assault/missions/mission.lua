@@ -1,52 +1,206 @@
 -- Imperial Assault missions: the checker and event tracker for Buddy's mission format (missions/FORMAT.md). Pure Lua
 -- with no Tabletop Simulator calls, Lua 5.2 compatible.
 --
--- IAMission.validate(m, units) -> nil, or a message saying what is wrong. units (optional) is IATactics.UNITS.
--- IAMission.rule(m, id)        -> the mission rule with that id.
--- IAMission.new(m)             -> a tracker for one play of the mission.
--- IAMission.notify(ms, fact)   -> {events={{id=, effects=}...}, ending={id=, winner=, effects=} or nil}
---   Facts are what happened at the table, each with the round it happened in:
---     {on='doorOpened', door=id, round=n}   {on='destroyed', object=id, round=n}
---     {on='endOfRound', round=n}            {on='heroesWounded', round=n}   (every hero is wounded)
---   An event fires once, the first time its condition holds; the first ending whose condition holds ends the mission.
---   The tracker only says what the mission does; the caller (Buddy as games master) carries the effects out.
+-- IAMission.validate(m, units, grid) -> nil, or a message saying what is wrong. units (optional) is a table of known
+--   unit ids (IATactics.UNITS, or that plus IAMission.PENDING_UNITS); grid (optional) is the mission's map definition.
+-- IAMission.rule(m, id)              -> the mission rule with that id.
+-- IAMission.new(m, opts)             -> a tracker for one play. opts.threatLevel (default setup.threatLevel).
+-- IAMission.notify(ms, fact)         -> {events={{id=, text=, effects=}...}, choices={...}, ending=, tie=}
+-- IAMission.choose(ms, ref, option)  -> the same shape, after the side that chooses picks an option of a choice.
+-- IAMission.endWith(ms, endingId)    -> the ending, when two endings held at once and the tie-breaker picked one.
+-- IAMission.amount(ms, v)            -> a number: v itself, or {threatLevel=k, plus=c} worked out for this play.
+-- IAMission.holds(ms, predicate)     -> whether a state predicate holds now.
+-- IAMission.squaresFor(m, to, grid)  -> the squares a deploy destination allows.
+--
+-- Facts are what happened at the table, reported by Buddy as games master, each with the round it happened in. The
+-- tracker keeps the mission's own state (counters, flags, tokens, doors, points, rules switched on or off), applies
+-- the effects that change that state, and hands every effect back for Buddy to carry out on the table.
 IAMission = IAMission or {}
 local M = IAMission
 
-local EFFECTS = {deploy=true, setHealth=true, closeDoor=true, attackable=true, activatePoint=true, choose=true,
-  missionCard=true, credits=true, influence=true, xp=true}
-local CONDITIONS = {doorOpened=true, destroyed=true, endOfRound=true, heroesWounded=true}
 local SIDES = {rebel=true, imperial=true}
 local DASH = '\226\128\148'
 
-local function each(list, fn) for i,v in ipairs(list or {}) do local why = fn(v, i); if why then return why end end end
+-- Facts the tracker understands, with the fields a condition may match on.
+M.FACTS = {
+  doorOpened = {'door', 'by'}, doorClosed = {'door'},
+  destroyed = {'object', 'kind', 'by'},
+  startOfRound = {}, endOfRound = {},
+  heroesWounded = {}, heroesWithdrawn = {}, heroWounded = {'hero'}, heroWithdrawn = {'hero'},
+  defeated = {'figure', 'group', 'unit', 'side', 'named', 'times'},
+  escaped = {'figure', 'group', 'unit', 'side', 'named'},
+  interacted = {'target', 'kind', 'colour', 'figure', 'hero', 'side', 'attribute', 'result'},
+  tested = {'figure', 'hero', 'attribute', 'result', 'target'},
+  tokenRevealed = {'token', 'colour', 'kind', 'by'},
+  tokenTaken = {'token', 'colour', 'kind', 'figure', 'side'},
+  tokenDropped = {'token', 'colour', 'kind', 'figure'},
+  tokenDelivered = {'token', 'colour', 'kind', 'figure', 'to'},
+  entered = {'area', 'point', 'figure', 'side', 'named', 'hero'},
+  deployed = {'group', 'named', 'side'},
+  damaged = {'figure', 'named', 'amount', 'target'},
+  secured = {'target', 'kind', 'colour', 'side'},
+  activationEnded = {'figure', 'group', 'side', 'hero'},
+  heroesAt = {'target', 'kind', 'colour'},   -- every hero is on or next to the named token, point or area
+}
 
-local function checkCondition(c, where)
-  if type(c)~='table' then return where..': no condition' end
-  if c.any then return each(c.any, function(x, i) return checkCondition(x, where..' any '..i) end) end
-  if not CONDITIONS[c.on] then return where..': unknown condition '..tostring(c.on) end
-  if c.sameRoundAs then return checkCondition(c.sameRoundAs, where..' same round as') end
+-- Effects, with the fields each must have. state=true marks those the tracker applies to its own state.
+M.EFFECTS = {
+  -- the tracker's own state
+  setCounter = {fields={'counter', 'value'}, state=true}, addCounter = {fields={'counter', 'by'}, state=true},
+  setFlag = {fields={'flag'}, state=true},
+  revealToken = {fields={'token'}, state=true}, flipTokens = {fields={'to'}, state=true},
+  removeToken = {fields={'token'}, state=true}, placeToken = {fields={'token'}, state=true},
+  activatePoint = {fields={'point'}, state=true}, deactivatePoint = {fields={'point'}, state=true},
+  openDoor = {fields={'door'}, state=true}, openAllDoors = {fields={}, state=true},
+  closeDoor = {fields={'door'}, state=true}, closeAllDoors = {fields={}, state=true},
+  lockDoor = {fields={'door'}, state=true}, unlockDoor = {fields={'door'}, state=true},
+  removeDoor = {fields={'door'}, state=true},
+  setHealth = {fields={'target', 'health'}, state=true}, attackable = {fields={'target', 'health'}, state=true},
+  enableRule = {fields={'rule'}, state=true}, disableRule = {fields={'rule'}, state=true},
+  trigger = {fields={'event'}, state=true}, endMission = {fields={'ending'}, state=true},
+  -- on the table, for Buddy to carry out
+  deploy = {fields={'to'}}, optionalDeployment = {fields={}},
+  threat = {fields={'amount'}}, stopThreatGain = {fields={}},
+  damage = {fields={'amount'}}, heal = {fields={'amount'}}, condition = {fields={'condition'}},
+  interrupt = {fields={'actions'}}, move = {fields={}}, place = {fields={'to'}},
+  replaceToken = {fields={'token', 'with'}}, switchSide = {fields={'to'}}, modify = {fields={'figure'}},
+  roll = {fields={'dice'}}, test = {fields={'attributes'}}, choose = {fields={'by', 'options'}},
+  instruction = {fields={'text'}},
+  -- rewards and the campaign
+  missionCard = {fields={'card'}}, forcedMission = {fields={'mission'}}, credits = {fields={}},
+  influence = {fields={'amount'}}, xp = {fields={}}, rewardCard = {fields={'card'}}, ally = {fields={'ally'}},
+  villain = {fields={'villain'}}, winCampaign = {fields={'side'}},
+}
+
+-- Kinds of standing mission rule, with the fields each must have. A rule without a kind is text for Buddy alone.
+M.RULES = {
+  attackable = {'target', 'health'},          -- an object Rebel (or other) figures may attack: target, by, health, defence, blockNextTo
+  locked = {'to'},                            -- doors locked: doors ('all' or a list), to ('rebel', 'imperial', 'all'), except (a figure)
+  interact = {'target'},                      -- what a figure may interact with: target, by, test={attributes, successes, modifier}, actions
+  carry = {'tokens'},                         -- tokens a figure may pick up: tokens (ids, kind or colour), by, dropOnDefeat, penalty
+  escape = {'via'},                           -- figures that may leave the map: via (a point id or 'entrance'), by
+  incapacitate = {'who'},                     -- withdrawing (or defeat) leaves the figure incapacitated: who, actions
+  control = {'target'},                       -- what controlling means here: target, side, how ('adjacent' or 'tile')
+  ally = {'figure'},                          -- a figure the Rebels control as an ally: figure, cost
+  modify = {'figure'},                        -- a figure's numbers changed: figure, mods, abilities
+  actsAfter = {'figure', 'after'},            -- a figure that acts after each activation of a side instead of activating
+  immune = {'figure'},                        -- a figure that cannot be given conditions
+  spendThreat = {'cost'},                     -- the Imperial player may spend threat on something: cost, for
+  doorNoBlock = {'side'},                     -- a door next to a figure of this side does not block it
+  terrain = {'tokens', 'as'},                 -- tokens that act as terrain: as ('difficult', 'blocking', 'impassable')
+  restrict = {'figure'},                      -- a figure kept to an area: figure, area
+  deployAnywhere = {'side'},                  -- deployment in any empty (or interior) space
+  firstActivation = {'side'},                 -- this side activates first each round
+  threatCap = {},                             -- threat no longer rises (or is capped)
+}
+
+-- State predicates, used by condition.if, effect.if and {state=predicate} conditions.
+M.PREDICATES = {fired=true, notFired=true, flag=true, notFlag=true, counter=true, roundAtMost=true,
+  roundAtLeast=true, tokenSide=true, tokenRevealed=true, doorOpen=true, all=true, any=true, ['not']=true}
+
+-- Units the Core missions deploy that IATactics.UNITS does not have yet (the tactics session is adding them). A
+-- mission may name them; validate against UNITS plus this list until they arrive.
+M.PENDING_UNITS = {'royalGuardElite', 'royalGuardChampion', 'nexuElite', 'trandoshan', 'trandoshanElite',
+  'weiss', 'vader', 'ig88', 'jyn', 'mak', 'gideon', 'han', 'luke', 'chewbacca', 'rebelTrooper', 'rebelSaboteur'}
+function M.unitIds(units)
+  local out = {}
+  for id in pairs(units or {}) do out[id] = true end
+  for _,id in ipairs(M.PENDING_UNITS) do out[id] = out[id] or 'pending' end
+  return out
 end
 
-local function checkEffects(m, list, where, deployed)
+local function each(list, fn) for i,v in ipairs(list or {}) do local why = fn(v, i); if why then return why end end end
+local function has(list, v) for _,x in ipairs(list or {}) do if x==v then return true end end return false end
+
+-- Checking ---------------------------------------------------------------------------------------------------------
+local function names(m)
+  local n = {tokens={}, doors={}, points={}, rules={}, events={}, endings={}, figures={}, counters={}, flags={}}
+  for _,t in ipairs(m.tokens or {}) do n.tokens[t.id] = t end
+  for _,o in ipairs((m.map or {}).objects or {}) do
+    if o.kind=='door' then n.doors[o.id] = o else n.tokens[o.id] = n.tokens[o.id] or o end
+  end
+  for _,p in ipairs((m.map or {}).points or {}) do n.points[p.id] = p end
+  for _,r in ipairs(m.rules or {}) do n.rules[r.id] = r end
+  for _,e in ipairs(m.events or {}) do n.events[e.id] = e end
+  for _,e in ipairs(m.endings or {}) do n.endings[e.id] = e end
+  for _,f in ipairs(m.figures or {}) do n.figures[f.id] = f end
+  for k in pairs(m.counters or {}) do n.counters[k] = true end
+  for k in pairs(m.flags or {}) do n.flags[k] = true end
+  return n
+end
+
+local function checkPredicate(p, n, where)
+  if type(p)~='table' then return where..': a predicate must be a table' end
+  local key
+  for k in pairs(p) do if M.PREDICATES[k] then key = k end end
+  if not key then return where..': unknown predicate' end
+  if key=='all' or key=='any' then return each(p[key], function(x, i) return checkPredicate(x, n, where..' '..key..' '..i) end) end
+  if key=='not' then return checkPredicate(p['not'], n, where..' not') end
+  if (key=='fired' or key=='notFired') and not (n.events[p[key]] or n.endings[p[key]]) then return where..': no event '..tostring(p[key]) end
+  if (key=='flag' or key=='notFlag') and not n.flags[p[key]] then return where..': no flag '..tostring(p[key]) end
+  if key=='counter' and not n.counters[p.counter] then return where..': no counter '..tostring(p.counter) end
+  if (key=='tokenSide' or key=='tokenRevealed') and not n.tokens[p[key]] then return where..': no token '..tostring(p[key]) end
+  if key=='doorOpen' and not n.doors[p.doorOpen] then return where..': no door '..tostring(p.doorOpen) end
+end
+
+local function checkCondition(c, n, where)
+  if type(c)~='table' then return where..': no condition' end
+  if c.any then return each(c.any, function(x, i) return checkCondition(x, n, where..' any '..i) end) end
+  if c.state then return checkPredicate(c.state, n, where..' state') end
+  local fields = M.FACTS[c.on]
+  if not fields then return where..': unknown condition '..tostring(c.on) end
+  for k in pairs(c.match or {}) do if not has(fields, k) then return where..': '..c.on..' facts have no '..k end end
+  if c.door and not n.doors[c.door] then return where..': no door '..tostring(c.door) end
+  if c['if'] then local why = checkPredicate(c['if'], n, where..' if'); if why then return why end end
+  if c.sameRoundAs then return checkCondition(c.sameRoundAs, n, where..' same round as') end
+end
+
+-- An amount is a number, {threatLevel=k, plus=c} (k times this play's threat level, plus c), or {counter=name,
+-- per=n, times=k, of=total}: k for every whole n in the counter (or in total minus the counter).
+local function amountOk(v) return type(v)=='number' or (type(v)=='table' and (type(v.threatLevel)=='number' or type(v.counter)=='string')) end
+
+local function checkEffects(m, n, list, where, deployed)
   return each(list, function(e, i)
     local at = where..' effect '..i
-    if not EFFECTS[e.kind] then return at..': unknown effect '..tostring(e.kind) end
+    local def = M.EFFECTS[e.kind]
+    if not def then return at..': unknown effect '..tostring(e.kind) end
+    for _,f in ipairs(def.fields) do if e[f]==nil then return at..': '..e.kind..' needs '..f end end
+    if e['if'] then local why = checkPredicate(e['if'], n, at..' if'); if why then return why end end
+    for _,k in ipairs({'amount', 'health', 'value', 'by'}) do
+      if e[k]~=nil and k~='by' and not amountOk(e[k]) then return at..': '..k..' must be a number or {threatLevel=}' end
+    end
+    if e.kind=='addCounter' and not amountOk(e.by) then return at..': by must be a number or {threatLevel=}' end
+    if (e.kind=='setCounter' or e.kind=='addCounter') and not n.counters[e.counter] then return at..': no counter '..e.counter end
+    if e.kind=='setFlag' and not n.flags[e.flag] then return at..': no flag '..e.flag end
+    if (e.kind=='revealToken' or e.kind=='removeToken' or e.kind=='placeToken' or e.kind=='replaceToken') and not n.tokens[e.token] then return at..': no token '..e.token end
+    if (e.kind=='activatePoint' or e.kind=='deactivatePoint') and not n.points[e.point] then return at..': no point '..e.point end
+    if (e.kind=='openDoor' or e.kind=='closeDoor' or e.kind=='lockDoor' or e.kind=='unlockDoor' or e.kind=='removeDoor') and not n.doors[e.door] then return at..': no door '..e.door end
+    if (e.kind=='enableRule' or e.kind=='disableRule') and not n.rules[e.rule] then return at..': no rule '..e.rule end
+    if e.kind=='trigger' and not n.events[e.event] then return at..': no event '..e.event end
+    if e.kind=='endMission' and not n.endings[e.ending] then return at..': no ending '..e.ending end
     if e.kind=='deploy' then
-      local reserved = 0
-      for _,g in ipairs(m.setup.reserved or {}) do if g==e.group then reserved = reserved+1 end end
-      deployed[e.group] = (deployed[e.group] or 0)+1
-      if deployed[e.group]>reserved then return at..': '..tostring(e.group)..' is not a reserved group left to deploy' end
-      if type(e.to)~='table' or not (e.to.point or e.to.points or e.to.area) then return at..': deploy where?' end
+      if e.figure then
+        if not n.figures[e.figure] then return at..': no mission figure '..e.figure end
+      else
+        local reserved = 0
+        for _,g in ipairs(m.setup.reserved or {}) do if g==e.group then reserved = reserved+1 end end
+        deployed[e.group] = (deployed[e.group] or 0)+1
+        if deployed[e.group]>reserved and not e.again then return at..': '..tostring(e.group)..' is not a reserved group left to deploy' end
+      end
+      if type(e.to)~='table' or not (e.to.point or e.to.points or e.to.area or e.to.entrance or e.to.anywhere or e.to.near) then return at..': deploy where?' end
     end
     if e.kind=='choose' then
       if not SIDES[e.by] then return at..': who chooses?' end
       if #(e.options or {})<2 then return at..': a choice needs two options' end
       return each(e.options, function(o, j)
         if not o.id or not o.text then return at..' option '..j..': needs an id and a text' end
-        return checkEffects(m, o.effects, at..' option '..o.id, deployed)
+        return checkEffects(m, n, o.effects, at..' option '..o.id, deployed)
       end)
     end
+    if e.kind=='test' then
+      return checkEffects(m, n, e.pass, at..' pass', deployed) or checkEffects(m, n, e.fail, at..' fail', deployed)
+    end
+    if e.kind=='roll' then return checkEffects(m, n, e.effects, at..' roll', deployed) end
   end)
 end
 
@@ -78,9 +232,12 @@ local function checkGrid(m, grid)
       if not d then return 'object '..o.id..': the grid has no such door' end
     end
   end
+  for _,t in ipairs(m.tokens or {}) do
+    if t.at and not onGrid(grid, t.at) then return 'token '..t.id..': '..tostring(t.at)..' is not a square on the grid' end
+  end
   for _,p in ipairs(m.map.points or {}) do
     local g = gridPoint(grid, p.id)
-    if p.kind=='entrance' then for _,q in ipairs(grid.points or {}) do if q.kind=='entrance' then g = q end end end
+    if p.kind=='entrance' then for _,q in ipairs(grid.points or {}) do if q.kind=='entrance' and (q.id==nil or q.id==p.id or p.id=='entrance') then g = q end end end
     if not g or g.at~=p.at then return 'point '..p.id..': not at '..tostring(p.at)..' on the grid' end
   end
   for _,name in ipairs(m.map.areas or {}) do
@@ -101,17 +258,31 @@ function M.validate(m, units, grid)
   for _,k in ipairs({'threat', 'round', 'threatLevel', 'initial', 'reserved', 'open', 'heroes'}) do
     if s[k]==nil then return 'setup is missing '..k end
   end
-  if units then
+  local known = units and M.unitIds(units)
+  if known then
     for _,part in ipairs({'initial', 'reserved'}) do
-      local why = each(s[part], function(g) if not units[g] then return part..' group '..tostring(g)..' is not a known unit' end end)
+      local why = each(s[part], function(g) if not known[g] then return part..' group '..tostring(g)..' is not a known unit' end end)
       if why then return why end
     end
+    local why = each(m.figures, function(f) if f.unit and not known[f.unit] then return 'mission figure '..f.id..': '..f.unit..' is not a known unit' end end)
+    if why then return why end
   end
+  local n = names(m)
   local seen = {}
   local why = each(m.rules, function(r, i)
     if not r.id or not r.text then return 'rule '..i..': needs an id and a text' end
+    if r.kind then
+      local need = M.RULES[r.kind]
+      if not need then return 'rule '..r.id..': unknown kind '..tostring(r.kind) end
+      for _,f in ipairs(need) do if r[f]==nil then return 'rule '..r.id..': '..r.kind..' needs '..f end end
+    end
     if seen[r.id] then return 'two rules called '..r.id end
     seen[r.id] = true
+  end)
+  if why then return why end
+  why = each(m.figures, function(f, i)
+    if not f.id or not f.name or not (SIDES[f.side] or f.side=='neutral') then return 'mission figure '..i..': needs an id, a name and a side' end
+    for k,v in pairs(f.mods or {}) do if not amountOk(v) then return 'mission figure '..f.id..': '..k..' must be a number or {threatLevel=}' end end
   end)
   if why then return why end
   local deployed = {}
@@ -120,25 +291,26 @@ function M.validate(m, units, grid)
     if not e.id or not e.text then return at..': needs an id and a text' end
     if seen[e.id] then return 'two entries called '..e.id end
     seen[e.id] = true
-    return checkCondition(e.when, at) or checkEffects(m, e.effects, at, deployed)
+    return checkCondition(e.when, n, at) or checkEffects(m, n, e.effects, at, deployed)
   end)
   if why then return why end
   local winners = {}
   why = each(m.endings, function(e, i)
     local at = 'ending '..tostring(e.id or i)
-    if not e.id or not SIDES[e.winner] then return at..': needs an id and a winner' end
+    if not e.id or not (SIDES[e.winner] or (e.winner=='none' and m.scored)) then return at..': needs an id and a winner' end
     winners[e.winner] = true
-    return checkCondition(e.when, at) or checkEffects(m, e.effects, at, deployed)
+    return checkCondition(e.when, n, at) or checkEffects(m, n, e.effects, at, deployed)
   end)
   if why then return why end
-  if not (winners.rebel and winners.imperial) then return 'needs an ending for each side' end
-  why = checkEffects(m, m.rewards, 'rewards', deployed)
+  if not (winners.rebel and winners.imperial) and not m.scored then return 'needs an ending for each side' end
+  why = checkEffects(m, n, m.rewards, 'rewards', deployed)
   if why then return why end
-  if units then
+  if s.threatGain and not amountOk(s.threatGain) then return 'setup.threatGain must be a number or {threatLevel=}' end
+  if known then
     for group,list in pairs(s.positions or {}) do
       local u = units[group]
-      if not u then return 'starting squares for '..group..', which is not a known unit' end
-      if #list~=(u.figures or 1) then return group..' needs '..(u.figures or 1)..' starting squares, one for each figure' end
+      if not known[group] then return 'starting squares for '..group..', which is not a known unit' end
+      if u and #list~=(u.figures or 1) then return group..' needs '..(u.figures or 1)..' starting squares, one for each figure' end
     end
   end
   if grid then
@@ -176,54 +348,235 @@ end
 
 function M.rule(m, id) for _,r in ipairs(m.rules) do if r.id==id then return r end end end
 
-function M.new(m)
-  return {mission=m, history={}, fired={}, over=false}
+-- Tracking ---------------------------------------------------------------------------------------------------------
+function M.new(m, opts)
+  opts = opts or {}
+  local ms = {mission=m, history={}, fired={}, over=false, round=m.setup.round or 1,
+    threatLevel=opts.threatLevel or m.setup.threatLevel, counters={}, flags={}, tokens={}, doors={}, points={},
+    rules={}, health={}, pending={}, chosen={}, nextRef=0}
+  for k,v in pairs(m.counters or {}) do ms.counters[k] = M.amount(ms, v) end
+  for k,v in pairs(m.flags or {}) do ms.flags[k] = v end
+  for _,t in ipairs(m.tokens or {}) do ms.tokens[t.id] = {side=t.side, colour=t.colour, revealed=not t.facedown, at=t.at} end
+  for _,o in ipairs(m.map.objects or {}) do
+    if o.kind=='door' then ms.doors[o.id] = {open=o.open==true, locked=o.locked}
+    elseif not ms.tokens[o.id] then ms.tokens[o.id] = {kind=o.kind, colour=o.colour, at=o.at} end
+  end
+  for _,p in ipairs(m.map.points or {}) do ms.points[p.id] = p.active~=false end
+  for _,r in ipairs(m.rules or {}) do ms.rules[r.id] = r.active~=false end
+  return ms
 end
 
--- Does condition c hold, given the fact just reported and everything before it?
+function M.amount(ms, v)
+  if type(v)=='table' and v.threatLevel then return v.threatLevel*(ms.threatLevel or 0)+(v.plus or 0) end
+  if type(v)=='table' and v.counter then
+    local c = ms.counters[v.counter] or 0
+    if v.of then c = v.of-c end
+    return math.floor(c/(v.per or 1))*(v.times or 1)
+  end
+  return v
+end
+
+function M.holds(ms, p)
+  if p==nil then return true end
+  if p.all then for _,x in ipairs(p.all) do if not M.holds(ms, x) then return false end end return true end
+  if p.any then for _,x in ipairs(p.any) do if M.holds(ms, x) then return true end end return false end
+  if p['not'] then return not M.holds(ms, p['not']) end
+  if p.fired then return (ms.fired[p.fired] or 0)>0 end
+  if p.notFired then return (ms.fired[p.notFired] or 0)==0 end
+  if p.flag then return ms.flags[p.flag]==true end
+  if p.notFlag then return ms.flags[p.notFlag]~=true end
+  if p.counter then
+    local v = ms.counters[p.counter] or 0
+    if p.atLeast and v<M.amount(ms, p.atLeast) then return false end
+    if p.atMost and v>M.amount(ms, p.atMost) then return false end
+    if p.equals and v~=M.amount(ms, p.equals) then return false end
+    return true
+  end
+  if p.roundAtMost then return ms.round<=p.roundAtMost end
+  if p.roundAtLeast then return ms.round>=p.roundAtLeast end
+  if p.tokenSide then local t = ms.tokens[p.tokenSide]; return t~=nil and t.side==p.side end
+  if p.tokenRevealed then local t = ms.tokens[p.tokenRevealed]; return t~=nil and t.revealed==true end
+  if p.doorOpen then local d = ms.doors[p.doorOpen]; return d~=nil and d.open==true end
+  return false
+end
+
+local function matches(c, fact)
+  for k,v in pairs(c.match or {}) do
+    if type(v)=='table' then if not has(v, fact[k]) then return false end
+    elseif fact[k]~=v then return false end
+  end
+  return true
+end
+
+-- Does condition c hold, given the fact just reported and everything before it? fact is nil for a state check.
 local function holds(ms, c, fact)
   if c.any then for _,x in ipairs(c.any) do if holds(ms, x, fact) then return true end end return false end
-  if fact.on~=c.on then return false end
-  if c.on=='doorOpened' then return c.door==nil or c.door==fact.door end
-  if c.on=='endOfRound' then
-    if c.round and c.round~=fact.round then return false end
-    if c.sameRoundAs then
-      for _,h in ipairs(ms.history) do
-        if h.round==fact.round and h~=fact and holds(ms, c.sameRoundAs, h) then return true end
+  if c.state then return M.holds(ms, c.state) end
+  if not fact or fact.on~=c.on then return false end
+  if c.door and c.door~=fact.door then return false end
+  if c.object and c.object~=fact.object then return false end
+  if not matches(c, fact) then return false end
+  if c.round and c.round~=fact.round then return false end
+  if c.rounds and not has(c.rounds, fact.round) then return false end
+  if c.fromRound and (fact.round or 0)<c.fromRound then return false end
+  if c.toRound and (fact.round or 0)>c.toRound then return false end
+  if c.sameRoundAs then
+    local ok = false
+    for _,h in ipairs(ms.history) do
+      if h.round==fact.round and h~=fact and holds(ms, c.sameRoundAs, h) then ok = true end
+    end
+    if not ok then return false end
+  end
+  if c.all then -- every object of a kind destroyed (or secured)
+    local done = {}
+    for _,h in ipairs(ms.history) do if h.on==fact.on then done[h.object or h.target] = true end end
+    for _,o in ipairs(ms.mission.map.objects or {}) do if o.kind==c.all and not done[o.id] then return false end end
+    for _,t in ipairs(ms.mission.tokens or {}) do if t.kind==c.all and not done[t.id] then return false end end
+  end
+  if c.count then
+    local n = 0
+    for _,h in ipairs(ms.history) do if h.on==c.on and matches(c, h) then n = n+1 end end
+    if n~=c.count then return false end
+  end
+  if c.total then -- the matching facts' amounts add up to the total with this fact, and did not before it
+    local sum = 0
+    for _,h in ipairs(ms.history) do if h.on==c.on and matches(c, h) then sum = sum+(h.amount or 0) end end
+    local need = M.amount(ms, c.total)
+    if sum<need or sum-(fact.amount or 0)>=need then return false end
+  end
+  if c['if'] and not M.holds(ms, c['if']) then return false end
+  return true
+end
+
+local fire -- forward
+
+-- Apply the state effects of a list, keep the table effects, and note the choices; returns the effects that apply.
+local function apply(ms, list, out, where)
+  local applied = {}
+  for i,e in ipairs(list or {}) do
+    if e['if']==nil or M.holds(ms, e['if']) then
+      local k = e.kind
+      if k=='setCounter' then ms.counters[e.counter] = M.amount(ms, e.value)
+      elseif k=='addCounter' then ms.counters[e.counter] = (ms.counters[e.counter] or 0)+M.amount(ms, e.by)
+      elseif k=='setFlag' then ms.flags[e.flag] = e.value~=false
+      elseif k=='revealToken' then ms.tokens[e.token].revealed = true
+      elseif k=='flipTokens' then
+        for id,t in pairs(ms.tokens) do
+          if (e.colour==nil or t.colour==e.colour) and (e.side==nil or t.side==e.side) then t.side = e.to end
+        end
+      elseif k=='removeToken' then ms.tokens[e.token].removed = true
+      elseif k=='placeToken' then ms.tokens[e.token].removed = nil; ms.tokens[e.token].at = e.at or ms.tokens[e.token].at
+      elseif k=='activatePoint' then ms.points[e.point] = true
+      elseif k=='deactivatePoint' then ms.points[e.point] = false
+      elseif k=='openDoor' or k=='removeDoor' then ms.doors[e.door].open = true
+      elseif k=='openAllDoors' then for _,d in pairs(ms.doors) do d.open = true end
+      elseif k=='closeDoor' then ms.doors[e.door].open = false; if e.locked then ms.doors[e.door].locked = e.locked end
+      elseif k=='closeAllDoors' then for _,d in pairs(ms.doors) do d.open = false; if e.locked then d.locked = e.locked end end
+      elseif k=='lockDoor' then ms.doors[e.door].locked = e.to or 'all'
+      elseif k=='unlockDoor' then ms.doors[e.door].locked = nil
+      elseif k=='setHealth' or k=='attackable' then ms.health[e.target] = M.amount(ms, e.health)
+      elseif k=='enableRule' then ms.rules[e.rule] = true
+      elseif k=='disableRule' then ms.rules[e.rule] = false
       end
-      return false
+      applied[#applied+1] = e
+      if k=='choose' then
+        ms.nextRef = ms.nextRef+1
+        local ref = where..':'..i..':'..ms.nextRef
+        local options = {}
+        for _,o in ipairs(e.options) do
+          local key = where..':'..i
+          if not (e.once and ms.chosen[key] and ms.chosen[key][o.id]) then options[#options+1] = o end
+        end
+        ms.pending[ref] = {effect=e, key=where..':'..i}
+        out.choices[#out.choices+1] = {ref=ref, by=e.by, options=options, text=e.text}
+      elseif k=='trigger' then
+        local ev
+        for _,x in ipairs(ms.mission.events) do if x.id==e.event then ev = x end end
+        if ev and (ev.repeating or (ms.fired[ev.id] or 0)==0) then fire(ms, ev, out) end
+      elseif k=='endMission' then
+        for _,x in ipairs(ms.mission.endings) do if x.id==e.ending then out.forcedEnding = x end end
+      end
     end
-    return true
   end
-  if c.on=='destroyed' then
-    if c.object then return c.object==fact.object end
-    if c.all then
-      local gone = {}
-      for _,h in ipairs(ms.history) do if h.on=='destroyed' then gone[h.object] = true end end
-      for _,o in ipairs(ms.mission.map.objects) do if o.kind==c.all and not gone[o.id] then return false end end
-      return true
+  return applied
+end
+
+fire = function(ms, e, out)
+  ms.fired[e.id] = (ms.fired[e.id] or 0)+1
+  local entry = {id=e.id, text=e.text}
+  out.events[#out.events+1] = entry
+  entry.effects = apply(ms, e.effects, out, e.id)
+end
+
+local function canFire(ms, e)
+  local n = ms.fired[e.id] or 0
+  if e.repeating then return e.limit==nil or n<e.limit end
+  return n==0
+end
+
+local function finish(ms, out, ending)
+  ms.over = true
+  local effects = apply(ms, ending.effects, out, ending.id)
+  local rewards = apply(ms, ms.mission.rewards, out, 'rewards')
+  out.ending = {id=ending.id, winner=ending.winner, text=ending.text, effects=effects, rewards=rewards}
+end
+
+-- Fire events for the fact (or a state check when fact is nil), then state-only events until nothing changes, then
+-- the endings.
+local function settle(ms, fact, out)
+  if fact then
+    for _,e in ipairs(ms.mission.events) do
+      if canFire(ms, e) and not e.when.state and holds(ms, e.when, fact) then fire(ms, e, out) end
     end
-    return true
   end
-  return true -- heroesWounded
+  for _=1,20 do
+    local any = false
+    for _,e in ipairs(ms.mission.events) do
+      if canFire(ms, e) and e.when.state and not e.repeating and holds(ms, e.when, nil) then fire(ms, e, out); any = true end
+    end
+    if not any then break end
+  end
+  if out.forcedEnding then finish(ms, out, out.forcedEnding); out.forcedEnding = nil; return out end
+  local held = {}
+  for _,e in ipairs(ms.mission.endings) do
+    if holds(ms, e.when, fact) then held[#held+1] = e end
+  end
+  if #held==1 then finish(ms, out, held[1])
+  elseif #held>1 then
+    ms.over = true; ms.tie = held
+    local ids = {}
+    for i,e in ipairs(held) do ids[i] = e.id end
+    out.tie = {by=ms.mission.tieBreak or 'imperial', endings=ids}
+  end
+  return out
 end
 
 function M.notify(ms, fact)
-  local out = {events={}}
+  local out = {events={}, choices={}}
   if ms.over then return out end
+  if fact.round then ms.round = fact.round end
   ms.history[#ms.history+1] = fact
-  for _,e in ipairs(ms.mission.events) do
-    if not ms.fired[e.id] and holds(ms, e.when, fact) then
-      ms.fired[e.id] = fact.round or true
-      out.events[#out.events+1] = {id=e.id, text=e.text, effects=e.effects}
-    end
-  end
-  for _,e in ipairs(ms.mission.endings) do
-    if holds(ms, e.when, fact) then
-      ms.over = true
-      out.ending = {id=e.id, winner=e.winner, text=e.text, effects=e.effects}
-      break
-    end
-  end
-  return out
+  return settle(ms, fact, out)
+end
+
+function M.choose(ms, ref, optionId)
+  local out = {events={}, choices={}}
+  local p = ms.pending[ref]
+  if not p then return nil, 'no such choice' end
+  local option
+  for _,o in ipairs(p.effect.options) do if o.id==optionId then option = o end end
+  if not option then return nil, 'no such option' end
+  if p.effect.once and ms.chosen[p.key] and ms.chosen[p.key][optionId] then return nil, 'that option was used already' end
+  ms.pending[ref] = nil
+  ms.chosen[p.key] = ms.chosen[p.key] or {}
+  ms.chosen[p.key][optionId] = true
+  out.effects = apply(ms, option.effects, out, ref)
+  if ms.over then return out end
+  return settle(ms, nil, out)
+end
+
+function M.endWith(ms, id)
+  local out = {events={}, choices={}}
+  for _,e in ipairs(ms.tie or {}) do if e.id==id then ms.tie = nil; finish(ms, out, e); return out end end
+  return nil, 'that ending is not one of those that held'
 end
