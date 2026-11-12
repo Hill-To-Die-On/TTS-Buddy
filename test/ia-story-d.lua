@@ -21,16 +21,14 @@ local function find(xs, kind, field, value)
 end
 local function xy(at) local x, y = at:match('(%d+),(%d+)'); return {tonumber(x), tonumber(y)} end
 
--- Sets a mission's initial groups up in the tactics engine with one hero at the entrance. Groups whose unit is still
--- pending (IAMission.PENDING_UNITS) cannot be built by the engine and are left out.
+-- Sets a mission's initial groups up in the tactics engine with one hero at the entrance, each with its own unit.
 local function setUp(m, grid, entrance)
   local groups = {{id='heroes', side='rebel', unit='fenn', figures={{id='fenn', at=entrance}}}}
   for _,g in ipairs(m.setup.initial) do
-    if T.UNITS[g] then
-      local figs = {}
-      for i,at in ipairs(m.setup.positions[g]) do figs[i] = {id=g..'-'..i, at=xy(at)} end
-      groups[#groups+1] = {id=g, side='imperial', unit=g, figures=figs}
-    end
+    assert(T.UNITS[g], g..' is a unit of the roster')
+    local figs = {}
+    for i,at in ipairs(m.setup.positions[g]) do figs[i] = {id=g..'-'..i, at=xy(at)} end
+    groups[#groups+1] = {id=g, side='imperial', unit=g, figures=figs}
   end
   return T.new{map=grid, threat=m.setup.threat, threatLevel=m.setup.threatLevel, groups=groups, allow=M.rule(m, 'doors-locked').allow}
 end
@@ -89,13 +87,15 @@ do -- the mission against its grid, and its setup
   eq(#LS.rewards, 0, 'the finale prints no rewards')
 end
 
-do -- the tactics engine sets it up (the pending Elite Royal Guards and Vader are left out)
+do -- the tactics engine sets it up, and the reserves come in, Vader at the red point
   local s = setUp(LS, G.maps['last-stand'], {8, 4})
   eq(T.check(s), nil, 'a legal starting position')
   eq(s.allow['first-door'], false, 'the doors are locked')
   yes(T.deploy(s, {id='probe-1', unit='probeDroid', at={11, 6}, ready=true}), 'Welcoming Party: a Probe Droid in the Warehouse')
   yes(T.deploy(s, {id='officer', unit='officer', at={12, 16}, ready=true}), 'Defenses Breached: the Officer in the Medical Center')
   yes(T.deploy(s, {id='troopers', unit='stormtrooper', at={9, 12}, ready=true}), 'the Stormtroopers in the Reception Chamber')
+  yes(T.deploy(s, {id='guards', unit='royalGuardElite', at={11, 6}, ready=true}), 'Welcoming Party: the Elite Royal Guards in the Warehouse')
+  yes(T.deploy(s, {id='vader', unit='vader', point='red', ready=true}), 'End of the Line: Vader at the red point')
   eq(T.check(s), nil)
   for _,id in ipairs({'troopers-1', 'troopers-2', 'troopers-3'}) do
     eq(G.areaOf(G.load(G.maps['last-stand']), s.figures[id].x, s.figures[id].y), 'reception-chamber', id..' in the room')
@@ -172,7 +172,7 @@ do -- the mission against its grid, and its setup
   yes(M.validate(broken, T.UNITS, grid), 'Weiss is reserved once, so his return is a second deploy')
 end
 
-do -- the tactics engine sets it up (the pending Weiss, Elite Royal Guards and Elite Trandoshan are left out)
+do -- the tactics engine sets it up, and the reserves come in, Weiss and the elite Trandoshans included
   local s = setUp(DH, G.maps['desperate-hour'], {9, 17})
   eq(T.check(s), nil, 'a legal starting position')
   eq(s.allow['hangar-south'], false)
@@ -182,6 +182,8 @@ do -- the tactics engine sets it up (the pending Weiss, Elite Royal Guards and E
   yes(T.deploy(s, {id='officer', unit='officerElite', point='green-1', ready=true}), 'an officer at a green point')
   yes(T.deploy(s, {id='eweb', unit='ewebElite', point='red-1', ready=true}), 'The Bitter End: the E-Web at a red point')
   eq(s.figures['eweb-1'].x, 1); eq(s.figures['eweb-1'].y, 8)
+  yes(T.deploy(s, {id='hunters', unit='trandoshanElite', point='red-2', ready=true}), 'The Bitter End: the elite Trandoshans at a red point')
+  yes(T.deploy(s, {id='guards', unit='royalGuardElite', point='green-2', ready=true}), 'Respite: the Elite Royal Guards')
   eq(T.check(s), nil)
 end
 

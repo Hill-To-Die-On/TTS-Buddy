@@ -39,8 +39,7 @@ do -- the rules
 end
 
 do -- the tactics engine sets it up; the Royal Guards deploy at a green point
-  local s, skipped = K.tactics(B, grid)
-  eq(list(skipped), '')
+  local s = K.tactics(B, grid)
   yes(T.deploy(s, {id='royalGuard', unit='royalGuard', point='green-south-west'})); eq(T.check(s), nil)
 end
 

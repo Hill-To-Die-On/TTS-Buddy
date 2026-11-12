@@ -143,6 +143,8 @@ put(p, 'gaarkhan', 7, 3)
 act(p, function(c) return c.type=='activate' and c.figure=='gaarkhan' end)
 act(p, function(c) return c.type=='attackObject' and c.target=='terminal-1' end, 'Gaarkhan next to terminal 1')
 assert(p.objects['terminal-1'].destroyed)
+-- The Storage Room's shelf stands between 7,3 and terminal 2, so he steps round it to 5,4 first.
+put(p, 'gaarkhan', 5, 4)
 act(p, function(c) return c.type=='attackObject' and c.target=='terminal-2' end, 'Gaarkhan next to terminal 2')
 p.objects['terminal-4'].destroyed = true
 local final = P.fact(p, {on='destroyed', object='terminal-4'})

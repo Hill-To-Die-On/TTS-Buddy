@@ -130,8 +130,8 @@ do -- the story is short and in our own words
   for _,k in ipairs({'intro', 'rebelWin', 'imperialWin'}) do yes(F.story[k] and #F.story[k]<220, 'a short '..k) end
 end
 
-do -- the tactics engine can set the mission up on its grid (Gideon is still pending, so Fenn stands in at the entrance)
-  local groups = {{id='heroes', side='rebel', unit='fenn', figures={{id='fenn', at={1,8}}}}}
+do -- the tactics engine can set the mission up on its grid, Gideon at the entrance
+  local groups = {{id='heroes', side='rebel', unit='gideon', figures={{id='gideon', at={1,8}}}}}
   for _,g in ipairs(F.setup.initial) do
     local figs = {}
     for i,at in ipairs(F.setup.positions[g]) do local x, y = at:match('(%d+),(%d+)'); figs[i] = {id=g..'-'..i, at={tonumber(x), tonumber(y)}} end

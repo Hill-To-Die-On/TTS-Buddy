@@ -38,8 +38,7 @@ do -- the rules
 end
 
 do -- the tactics engine sets it up; the reserves can come in to the Command Room
-  local s, skipped = K.tactics(A, grid)
-  eq(list(skipped), '', 'every group is in the roster now')
+  local s = K.tactics(A, grid)
   local at = M.squaresFor(A, {area='command-room'}, grid)[1]
   yes(T.deploy(s, {id='officer', unit='officer', at=K.square(at)}), 'the reserved officer in the Command Room')
   eq(IAMap.areaOf(IAMap.load(grid), s.figures['officer-1'].x, s.figures['officer-1'].y), 'command-room')

@@ -70,12 +70,9 @@ end
 do -- the tactics engine can set the mission up on its grid
   local groups = {{id='heroes', side='rebel', unit='diala', figures={{id='diala', at={13,3}}}}}
   for _,g in ipairs(H.setup.initial) do
-    local u = T.UNITS[g]
-    if u then -- the Trandoshan Hunters are still pending in the tactics units
-      local figs = {}
-      for i,at in ipairs(H.setup.positions[g]) do local x, y = at:match('(%d+),(%d+)'); figs[i] = {id=g..'-'..i, at={tonumber(x), tonumber(y)}} end
-      groups[#groups+1] = {id=g, side='imperial', unit=g, figures=figs}
-    end
+    local figs = {}
+    for i,at in ipairs(H.setup.positions[g]) do local x, y = at:match('(%d+),(%d+)'); figs[i] = {id=g..'-'..i, at={tonumber(x), tonumber(y)}} end
+    groups[#groups+1] = {id=g, side='imperial', unit=g, figures=figs}
   end
   local s = T.new{map=IAMap.maps.homecoming, mode='campaign', threat=H.setup.threat, threatLevel=H.setup.threatLevel,
     groups=groups, allow=M.rule(H, 'doors-locked').allow}

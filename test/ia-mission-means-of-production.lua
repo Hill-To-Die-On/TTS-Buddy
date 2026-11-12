@@ -32,8 +32,7 @@ do -- the rules, with the FAQ's correction: any Rebel figure may attack a door
 end
 
 do -- the tactics engine sets it up; the E-Web can come in at the yellow point
-  local s, skipped = K.tactics(P, grid)
-  eq(list(skipped), '')
+  local s = K.tactics(P, grid)
   yes(T.deploy(s, {id='eweb', unit='eweb', point='yellow'})); eq(T.check(s), nil)
 end
 

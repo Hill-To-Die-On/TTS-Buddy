@@ -47,8 +47,7 @@ do -- the rules
 end
 
 do -- the tactics engine sets it up; the AT-ST can come in at the yellow point
-  local s, skipped = K.tactics(G, grid)
-  eq(list(skipped), '', 'every group is in the roster now')
+  local s = K.tactics(G, grid)
   yes(T.deploy(s, {id='atst', unit='atst', point='yellow'}), 'the AT-ST deploys at the yellow point')
   eq(T.check(s), nil)
 end

@@ -73,15 +73,13 @@ end
 do -- the starting position on the grid in the tactics engine
   local grid = IAMap.maps['the-spice-job']
   local groups = {{id='heroes', side='rebel', unit='fenn', figures={{id='fenn', at={11,1}}}}}
-  -- Units the tactics session has not added yet stand in as their nearest relative so their squares are checked.
-  local standIn = {nexuElite='nexu', trandoshanElite='stormtrooper'}
   for _,g in ipairs(S.setup.initial) do
     local figs = {}
     for i,at in ipairs(S.setup.positions[g]) do local x, y = xy(at); figs[i] = {id=g..'-'..i, at={x, y}} end
-    groups[#groups+1] = {id=g, side='imperial', unit=T.UNITS[g] and g or standIn[g], figures=figs}
+    groups[#groups+1] = {id=g, side='imperial', unit=g, figures=figs}
   end
   local cx, cy = xy(S.figures[1].at)
-  groups[#groups+1] = {id='chewbacca', side='rebel', unit='gaarkhan', figures={{id='chewbacca', at={cx, cy}}}}
+  groups[#groups+1] = {id='chewbacca', side='rebel', unit='chewbacca', figures={{id='chewbacca', at={cx, cy}}}}
   local s = T.new{map=grid, threat=0, threatLevel=S.setup.threatLevel, groups=groups, allow=M.rule(S, 'doors-locked').allow}
   eq(T.check(s), nil, 'a legal starting position')
   yes(T.deploy(s, {id='eweb', unit='eweb', point='yellow', ready=true}), 'The Back Room: the E-Web at the yellow point')

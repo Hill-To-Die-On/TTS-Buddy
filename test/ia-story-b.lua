@@ -30,12 +30,11 @@ local function sound(id)
   return m, grid
 end
 
--- Set the initial groups up in the tactics engine, a hero at the entrance; groups whose unit is still pending in
--- IAMission.PENDING_UNITS are left out, because the engine cannot build them yet.
+-- Set the initial groups up in the tactics engine, a hero at the entrance, each group with its own unit.
 local function engine(m, grid, entrance)
   local groups = {{id='heroes', side='rebel', unit='fenn', figures={{id='fenn', at=entrance}}}}
   local function add(gid, unit, squares)
-    if not T.UNITS[unit] then return end
+    assert(T.UNITS[unit], unit..' is a unit of the roster')
     local figs = {}
     for i,at in ipairs(squares) do local x, y = at:match('(%d+),(%d+)'); figs[i] = {id=gid..'-'..i, at={tonumber(x), tonumber(y)}} end
     groups[#groups+1] = {id=gid, side='imperial', unit=unit, figures=figs}
