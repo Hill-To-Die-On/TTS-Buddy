@@ -165,5 +165,5 @@ Tested in `test/ia-tactics-abilities.lua` (and `test/ia-tactics.lua` for Mobile 
 
 ## Still to settle
 
-- **Interior spaces** for Massive figures, once maps mark interior tiles.
+- **Interior spaces** for Massive figures: built (a map's `interior` squares, proposed for the map format); no map lists them yet.
 - Which push squares and which Last Stand figure a player chooses: both are fixed choices for now (nearest, first), where the guide lets a player choose.
