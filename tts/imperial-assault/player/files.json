@@ -1,0 +1,7 @@
+[
+  "tts/imperial-assault/player/eval.lua",
+  "tts/imperial-assault/player/view.lua",
+  "tts/imperial-assault/player/imperial.lua",
+  "tts/imperial-assault/player/rebel.lua",
+  "tts/imperial-assault/player/match.lua"
+]
