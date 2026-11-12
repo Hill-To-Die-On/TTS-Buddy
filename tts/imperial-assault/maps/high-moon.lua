@@ -5,6 +5,10 @@
 -- outlines also picked out by colour (crops in the library's mission-reads\crops\high-moon-*.png). Walls are the thick
 -- black lines; thin grey lines and the jigsaw joins are seams between tiles. Only coordinates and our own labels here.
 --
+-- Cross-checked on 12 November 2026: the file drawn over the scan, and the darkness across every internal edge measured
+-- (a straight seam reads like the board edge, a jigsaw seam or open floor lighter). It agreed square by square; the few dark
+-- edges the measure flagged are figures and the bar's dark floor, not tile rims.
+--
 -- North is the top of the guide's map. The mod's own High Moon table has not been lined up with this grid: see
 -- alignment below.
 local function block(x1, y1, x2, y2)
@@ -17,7 +21,7 @@ for _,sq in ipairs({'12,4', '13,4', '11,10', '12,10'}) do bar[#bar+1] = sq end
 
 IAMap.define{
   id = 'high-moon', name = 'High Moon', mission = 'high-moon',
-  trust = 'drafted', sure = 'medium',
+  trust = 'drafted', sure = 'high',
   how = 'Campaign Guide mission map (The User\'s copy), gridded and read square by square from zoomed crops; red, blue and dark marks also picked out by colour',
   source = 'Core Campaign Guide, page 8, read 12 November 2026',
   rows = {

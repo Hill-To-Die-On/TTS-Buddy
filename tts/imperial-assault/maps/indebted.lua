@@ -6,11 +6,15 @@
 -- borders where two tiles meet without a join; thin grey lines and the jigsaw joins are seams. Only coordinates and our
 -- own labels here.
 --
+-- Cross-checked on 12 November 2026: the file drawn over the scan, and the darkness across every internal edge measured
+-- (a straight seam reads like the board edge, a jigsaw seam or open floor lighter). It found one straight seam the
+-- first reading had left open (8,6 and 9,6 S); everything else agreed.
+--
 -- North is the top of the guide's map. The mod's own Indebted table has not been lined up with this grid: see
 -- alignment below.
 IAMap.define{
   id = 'indebted', name = 'Indebted', mission = 'indebted',
-  trust = 'drafted', sure = 'medium',
+  trust = 'drafted', sure = 'high',
   how = 'Campaign Guide mission map (The User\'s copy), gridded and read square by square from zoomed crops; red outlines also picked out by colour',
   source = 'Core Campaign Guide, page 9, read 12 November 2026',
   rows = {
@@ -37,6 +41,7 @@ IAMap.define{
   walls = {
     '11,8 E',   -- the crate's corner of the central forest against the east forest (both borders drawn, paper between)
     '15,7 S',   -- the Cell against the east forest
+    '8,6 S', '9,6 S',   -- the north forest against the central forest, west of the jigsaw tab at 10,6 (straight seam)
   },
   doors = {{id='cell-door', at={'15,5 S', '16,5 S'}}}, -- two squares wide, between the north-east room and the Cell
   points = {

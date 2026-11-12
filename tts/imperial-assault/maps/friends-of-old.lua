@@ -7,11 +7,15 @@
 -- Only coordinates and our own labels are here. Working crops are in the library:
 -- TTS Buddy\mission-reads\crops\friends-of-old-*.png.
 --
+-- Cross-checked on 12 November 2026: the file drawn over the scan, and the darkness across every internal edge measured
+-- (a straight seam reads like the board edge, a jigsaw seam or open floor lighter). It agreed square by square (grid
+-- corner at page pixel 307,228). The wall at 8,10 E lies under two figures and could not be measured again.
+--
 -- North is the top of the guide's map. The north-east water (9,4, 10,4 and part of 10,3) has no blue outline on the
 -- map, so it is open ground here, as is all water without an outline.
 IAMap.define{
   id = 'friends-of-old', name = 'Friends of Old', mission = 'friends-of-old',
-  trust = 'drafted', sure = 'medium',
+  trust = 'drafted', sure = 'high',
   how = 'Campaign Guide mission map (The User\'s copy), gridded and read square by square; walls also measured by edge darkness. Less sure: the faint blue outlines round the two water areas in the west (read square by square), and whether the north-east water (no outline seen) is difficult.',
   source = 'Core Campaign Guide, page 11, read 12 November 2026',
   rows = {

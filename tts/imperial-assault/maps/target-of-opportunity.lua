@@ -7,6 +7,9 @@
 -- (blocking); there is no blue (difficult) outline on this map. Only coordinates and our own labels are here. The
 -- working crops are in the library, TTS Buddy/mission-reads/crops/target-of-opportunity-*.png.
 --
+-- Cross-checked on 12 November 2026: the file drawn over the scan, and the darkness across every internal edge measured
+-- (a straight seam reads like the board edge, a jigsaw seam or open floor lighter). It agreed square by square.
+--
 -- North is the top of the guide's map. The mod's own model of this map has not been lined up: see alignment below.
 local function block(x1, y1, x2, y2)
   local out = {}
@@ -16,7 +19,7 @@ end
 
 IAMap.define{
   id = 'target-of-opportunity', name = 'Target of Opportunity', mission = 'target-of-opportunity',
-  trust = 'drafted', sure = 'medium',
+  trust = 'drafted', sure = 'high',
   how = 'Campaign Guide mission map (The User\'s copy), gridded and read square by square at 1.2 to 3 times zoom; walls read by eye from the tile rims and jigsaw seams',
   source = 'Core Campaign Guide, page 15, read 12 November 2026',
   rows = {

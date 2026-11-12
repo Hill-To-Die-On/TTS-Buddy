@@ -10,6 +10,10 @@
 -- Column 1 is the entrance stub; the guide's grid columns are shifted one to the east (guide column c is x = c+1).
 -- North is the top of the guide's map.
 --
+-- Cross-checked on 12 November 2026: the file drawn over the scan (grid corner at page pixel 223,512), and the darkness
+-- across every internal edge measured. It found one more straight seam (9,2 S). The entrance token is printed beside the
+-- stub, with paper under it, so the stub stays one square with the entrance on it; everything else agreed.
+--
 -- The wall that blocks nothing: the Hangar's east wall, facing the Testing Grounds (the edges 7,3 E to 7,8 E), is
 -- printed on the map, but the mission says it blocks neither movement nor line of sight. The format has no way to
 -- mark a wall that is there but ignored, so the grid leaves those six edges open, and the mission repeats the rule as
@@ -22,7 +26,7 @@ end
 
 IAMap.define{
   id = 'loose-cannon', name = 'Loose Cannon', mission = 'loose-cannon',
-  trust = 'drafted', sure = 'medium',
+  trust = 'drafted', sure = 'high',
   how = 'Campaign Guide mission map (The User\'s copy), gridded and read square by square; walls also measured by edge darkness on the sand. The Hangar wall facing the Testing Grounds is left out on purpose (the mission ignores it). Less sure: the trench lip\'s exact ends, and where the Hangar opens to the rooms north and south (read as two squares each, columns 4 and 5).',
   source = 'Core Campaign Guide, page 10, read 12 November 2026',
   rows = {
@@ -40,7 +44,8 @@ IAMap.define{
   walls = {
     '2,2 S', '3,2 S', '6,2 S', '7,2 S',     -- the Hangar's north wall; it opens to the north room at 4 and 5
     '7,1 E', '7,2 E',                       -- the north room against the north sand
-    '8,2 S',                                -- the Testing Grounds' north-west corner against the north sand
+    '8,2 S', '9,2 S',                       -- the Testing Grounds' north-west corner against the north sand (straight seam
+                                            -- to the jigsaw tab at 10,2)
     '11,3 E', '11,4 E', '11,7 E', '11,8 E', -- the Testing Grounds against the east strip; open on rows 5 and 6
     '6,8 S', '7,8 S',                       -- the Hangar's south wall; it opens to the south room at 4 and 5
     '8,8 S', '9,8 S', '10,8 S', '11,8 S',   -- the Testing Grounds' south side

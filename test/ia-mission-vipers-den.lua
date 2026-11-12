@@ -41,7 +41,8 @@ end
 
 do -- the tactics engine sets the mission up; the reserves come in at the yellow point
   local s, skipped = K.tactics(V, grid)
-  eq(list(skipped), 'trandoshan', 'the Trandoshan Hunters wait for the tactics session')
+  eq(list(skipped), '', 'every initial group is in the tactics engine, the Trandoshan Hunters too')
+  eq(s.figures['trandoshan-1'].x, 7); eq(s.figures['trandoshan-2'].y, 10, 'the Hunters on their starting squares')
   eq(s.allow['north-door'], false); eq(s.allow['south-door'], false, 'both doors locked to everyone')
   yes(T.deploy(s, {id='officerElite', unit='officerElite', point='yellow'}), 'the elite officer deploys')
   eq(s.figures['officerElite-1'].x, 1); eq(s.figures['officerElite-1'].y, 9)
