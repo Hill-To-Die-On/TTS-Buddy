@@ -201,8 +201,8 @@ do -- G2 to G4
   s = game(line(10), {fig('a','rebel',1,1), fig('b','imperial',9,1)}); activate(s, 'a')
   yes(find(T.legal(s), 'attack', 'target', 'b'), 'G4: eight squares away, in sight')
 end
-do -- G5: "within N" counts the path, not the straight line: from 7,2 on the yard, 7,3 is one square away across the
-   -- row-2 wall (8,3 too) but there is no way round with door-north closed, while 5,1 is 2 spaces away
+do -- G5: "within N" counts the path, not the straight line: from 7,2 on the yard, 8,3 is diagonally next to it across
+   -- the row-2 wall, but there is no way round with door-north closed, while 5,1 is 2 spaces away
   local s = game(YARD, {fig('h','rebel',1,4,HERO), fig('o','imperial',7,2,'officer'), fig('t','imperial',8,3,'stormtrooper'), fig('n','imperial',5,1,'stormtrooper')}, {initiative='imperial'})
   activate(s, 'o')
   eq(T.distance(s, 'o', 't'), nil); eq(find(T.legal(s), 'special', 'target', 't'), nil)
