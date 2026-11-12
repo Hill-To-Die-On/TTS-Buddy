@@ -15,7 +15,10 @@ IATable = IATable or {}
 local IT = IATable
 
 IT.LAYOUTS = {
-  aftermath = {origin={x=-1.5, z=5.5}, square=2.0, y=1.5, how='Buddy\'s own grid, centred where the mod\'s map table puts Aftermath', sure='medium'},
+  -- Measured on the live table on 12 November 2026: the mod's Menu tile covers the centre (x -15.9 to 11.5, z -6 to 11),
+  -- condition and dice token rows stand at z 35.7, and the table's surface is at y 0.23. The clear strip between the
+  -- Menu and the northern row holds the grid (x -14 to 10, z 15 to 31) and its numbers.
+  aftermath = {origin={x=-2, z=23}, square=2.0, y=0.3, how='Buddy\'s own grid, in the clear strip north of the mod\'s Menu tile (measured live)', sure='high'},
 }
 IT.NEAR = 0.35 -- in squares: a piece this close to its spot is left alone
 IT.READ = 0.45 -- in squares: a pawn this close to a square's centre is in that square
@@ -122,7 +125,7 @@ function IT.gridLines(p, doorsOpen)
   for _,pt in ipairs(p.mission.map.points or {}) do
     local x, y = string.match(pt.at, '^(%d+),(%d+)$')
     local colour = C[pt.colour or pt.kind] or C.floor
-    local live = p.points[pt.id]==nil or p.points[pt.id].active
+    local live = pt.kind~='deployment' or p.activePoints[pt.id]==true
     if live then add(squareOutline(L, grid, tonumber(x), tonumber(y), colour, 0.08, 0.08)) end
   end
   return out
@@ -186,7 +189,9 @@ function IT.sync(st, T, p)
   for _,id in ipairs(s.order) do
     local f = s.figures[id]
     local k = 'figure:'..id
-    if f.alive then
+    if IAPlay.isObject(f) then
+      -- An attackable object (a terminal, a resealed door) has a marker below, not a pawn.
+    elseif f.alive then
       local pos = IT.centre(L, grid, f.x, f.y, f.w, f.h)
       pos.y = L.y+0.5
       local big = f.w>1 or f.h>1
@@ -197,27 +202,28 @@ function IT.sync(st, T, p)
       end, IAPlay.figureName(p, id), figureText(p, f), IT.COLOURS[f.side])
     else drop(k) end
   end
-  for _,id in ipairs(p.objectOrder) do
-    local ob = p.objects[id]
-    local k = 'object:'..id
-    local gone = ob.destroyed or (ob.kind=='door' and s.doors[id] and s.doors[id].open)
-    if ob.kind=='door' or not ob.x then
-      -- The door is drawn as a line; it has no block of its own.
-    elseif gone or L.markers==false then drop(k)
+  -- Terminals and crates from the mission's own list (IAPlay.objectsView); a resealed door is a marker on its square.
+  for _,ob in ipairs(IAPlay.objectsView(p)) do
+    local k = 'object:'..ob.id
+    local doorObject = ob.kind=='door' and s.figures[ob.id] and s.figures[ob.id].alive
+    if (ob.kind=='door' and not doorObject) or not ob.at then
+      -- An ordinary door is drawn as a line; it has no block of its own.
+    elseif ob.destroyed or L.markers==false then drop(k)
     else
-      local pos = IT.centre(L, grid, ob.x, ob.y)
+      local x, y = string.match(ob.at, '^(%d+),(%d+)$')
+      local pos = IT.centre(L, grid, tonumber(x), tonumber(y))
       pos.y = L.y+0.3
-      local left = ob.attackable and (ob.attackable.health-ob.damage)..' of '..ob.attackable.health..' health' or nil
+      local left = ob.health and (ob.health-(ob.damage or 0))..' of '..ob.health..' health' or nil
       place(k, pos, function(at)
         return spawn({type='BlockSquare', position=at, scale={x=L.square*0.25, y=0.25, z=L.square*0.25}})
-      end, IAPlay.objectName(p, id), left, IT.COLOURS[ob.kind] or IT.COLOURS.floor)
+      end, IAPlay.objectName(p, ob.id), left, IT.COLOURS[ob.kind] or IT.COLOURS.door)
     end
   end
   -- The grid's lines, redrawn when a door or point changes.
   local doors = {}
   for id,d in pairs(s.doors) do if d.open then doors[id] = true end end
   local active = {}
-  for id,pt in pairs(p.points) do if pt.active then active[#active+1] = id end end
+  for id,on in pairs(p.activePoints) do if on then active[#active+1] = id end end
   table.sort(active)
   local doorKeys = {} for id in pairs(doors) do doorKeys[#doorKeys+1] = id end
   table.sort(doorKeys)

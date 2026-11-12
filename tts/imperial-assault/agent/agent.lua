@@ -1,32 +1,38 @@
 -- The Imperial Assault table agent (protocol version 2, docs/multi-seat.md). Black is the Imperial seat, always a
 -- Buddy: the Empire and the games master. Blue, Red, Green and Purple are the Rebel seats, each a person, a Buddy or
--- empty, each with one hero. The play (tts/imperial-assault/agent/play.lua) decides; the table shows it
--- (tts/imperial-assault/agent/table.lua).
+-- empty, each with one hero. The play (agent/play.lua) and the campaign layer (agent/stage.lua) decide; the table
+-- shows it (agent/table.lua).
 --
--- What the Rebels must not see: the reserved groups, the mission's events until they fire, and the Imperial
--- player's choices while it makes them. Only Black's seat view carries those, and only Black's player reads it.
--- Everything said in chat and shown on the board is public, so the Imperial seat has no panel on the table, and Black
--- can't be taken over by a person.
+-- Buddy's players run here, beside the rules: IAImperial for Black, and IARebel (or IARebelBot) for a Rebel Buddy
+-- seat. Each seat's view offers its player's pick as suggested; the Node side plays it, or puts a bigger choice's
+-- lettered question (view.question, Black's only) to a stronger model or a desktop assistant.
 --
--- People play from one shared board of buttons beside the map (the Rebels are one team and share everything), and
--- by moving their hero's pawn: a pawn put down on another square is read as that move. Done ends the activation.
--- Buttons sit on a board Buddy spawned, not in the mod's global XML, so the mod's own trackers and controls are
--- never rewritten.
+-- What the Rebels must not see: the reserved groups, the mission's events until they fire, the Imperial player's
+-- choices while it makes them, and the campaign's secrets (agenda cards, the side mission deck). Only Black's seat view
+-- carries those. A Rebel Buddy seat is a Rebel like any other: its view and its player's tracker are the Rebels' own,
+-- even though one Node process serves both Buddies. Everything said in chat and shown on the board is public, so Black
+-- has no panel on the table and can't be taken over by a person.
+--
+-- A Rebel Buddy asks a person first (protocol v2's consent: yes or no) before it uses an ability on their hero, hits
+-- their hero with Blast, spends the party's credits, or picks the next mission. Its own hero's class cards it takes
+-- itself, and says what and why.
+--
+-- People play from one shared board of buttons beside the map and by putting their hero's pawn down on a square. The
+-- board is a Buddy object with object buttons, not the mod's global XML, so the mod's own controls are never rewritten.
 IAAgent = {}
 local A = IAAgent
-local TX, P, IT, J = IATactics, IAPlay, IATable, Workshop.json
-A.VERSION = 'imperial-assault-agent/1'
+local TX, P, IT, S, J = IATactics, IAPlay, IATable, IAStage, Workshop.json
+A.VERSION = 'imperial-assault-agent/2'
 A.ANNOUNCEMENTS = 40
 A.PAGE = 8
 A.BUTTONS = 14 -- click handlers TTSBuddyIA1 to TTSBuddyIA14 (main.lua)
 A.IMPERIAL = 'Black'
 A.REBELS = {'Blue', 'Red', 'Green', 'Purple'}
 A.CYCLE = {empty='person', person='buddy', buddy='empty'}
-A.BOARD = {x=-1.5, z=20, y=1.2}
+A.BOARD = {x=26, z=21, y=0.6} -- east of the grid, clear of the mod's containers at x 48 (measured live)
 
 local function bump(st) st.revision = st.revision+1 end
 local function arr(t) local out = J.array({}) for i,v in ipairs(t or {}) do out[i] = v end return out end
-local function capital(text) return (string.gsub(tostring(text), '^%l', string.upper)) end
 
 function A.heroes()
   local out = {}
@@ -37,16 +43,16 @@ end
 
 function A.newState()
   local seats = {{colour=A.IMPERIAL, controller='buddy', side='imperial'}}
-  local defaults = {Blue='fenn', Red='gaarkhan', Green='diala'}
-  for _,c in ipairs(A.REBELS) do seats[#seats+1] = {colour=c, controller='empty', side='rebel', hero=defaults[c]} end
+  local defaults = {Blue='fenn', Red='gaarkhan', Green='diala', Purple='jyn'}
+  for _,c in ipairs(A.REBELS) do seats[#seats+1] = {colour=c, controller='empty', side='rebel', hero=TX.UNITS[defaults[c]] and defaults[c] or nil} end
   return {revision=1, phase='seating', status='running', matchId='', seq=0, announcements={}, receipts={byId={}, order={}},
-    seats=seats, mission='aftermath', pieces={}, labels={}, page=1, buttons={}, told={}}
+    seats=seats, mission='aftermath', pieces={}, labels={}, page=1, buttons={}, told={}, declined={}}
 end
 
 -- Seats ------------------------------------------------------------------------------------------------------------
 local function seat(st, colour) for _,s in ipairs(st.seats) do if s.colour==colour then return s end end end
 local function controller(st, colour) local s = seat(st, colour); return s and s.controller end
-local function heroName(id) return id and TX.UNITS[id] and TX.UNITS[id].name or nil end
+local function heroName(id) return id and TX.UNITS[id] and TX.UNITS[id].name or id end
 local function seatLabel(st, colour)
   local s = seat(st, colour)
   if not s then return tostring(colour) end
@@ -61,6 +67,12 @@ local function seatList(st)
   end
   return out
 end
+local function people(st)
+  local out = {}
+  for _,c in ipairs(A.REBELS) do if controller(st, c)=='person' then out[#out+1] = c end end
+  return out
+end
+local function seatOfHero(st, hero) for _,s in ipairs(st.seats) do if s.side=='rebel' and s.controller~='empty' and s.hero==hero then return s.colour end end end
 local function seated()
   local out = {}
   if Player and Player.getPlayers then
@@ -69,8 +81,6 @@ local function seated()
   end
   return out
 end
--- Who may press a Rebel seat's buttons: whoever sits at that colour, or the host for a seat nobody sits at (one person
--- can play two heroes).
 local function mayPress(st, T, clicker, colour)
   if clicker==colour then return true end
   return not seated()[colour] and clicker==T.host()
@@ -87,45 +97,192 @@ A.say = say
 
 -- What each seat may do --------------------------------------------------------------------------------------------
 local function playing(st) return st.phase=='playing' and st.status=='running' and st.play and not st.play.over end
--- Every choice open to a seat now, each with an id (revision and its place in the whole list) and a label; the play's
--- own choice is kept in .rules.
+local function staging(st) return st.phase=='campaign' and st.status=='running' and st.campaign and not st.campaign.need end
+
+-- Does a Rebel Buddy's choice touch a person's hero? The colour to ask, or nil.
+local function touchesPerson(st, colour, c)
+  local p = st.play
+  if not p or controller(st, colour)~='buddy' then return nil end
+  local s = p.s
+  local function personOf(fid)
+    local who = p.seatOf[fid]
+    if who and who~=colour and controller(st, who)=='person' then return who end
+  end
+  if c.type=='special' and c.target then return personOf(c.target) end
+  if c.type=='surges' and s.pending and s.pending.kind=='attack' then
+    local f = s.figures[s.pending.attacker]
+    local abilities = TX.surgeAbilities(f)
+    local blast = false
+    for _,i in ipairs(c.spend or {}) do if abilities[i] and (abilities[i].blast or 0)>0 then blast = true end end
+    if blast then
+      for fid,who in pairs(p.seatOf) do
+        local h = s.figures[fid]
+        if h and h.alive and personOf(fid) and TX.adjacent(s, fid, s.pending.target, s.pending.space) then return who end
+      end
+    end
+  end
+  return nil
+end
+
+-- The campaign choices a seat makes: Black the Imperial ones; a Rebel seat those about its own hero and the party's
+-- shared ones (a Rebel Buddy proposes a shared one to a person, who says yes or no).
+local function stageFor(st, colour)
+  local out = {}
+  local cs = st.campaign
+  local mine = seat(st, colour)
+  if not mine then return out end
+  for _,ch in ipairs(S.choices(cs)) do
+    if mine.side=='imperial' then
+      if ch.side=='imperial' then out[#out+1] = ch end
+    elseif ch.side=='rebel' then
+      if ch.hero and ch.hero==mine.hero then out[#out+1] = ch
+      elseif ch.shared or not ch.hero then out[#out+1] = ch end
+    end
+  end
+  return out
+end
+
+-- Every choice open to a seat now, each with an id (revision and its place) and a label; the rules' own choice in .rules.
 local function legalFor(st, colour)
   local out = {}
-  if not playing(st) then return out end
-  local p = st.play
-  local list = P.legal(p)
-  local who = P.chooserSeat(p, A.IMPERIAL)
   local rev = tostring(st.revision)
-  local ready = {}
-  if who==nil and P.chooser(p)=='rebel' then for _,c in ipairs(P.readySeats(p)) do ready[c] = true end end
-  for n,c in ipairs(list) do
-    local mine = who==colour or (who==nil and ready[colour] and c.type=='activate' and p.seatOf[c.group]==colour)
-    if mine then out[#out+1] = {id=rev..':'..n, type=c.type, label=P.label(p, c), rules=c} end
+  local pend = st.pending
+  if pend then
+    if pend.seat==colour then
+      out[1] = {id=rev..':yes', type='consent', answer='yes', label='Yes'}
+      out[2] = {id=rev..':no', type='consent', answer='no', label='No'}
+    end
+    return out
+  end
+  if playing(st) then
+    local p = st.play
+    local list = P.legal(p)
+    local who = P.chooserSeat(p, A.IMPERIAL)
+    local ready = {}
+    if who==nil and P.chooser(p)=='rebel' then for _,c in ipairs(P.readySeats(p)) do ready[c] = true end end
+    for n,c in ipairs(list) do
+      local mine = who==colour or (who==nil and ready[colour] and c.type=='activate' and p.seatOf[c.group]==colour)
+      if mine and not st.declined[rev..'|'..c.key] then
+        out[#out+1] = {id=rev..':'..n, type=c.type, label=P.label(p, c), rules=c, needsConsentFrom=touchesPerson(st, colour, c)}
+      end
+    end
+  elseif staging(st) then
+    for n,ch in ipairs(stageFor(st, colour)) do
+      if not st.declined[rev..'|'..ch.id] then
+        local a = {id=rev..':c'..n, type='campaign', label=ch.label, stage=ch}
+        if controller(st, colour)=='buddy' and seat(st, colour).side=='rebel' and (ch.kind=='buy' or ch.kind=='mission' or ch.kind=='luck' or ch.kind=='done') then
+          a.needsConsentFrom = people(st)[1]
+        end
+        out[#out+1] = a
+      end
+    end
   end
   return out
 end
 A.legalFor = legalFor
+
+-- A Rebel Buddy's pick from its own player (IARebel; IARebelBot until that is loaded), worked out once a revision so its
+-- view and its act agree: {id=, reason=, needsConsentFrom=, text=} for a choice (a proposal needs that seat's yes),
+-- {wait=true} when it lets a person's hero go first, or {} when it has nothing to choose.
+local function others(st, colour)
+  local out = {}
+  for _,s in ipairs(st.seats) do if s.side=='rebel' and s.controller~='empty' and s.colour~=colour and s.hero then out[#out+1] = s.hero end end
+  return out
+end
+local function declinedNow(st)
+  local out, prefix = {}, tostring(st.revision)..'|'
+  for k in pairs(st.declined) do if string.sub(k, 1, #prefix)==prefix then out[string.sub(k, #prefix+1)] = true end end
+  return out
+end
+local function rebelResult(st, colour, actions)
+  st.rebelPicks = st.rebelPicks or {}
+  local cached = st.rebelPicks[colour]
+  if cached and cached.rev==st.revision then return cached end
+  local s0 = seat(st, colour)
+  local res = {rev=st.revision}
+  st.rebelPicks[colour] = res
+  if #actions==0 or not s0 or s0.side~='rebel' or s0.controller~='buddy' then return res end
+  local ok, r, why = nil, nil, nil
+  if staging(st) then
+    local choices = {}
+    for i,a in ipairs(actions) do choices[i] = a.stage end
+    if IARebel and IARebel.stage then
+      ok, r, why = pcall(IARebel.stage, IACampaignCards.core, {record=S.publicRecord(st.campaign), own={s0.hero}, declined=declinedNow(st)}, choices)
+    else
+      ok, r, why = pcall(S.buddyPick, st.campaign, choices, s0.hero)
+    end
+  elseif playing(st) then
+    local p = st.play
+    local raw = {}
+    for i,a in ipairs(actions) do raw[i] = a.rules end
+    local view = IAView.of(p, 'rebel')
+    view.legal, view.own, view.partners, view.declined = raw, {s0.hero}, others(st, colour), declinedNow(st)
+    local ready = P.readySeats(p)
+    view.mustAct = not (#ready>1 or (#ready==1 and ready[1]~=colour))
+    ok, r, why = pcall(IARebel and IARebel.choose or IARebelBot.choose, p.s, P.publicTracker(p), view)
+  end
+  if not ok or type(r)~='table' then
+    -- No pick (or a player error): its own choices go to the first legal one; it never waits forever.
+    if playing(st) then res.id = actions[1].id end
+    return res
+  end
+  local target = r
+  if r.type=='wait' then res.wait = true; res.reason = why or r.reason; return res end
+  if r.type=='propose' then
+    target = r.choice
+    res.needsConsentFrom = (r.about=='hero' and seatOfHero(st, r.hero)) or people(st)[1]
+    res.text = r.text
+  end
+  res.reason = why or r.reason
+  local k = target and (target.key or (target.type and TX.actionKey(target)))
+  for _,a in ipairs(actions) do
+    if (a.rules and k and a.rules.key==k) or (a.stage and target and a.stage.id==target.id) then res.id = a.id end
+  end
+  return res
+end
+
 local function viewAction(a)
+  local v = {id=a.id, type=a.type, label=a.label, needsConsentFrom=a.needsConsentFrom}
   local c = a.rules
-  local v = {id=a.id, type=a.type, label=a.label}
-  for _,k in ipairs({'figure', 'group', 'to', 'target', 'space', 'condition', 'ability', 'with', 'option'}) do if c[k]~=nil then v[k] = c[k] end end
-  if c.to then v.square = P.squareName(c.to) end
-  if c.spend then v.spend = arr(c.spend) end
+  if c then
+    for _,k in ipairs({'figure', 'group', 'to', 'target', 'space', 'condition', 'ability', 'with', 'option', 'letter'}) do if c[k]~=nil then v[k] = c[k] end end
+    if c.to then v.square = P.squareName(c.to) end
+    if c.spend then v.spend = arr(c.spend) end
+  end
+  if a.stage then v.kind, v.hero, v.cost = a.stage.kind, a.stage.hero, a.stage.cost end
+  if a.answer then v.answer = a.answer end
   return v
 end
 
+-- Who must choose now.
 function A.waitingFor(st)
   local out = J.array({})
-  if st.phase=='finished' and st.campaign and st.campaign.answer==nil then
-    for _,c in ipairs(A.REBELS) do if controller(st, c)=='person' then out[1] = {seat=c, kind='campaign'}; return out end end
-  end
-  if not playing(st) then return out end
-  local p = st.play
-  local who = P.chooserSeat(p, A.IMPERIAL)
-  if who then
-    out[1] = {seat=who, kind=(who==A.IMPERIAL and p.decisions[1]) and 'decision' or 'turn'}
-  elseif P.chooser(p)=='rebel' then
-    for _,c in ipairs(P.readySeats(p)) do out[#out+1] = {seat=c, kind='turn'} end
+  if st.status~='running' then return out end
+  if st.pending then out[1] = {seat=st.pending.seat, kind='consent'}; return out end
+  if playing(st) then
+    local p = st.play
+    local who = P.chooserSeat(p, A.IMPERIAL)
+    if who then out[1] = {seat=who, kind=p.decisions[1] and 'decision' or 'turn'}
+    elseif P.chooser(p)=='rebel' then
+      -- A Rebel Buddy may let a person's hero go first; when it is the only one ready it must act.
+      for _,c in ipairs(P.readySeats(p)) do
+        if controller(st, c)~='buddy' or not rebelResult(st, c, legalFor(st, c)).wait then out[#out+1] = {seat=c, kind='turn'} end
+      end
+    end
+  elseif staging(st) then
+    -- Buddy seats first, so a Rebel Buddy makes its own hero's choices before the people close the stage with Done.
+    local persons = {}
+    for _,s in ipairs(st.seats) do
+      if s.controller~='empty' and #legalFor(st, s.colour)>0 then
+        -- A Rebel Buddy waits only when it has a choice of its own to make; the party's done is the people's.
+        local buddyRebel = s.side=='rebel' and s.controller=='buddy'
+        if s.controller=='person' then persons[#persons+1] = {seat=s.colour, kind='campaign'}
+        elseif not buddyRebel or rebelResult(st, s.colour, legalFor(st, s.colour)).id then
+          out[#out+1] = {seat=s.colour, kind=s.side=='imperial' and 'decision' or 'campaign'}
+        end
+      end
+    end
+    for _,w in ipairs(persons) do out[#out+1] = w end
   end
   return out
 end
@@ -138,13 +295,15 @@ local function figureList(st)
   local s = p.s
   for _,id in ipairs(s.order) do
     local f = s.figures[id]
-    local conds = {}
-    for c in pairs(f.conditions) do conds[#conds+1] = c end
-    table.sort(conds)
-    out[#out+1] = {id=id, name=P.figureName(p, id), unit=f.unit.name, side=f.side, seat=p.seatOf[id] or J.null,
-      at=f.alive and TX.posKey(f.x, f.y, f.w, f.h) or J.null, square=f.alive and (f.x..','..f.y) or J.null,
-      damage=f.damage, health=TX.stat(f, 'health'), strain=f.strain, endurance=f.unit.hero and TX.stat(f, 'endurance') or J.null,
-      conditions=arr(conds), wounded=f.wounded==true, alive=f.alive==true}
+    if not P.isObject(f) then
+      local conds = {}
+      for c in pairs(f.conditions) do conds[#conds+1] = c end
+      table.sort(conds)
+      out[#out+1] = {id=id, name=P.figureName(p, id), unit=f.unit.name, side=f.side, seat=p.seatOf[id] or J.null,
+        at=f.alive and TX.posKey(f.x, f.y, f.w, f.h) or J.null, square=f.alive and (f.x..','..f.y) or J.null,
+        damage=f.damage, health=TX.stat(f, 'health'), strain=f.strain, endurance=f.unit.hero and TX.stat(f, 'endurance') or J.null,
+        conditions=arr(conds), wounded=f.wounded==true, alive=f.alive==true}
+    end
   end
   return out
 end
@@ -165,7 +324,7 @@ local function stateView(st)
   local objects = J.array({})
   for i,o in ipairs(P.objectsView(p)) do objects[i] = o end
   local points = J.array({})
-  for _,pt in ipairs(p.mission.map.points or {}) do points[#points+1] = {id=pt.id, kind=pt.kind, colour=pt.colour or J.null, at=pt.at, active=p.points[pt.id].active} end
+  for _,pt in ipairs(p.mission.map.points or {}) do points[#points+1] = {id=pt.id, kind=pt.kind, colour=pt.colour or J.null, at=pt.at, active=pt.kind~='deployment' or p.activePoints[pt.id]==true} end
   local roll = J.null
   if p.lastRoll then roll = {attack=P.rollText(p.lastRoll.attack), defence=P.rollText(p.lastRoll.defence)} end
   local active = J.null
@@ -175,10 +334,12 @@ local function stateView(st)
 end
 
 local function note(st)
+  if st.pending then return st.pending.prompt end
   if st.phase=='seating' then return 'Choose who plays each Rebel seat and its hero, then Start. Black is Buddy, the Empire and games master.' end
-  if st.phase=='finished' then
-    if st.campaign and st.campaign.answer==nil then return st.campaign.prompt end
-    return st.resultText or 'The mission is over.'
+  if st.phase=='finished' then return st.resultText or 'The mission is over.' end
+  if st.phase=='campaign' then
+    if st.campaign.need then return 'Buddy is loading the next mission onto the table.' end
+    return S.summary(st.campaign)
   end
   if st.status=='paused' then return 'Buddy is paused. Resume when you are ready.' end
   local p = st.play
@@ -186,19 +347,26 @@ local function note(st)
   local who = P.chooserSeat(p, A.IMPERIAL)
   if who==A.IMPERIAL then return 'The Empire is choosing.' end
   if who then
+    if p.decisions[1] then return seatLabel(st, who)..': the Rebels choose.' end
     local fid = P.figureOfConcern(p)
     return seatLabel(st, who)..': '..(fid and P.figureName(p, fid) or 'your hero')..' is up. Move the pawn or use the buttons, then press Done.'
   end
-  local ready = P.readySeats(p)
-  if #ready>0 then return 'Rebels: choose which hero activates next.' end
+  if #P.readySeats(p)>0 then return 'Rebels: choose which hero activates next.' end
   return ''
 end
 
 local function campaignView(st)
-  local c = st.campaign
-  if not c then return J.null end
-  local choices = J.array({}) for i,x in ipairs(c.choices) do choices[i] = {option=i, id=x.id, label=x.label} end
-  return {id=c.id, prompt=c.prompt, choices=choices, answer=c.answer or J.null}
+  local cs = st.campaign
+  if not cs then return J.null end
+  local r = cs.record
+  local heroes = J.array({})
+  for i,h in ipairs(r.heroes) do heroes[i] = {hero=h.id, xp=h.xp, items=arr(h.items), classCards=arr(h.classCards)} end
+  local played = J.array({})
+  for i,x in ipairs(r.played) do played[i] = {mission=x.mission, winner=x.winner} end
+  local active = J.array({}) for i,id in ipairs(r.activeSide or {}) do active[i] = id end
+  return {group=cs.group or J.null, stage=r.stage, step=r.step, credits=r.credits, influence=r.influence, heroes=heroes, played=played,
+    activeSide=active, current=r.current and r.current.mission or J.null, need=cs.need or J.null, needGrid=cs.needGrid or J.null,
+    winner=r.winner or J.null, summary=S.summary(cs)}
 end
 
 function A.public(st, T)
@@ -219,38 +387,65 @@ function A.public(st, T)
     result=st.result or J.null, campaign=campaignView(st)}
 end
 
--- What only the Imperial seat knows.
+-- What only the Imperial seat knows: the reserves, unrevealed events, and the whole campaign record (for saving).
 local function secrets(st)
+  local out = {}
   local p = st.play
-  if not p then return {} end
-  local reserved = J.array({})
-  for _,r in ipairs(p.reserved) do if not r.used then reserved[#reserved+1] = {unit=r.unit, name=TX.UNITS[r.unit].name} end end
-  local events = J.array({})
-  local m = p.mission
-  for _,e in ipairs(m.events) do
-    local fired = false
-    for _,id in ipairs(p.fired) do if id==e.id then fired = true end end
-    events[#events+1] = {id=e.id, text=e.text, fired=fired}
+  if p then
+    local reserved = J.array({})
+    for _,unit in ipairs(p.reserve) do reserved[#reserved+1] = {unit=unit, name=heroName(unit)} end
+    local events = J.array({})
+    for _,e in ipairs(p.mission.events) do events[#events+1] = {id=e.id, text=e.text, fired=p.tracker.fired[e.id]~=nil} end
+    out.reserved, out.events = reserved, events
   end
-  return {reserved=reserved, events=events}
+  if st.campaign then out.record = IACampaign.toJSON(st.campaign.record) end
+  return out
 end
 
--- Buddy's Imperial player, when its files are on the table (tts/imperial-assault/player/, built by another session):
--- IAPlayer.choose(state, tracker, view) returns one of view.legal. Its pick is offered as suggested; the Node side
--- plays it, or the first legal choice when there is none.
-local function suggest(st, colour, actions)
-  if colour~=A.IMPERIAL or #actions==0 then return J.null end
-  local p = st.play
-  if IAPlayer and type(IAPlayer.choose)=='function' then
-    local raw = {}
-    for i,a in ipairs(actions) do raw[i] = a.rules end
-    local ok, pick = pcall(IAPlayer.choose, p.s, p.tracker, {side='imperial', legal=raw, play=p})
-    if ok and type(pick)=='table' then
-      local k = pick.key or TX.actionKey(pick)
-      for _,a in ipairs(actions) do if a.rules.key==k then return a.id end end
-    end
+-- A lettered question for the Node side's stronger player: Black's mission decisions and Imperial upgrades.
+local function questionFor(st, colour, actions)
+  if colour~=A.IMPERIAL then return nil end
+  if playing(st) and st.play.decisions[1] then
+    local q = P.question(st.play)
+    if not q then return nil end
+    local options = J.array({})
+    for i,o in ipairs(q.options or {}) do options[i] = {letter=o.letter, text=o.text} end
+    return {kind=q.kind, text=q.text or '', options=options, answer=q.answer}
   end
-  return J.null
+  if staging(st) and #actions>1 then
+    -- IAImperial's stage question ranks by value alone; between missions there is no tactics state to give it, so the
+    -- same question is built here: lettered options, the highest value the rules-based answer.
+    local options, best, bestV = J.array({}), 1, -math.huge
+    for i,a in ipairs(actions) do
+      options[i] = {letter=string.char(64+i), text=a.label}
+      local v = a.stage.value or 0
+      if v>bestV then best, bestV = i, v end
+    end
+    return {kind='stage', text='Between missions, the Empire chooses:', options=options, answer=string.char(64+best)}
+  end
+  return nil
+end
+
+-- Each Buddy seat's pick, from its own player and its own view.
+local function suggest(st, colour, actions, question)
+  if #actions==0 then return nil end
+  local s0 = seat(st, colour)
+  if question then
+    local i = string.byte(question.answer or 'A')-64
+    return actions[i] and actions[i].id or actions[1].id
+  end
+  if s0.side=='rebel' then return rebelResult(st, colour, actions).id end
+  if staging(st) or not playing(st) then return actions[1].id end
+  local p = st.play
+  local raw = {}
+  for i,a in ipairs(actions) do raw[i] = a.rules end
+  local view = IAView.of(p, 'imperial'); view.legal = raw
+  local ok, pick = pcall(IAImperial.choose, p.s, p.tracker, view, p.settings)
+  if ok and type(pick)=='table' then
+    local k = pick.key or TX.actionKey(pick)
+    for _,a in ipairs(actions) do if a.rules.key==k then return a.id end end
+  end
+  return actions[1].id
 end
 
 function A.view(st, T, colour)
@@ -263,24 +458,31 @@ function A.view(st, T, colour)
   v.you = {}
   v.decision = J.null
   v.suggested = J.null
+  v.question = J.null
+  local s0 = seat(st, colour)
+  if st.pending and st.pending.seat==colour then v.decision = {kind='consent', prompt=st.pending.prompt, options=list} end
   if colour==A.IMPERIAL then
     v.you = secrets(st)
-    local p = st.play
-    local d = p and p.decisions[1]
-    if d and playing(st) then v.decision = {kind=d.kind, prompt=d.prompt, options=list} end
-    v.suggested = suggest(st, colour, actions)
+    local q = questionFor(st, colour, actions)
+    if q then v.question = q; v.decision = {kind=q.kind, prompt=q.text, options=list} end
+    v.suggested = suggest(st, colour, actions, q) or J.null
+  elseif s0 and s0.controller=='buddy' then
+    local res = rebelResult(st, colour, actions)
+    v.suggested = res.id or J.null
+    v.reason = res.reason
+    -- A proposal (its move touches a person's hero, or spends the party's credits) carries the seat to ask.
+    if res.needsConsentFrom then for i,a in ipairs(actions) do if a.id==res.id then list[i].needsConsentFrom = res.needsConsentFrom end end end
   end
   return v
 end
 
 -- The board of buttons ------------------------------------------------------------------------------------------------
--- Entries: {label=, id=} where id is what a press does ('' for a line of text).
 local function boardEntries(st, T)
   local out = {}
   local function text(t) out[#out+1] = {label=t, id=''} end
   local function press(t, id) out[#out+1] = {label=t, id=id} end
   if st.phase=='seating' then
-    text('Imperial Assault with Buddy: '..(IAMissions[st.mission] and IAMissions[st.mission].name or st.mission))
+    text('Imperial Assault with Buddy'..(st.group and (': campaign '..st.group) or (': '..(IAMissions[st.mission] and IAMissions[st.mission].name or st.mission))))
     text('Black: Buddy, the Empire and games master')
     for _,c in ipairs(A.REBELS) do
       local s = seat(st, c)
@@ -290,26 +492,16 @@ local function boardEntries(st, T)
     press('Start the mission', 'start')
     return out
   end
-  if st.phase=='finished' then
-    text(st.resultText or 'The mission is over.')
-    local c = st.campaign
-    if c and c.answer==nil then
-      text(c.prompt)
-      for i,x in ipairs(c.choices) do if #out<A.BUTTONS then press(x.label, 'camp:'..i) end end
-    end
-    return out
-  end
   text(note(st))
+  if st.phase=='finished' then return out end
   local p = st.play
-  if p and p.lastRoll then text('Last roll: '..P.rollText(p.lastRoll.attack)..' / '..P.rollText(p.lastRoll.defence)) end
-  if not playing(st) then return out end
+  if st.phase=='playing' and p and p.lastRoll then text('Last roll: '..P.rollText(p.lastRoll.attack)..' / '..P.rollText(p.lastRoll.defence)) end
   local choices = {}
   for _,c in ipairs(A.REBELS) do
     if controller(st, c)=='person' then
       for _,a in ipairs(legalFor(st, c)) do choices[#choices+1] = {colour=c, action=a, n=#choices+1} end
     end
   end
-  -- Moves are easiest with the pawn, so their buttons come last; ending the activation has the Done button.
   local LAST = {spend=2, move=3, strain=4, ['end']=5}
   table.sort(choices, function(a, b)
     local ra, rb = LAST[a.action.type] or 1, LAST[b.action.type] or 1
@@ -323,8 +515,10 @@ local function boardEntries(st, T)
     press(c.action.label, c.colour..'|'..c.action.id)
   end
   if pages>1 then press('More ('..st.page..' of '..pages..')', 'more') end
-  local who = P.chooserSeat(p, A.IMPERIAL)
-  if who and who~=A.IMPERIAL and controller(st, who)=='person' and p.s.active and p.s.active.figure then press('Done: end this activation', who..'|done') end
+  if playing(st) and not st.pending then
+    local who = P.chooserSeat(p, A.IMPERIAL)
+    if who and who~=A.IMPERIAL and controller(st, who)=='person' and p.s.active and p.s.active.figure and not p.decisions[1] then press('Done: end this activation', who..'|done') end
+  end
   return out
 end
 
@@ -342,7 +536,7 @@ local function board(st, T)
 end
 
 function A.refresh(st, T)
-  if st.cleared then return end -- after cleanup the table stays bare until seats or start
+  if st.cleared then return end
   local entries = boardEntries(st, T)
   local sig = {}
   for i,e in ipairs(entries) do sig[i] = e.label..'='..e.id end
@@ -364,13 +558,49 @@ function A.refresh(st, T)
   end
 end
 
--- Doing things --------------------------------------------------------------------------------------------------------
-local function finishIfOver(st, T)
+-- Missions and the campaign ------------------------------------------------------------------------------------------
+local enterStage = nil
+
+local function beginMission(st, T, mission, threatLevel)
+  local m = IAMissions[mission]
+  if not m then return false, 'Buddy has no mission called '..tostring(mission)..' on the table.' end
+  local heroes, taken = {}, {}
+  for _,c in ipairs(A.REBELS) do
+    local s = seat(st, c)
+    if s.controller~='empty' then
+      if not s.hero then return false, c..' has no hero: choose one.' end
+      if taken[s.hero] then return false, heroName(s.hero)..' is chosen twice.' end
+      taken[s.hero] = true
+      heroes[#heroes+1] = {unit=s.hero, seat=c}
+    end
+  end
+  if #heroes<2 or #heroes>4 then return false, 'A campaign mission needs two to four heroes; '..#heroes..' are chosen.' end
+  local ok, p = pcall(P.new, {mission=m, heroes=heroes, random=math.random, threatLevel=threatLevel})
+  if not ok then return false, 'The mission could not be set up: '..tostring(p) end
+  p.layout = st.layout
+  if st.play then IT.clear(st, T) end
+  st.play, st.mission, st.winner, st.result, st.resultText = p, mission, nil, nil, nil
+  st.matchId = 'imperial-assault-'..tostring(math.floor(T.now()*1000))..'-'..tostring(math.random(100000, 999999))
+  st.phase = 'playing'
+  st.declined = {}
+  bump(st)
+  local names = {}
+  for i,h in ipairs(heroes) do names[i] = heroName(h.unit)..' ('..h.seat..')' end
+  say(st, T, m.name..' begins: '..P.names(names)..' against the Empire. Buddy is the games master.', true)
+  if m.story and m.story.intro then say(st, T, m.story.intro) end
+  for _,r in ipairs(m.rules or {}) do say(st, T, 'Mission rule: '..r.text) end
+  for _,e in ipairs(m.endings or {}) do say(st, T, 'To win: '..e.text) end
+  say(st, T, 'Round 1. Threat '..(p.s.threat or 0)..', threat level '..(p.s.threatLevel or 0)..'. The Rebels activate first.')
+  IT.sync(st, T, p)
+  IT.syncTrackers(st, T, p)
+  return true
+end
+
+local function finishMission(st, T)
   local p = st.play
-  if not (p and p.over) or st.phase=='finished' then return end
-  st.phase = 'finished'
-  st.winner = p.over.winner=='rebel' and 'rebels' or 'empire'
+  if not (p and p.over) or st.phase~='playing' then return end
   local r = p.result
+  st.winner = r.winner=='rebel' and 'rebels' or 'empire'
   local effects = J.array({})
   for _,e in ipairs(r.effects) do
     local v = {kind=e.kind}
@@ -379,30 +609,139 @@ local function finishIfOver(st, T)
   end
   local heroes = J.array({}) for i,h in ipairs(r.heroes) do heroes[i] = {hero=h.unit, seat=h.seat} end
   st.result = {mission=r.mission, winner=st.winner, ending=r.ending, round=r.round, effects=effects, heroes=heroes, crates=r.crates}
-  st.resultText = (st.winner=='rebels' and 'The Rebels win ' or 'The Empire wins ')..(IAMissions[r.mission] and IAMissions[r.mission].name or r.mission)..' in round '..r.round..'.'
-  say(st, T, st.resultText, true)
   local m = IAMissions[r.mission]
+  st.resultText = (st.winner=='rebels' and 'The Rebels win ' or 'The Empire wins ')..(m and m.name or r.mission)..' in round '..r.round..'.'
+  say(st, T, st.resultText, true)
   local story = m and m.story and (st.winner=='rebels' and m.story.rebelWin or m.story.imperialWin)
   if story then say(st, T, story) end
+  if st.campaign then
+    local ok, why = S.applyResult(st.campaign, r)
+    if not ok then
+      say(st, T, 'Buddy could not enter that result in the campaign log: '..tostring(why)..'. The log is unchanged.', true)
+      st.phase = 'finished'
+      return
+    end
+    say(st, T, 'The result is in the campaign log. '..S.summary(st.campaign))
+    enterStage(st, T)
+  else
+    st.phase = 'finished'
+  end
+end
+
+-- Where the campaign stands: choices between missions, a mission to load or begin, or the end.
+enterStage = function(st, T)
+  local cs = st.campaign
+  local r = cs.record
+  cs.need, cs.needGrid = nil, nil
+  if r.step=='finished' then
+    st.phase = 'finished'
+    st.resultText = r.winner and ((r.winner=='rebel' and 'The Rebels' or 'The Empire')..' won the campaign.') or 'The campaign is over.'
+    say(st, T, st.resultText, true)
+    bump(st)
+    return
+  end
+  local mission, threatLevel = S.next(cs)
+  if mission then
+    if not IAMissions[mission] or not IAMap.maps[IAMissions[mission].map.grid] then
+      cs.need = mission
+      st.phase = 'campaign'
+      bump(st)
+      say(st, T, 'Next: '..((IACampaigns.core.missions[mission] or {}).name or mission)..'. Buddy is loading it onto the table.')
+      return
+    end
+    local ok, why = beginMission(st, T, mission, threatLevel)
+    if not ok then st.phase = 'campaign'; cs.need = mission; say(st, T, why, true) end
+    return
+  end
+  -- A step with only one way forward (one mission to play, or nothing to buy) is taken at once and said.
+  local choices = S.choices(cs)
+  if #choices==1 then
+    local only = choices[1]
+    local ok = S.choose(cs, only)
+    if ok then
+      say(st, T, only.kind=='done' and (only.side=='imperial' and 'The Empire has nothing to buy.' or 'The Rebels have nothing to buy.') or (only.label..'.'))
+      return enterStage(st, T)
+    end
+  end
+  st.phase = 'campaign'
+  st.declined = {}
+  bump(st)
+  if st.play then IT.clear(st, T); st.play = nil end
+  say(st, T, S.summary(cs))
 end
 
 local function after(st, T, news)
   for _,line in ipairs(news or {}) do say(st, T, line) end
   bump(st)
-  finishIfOver(st, T)
-  if st.play then IT.sync(st, T, st.play); IT.syncTrackers(st, T, st.play) end
+  local p = st.play
+  if p then IT.sync(st, T, p); IT.syncTrackers(st, T, p) end
+  finishMission(st, T)
 end
 
-local function apply(st, T, a)
+local function applyMission(st, T, a)
   local ok, news = P.act(st.play, a.rules)
   if not ok then return false, news end
   after(st, T, news)
   return true
 end
 
--- A person's pawn put down on another square: that move, if it is one the hero can make now.
+local function applyStage(st, T, colour, a)
+  local ok, why = S.choose(st.campaign, a.stage)
+  if not ok then return false, why end
+  local line = seatLabel(st, colour)..': '..a.label..'.'
+  -- A Rebel Buddy says what it chose for its own hero, and why: IARebel's reason is a sentence of its own.
+  if a.reason and string.find(a.reason, '^%u') then line = seatLabel(st, colour)..': '..a.reason
+  elseif a.reason then line = seatLabel(st, colour)..': '..a.label..', because '..a.reason..'.' end
+  -- The Imperial player's purchases stay secret: the Rebels hear only that it chose.
+  if seat(st, colour).side=='imperial' then line = (a.stage.kind=='done') and 'The Empire is done with its upgrades.' or 'The Empire makes an upgrade.' end
+  say(st, T, line)
+  st.declined = {}
+  bump(st)
+  if st.campaign.record.step~='rebelUpgrade' and st.campaign.record.step~='imperialUpgrade' and st.campaign.record.step~='mission' then enterStage(st, T) end
+  return true
+end
+
+local function applyAction(st, T, colour, a)
+  if a.type=='campaign' then return applyStage(st, T, colour, a) end
+  -- A Rebel Buddy's reason for its own hero's move, said before the move.
+  if a.reason and seat(st, colour).side=='rebel' and controller(st, colour)=='buddy' and a.type~='activate' then
+    say(st, T, seatLabel(st, colour)..': '..a.reason)
+  end
+  return applyMission(st, T, a)
+end
+
+-- A Rebel Buddy's choice that needs a person's yes: held until they answer.
+local function begin(st, T, colour, a)
+  if a.needsConsentFrom and controller(st, a.needsConsentFrom)=='person' then
+    st.pending = {kind='consent', seat=a.needsConsentFrom, actor=colour, action=a,
+      prompt=a.needsConsentFrom..', '..seatLabel(st, colour)..' asks: '..(a.prompt or (a.label..'. Do you agree?'))}
+    bump(st)
+    say(st, T, st.pending.prompt)
+    return 'waiting', 'Waiting for '..a.needsConsentFrom..' to agree.'
+  end
+  local ok, why = applyAction(st, T, colour, a)
+  return ok and 'applied' or 'rejected', why
+end
+
+local function answer(st, T, colour, yes)
+  local p = st.pending
+  if not p or p.seat~=colour then return false, 'Nothing is waiting for '..tostring(colour)..'.' end
+  st.pending = nil
+  if yes then
+    say(st, T, colour..' agrees.')
+    local ok, why = applyAction(st, T, p.actor, p.action)
+    if not ok then bump(st); say(st, T, 'That can no longer be done: '..tostring(why)) end
+    return true
+  end
+  local k = p.action.rules and p.action.rules.key or (p.action.stage and p.action.stage.id)
+  bump(st)
+  st.declined[tostring(st.revision)..'|'..tostring(k)] = true
+  say(st, T, colour..' says no, so '..seatLabel(st, p.actor)..' chooses again.')
+  return true
+end
+
 local function readMove(st, T)
-  if not playing(st) then return end
+  if not playing(st) or st.pending then return end
   local p = st.play
   local s = p.s
   local a = s.active
@@ -416,7 +755,7 @@ local function readMove(st, T)
   local pick = nil
   for _,c in ipairs(legalFor(st, colour)) do if c.type=='spend' and c.rules.to==want then pick = c end end
   if not pick then for _,c in ipairs(legalFor(st, colour)) do if c.type=='move' and c.rules.to==want then pick = c end end end
-  if pick then apply(st, T, pick); return true end
+  if pick then applyMission(st, T, pick); return true end
   local told = f.id..'@'..want..'@'..st.revision
   if st.told[told] then return end
   st.told[told] = true
@@ -432,21 +771,20 @@ local function done(st, T, colour)
   if controller(st, colour)~='person' then return false, colour..' is played by Buddy.' end
   readMove(st, T)
   if P.chooserSeat(p, A.IMPERIAL)~=colour or not p.s.active or not p.s.active.figure then return true end
-  for _,c in ipairs(legalFor(st, colour)) do if c.type=='end' then return apply(st, T, c) end end
+  for _,c in ipairs(legalFor(st, colour)) do if c.type=='end' then return applyMission(st, T, c) end end
   return false, 'There is something to choose first: use the buttons.'
 end
 
+-- Starting: one mission (req.mission, Aftermath by default), or a campaign (req.campaign = {group, record}): a new
+-- campaign for the seats' heroes, or the play group's saved one, its heroes taken by the Rebel seats in order.
 function A.start(st, T, req)
   if st.phase=='playing' then return false, 'A mission is already being played.' end
   local problems = A.check(T)
   if #problems>0 then return false, problems[1] end
-  local mission = (req and type(req.mission)=='string' and req.mission) or st.mission
-  local m = IAMissions[mission]
-  if not m then return false, 'Buddy has no mission called '..tostring(mission)..'.' end
-  -- Heroes named with start (start-up's --heroes) count only once the start goes ahead.
+  req = req or {}
   local chosen = {}
   for _,c in ipairs(A.REBELS) do chosen[c] = seat(st, c).hero end
-  if req and type(req.heroes)=='table' then
+  if type(req.heroes)=='table' then
     for colour,hero in pairs(req.heroes) do
       local s = seat(st, colour)
       if not s or s.side~='rebel' then return false, tostring(colour)..' is not a Rebel seat.' end
@@ -454,47 +792,47 @@ function A.start(st, T, req)
       chosen[colour] = hero
     end
   end
-  local heroes, taken = {}, {}
-  for _,c in ipairs(A.REBELS) do
-    local s = seat(st, c)
-    local hero = chosen[c]
-    if s.controller~='empty' then
-      if not hero then return false, c..' has no hero: choose one.' end
-      if taken[hero] then return false, heroName(hero)..' is chosen twice.' end
-      taken[hero] = true
-      heroes[#heroes+1] = {unit=hero, seat=c}
-    end
+  local filled = {}
+  for _,c in ipairs(A.REBELS) do if seat(st, c).controller~='empty' then filled[#filled+1] = c end end
+  local camp = type(req.campaign)=='table' and req.campaign or nil
+  if camp and type(camp.record)=='table' then
+    local heroes = camp.record.heroes or {}
+    if #heroes~=#filled then return false, 'The saved campaign has '..#heroes..' heroes and '..#filled..' Rebel seats are taken: seat one for each hero.' end
+    for i,c in ipairs(filled) do chosen[c] = heroes[i].id end
   end
-  if #heroes<2 or #heroes>4 then return false, 'A campaign mission needs two to four heroes; '..#heroes..' are chosen.' end
-  if req and type(req.seed)=='number' then math.randomseed(req.seed) end
-  local ok, p = pcall(P.new, {mission=m, heroes=heroes, random=math.random})
-  if not ok then return false, 'The mission could not be set up: '..tostring(p) end
-  p.layout = st.layout
-  if st.play then IT.clear(st, T) end
+  local heroIds, taken = {}, {}
+  for _,c in ipairs(filled) do
+    local hero = chosen[c]
+    if not hero then return false, c..' has no hero: choose one.' end
+    if taken[hero] then return false, heroName(hero)..' is chosen twice.' end
+    taken[hero] = true
+    heroIds[#heroIds+1] = hero
+  end
+  if #heroIds<2 or #heroIds>4 then return false, 'A campaign mission needs two to four heroes; '..#heroIds..' are chosen.' end
+  if type(req.seed)=='number' then math.randomseed(req.seed) end
+  local cs = nil
+  if camp then
+    local why = nil
+    cs, why = S.begin({record=camp.record, group=camp.group, heroes=heroIds, seed=req.seed or math.random(1, 100000)})
+    if not cs then return false, 'The campaign could not start: '..tostring(why) end
+  end
   for _,c in ipairs(A.REBELS) do seat(st, c).hero = chosen[c] end
   st.cleared = nil
-  st.play, st.mission, st.campaign, st.winner, st.result, st.resultText = p, mission, nil, nil, nil, nil
-  st.trackers = not (req and req.trackers==false)
-  st.matchId = 'imperial-assault-'..tostring(math.floor(T.now()*1000))..'-'..tostring(math.random(100000, 999999))
-  st.phase = 'playing'
-  bump(st)
-  local names = {}
-  for i,h in ipairs(heroes) do names[i] = heroName(h.unit)..' ('..h.seat..')' end
-  say(st, T, m.name..' begins: '..P.names(names)..' against the Empire. Buddy is the games master.', true)
-  if m.story and m.story.intro then say(st, T, m.story.intro) end
-  for _,r in ipairs(m.rules or {}) do say(st, T, 'Mission rule: '..r.text) end
-  for _,e in ipairs(m.endings or {}) do say(st, T, 'To win: '..e.text) end
-  say(st, T, 'Round 1. Threat '..(p.s.threat or 0)..', threat level '..(p.s.threatLevel or 0)..'. The Rebels activate first.')
-  IT.sync(st, T, p)
-  IT.syncTrackers(st, T, p)
-  return true
+  st.trackers = not (req.trackers==false)
+  st.campaign, st.group = cs, camp and camp.group or nil
+  if cs then
+    say(st, T, camp.record and ('Buddy carries on the campaign for '..tostring(camp.group)..'.') or ('A new Core campaign begins for '..tostring(camp.group or 'this group')..'.'), true)
+    st.matchId = 'imperial-assault-campaign-'..tostring(math.floor(T.now()*1000))
+    enterStage(st, T)
+    return true
+  end
+  local mission = type(req.mission)=='string' and req.mission or st.mission
+  return beginMission(st, T, mission)
 end
 
 -- Requests -------------------------------------------------------------------------------------------------------------
 local function outcome(st, result, reason) return {result=result, reason=reason or '', revision=st.revision} end
 
--- Is this the Imperial Assault 3D table? Black's hand zone, the games master's fog of war, the Core Set bag and the
--- dice tray, by GUID (tts/imperial-assault/profile.lua).
 function A.check(T)
   local P0 = IAProfile
   local problems, found, total = {}, 0, 0
@@ -538,15 +876,24 @@ function A.act(st, T, req)
   local colour = req.seat
   if not seat(st, colour) then return outcome(st, 'rejected', 'There is no seat called '..tostring(colour)..'.') end
   if controller(st, colour)~='buddy' then return outcome(st, 'rejected', colour..' is not a Buddy seat.') end
-  if st.phase~='playing' then return outcome(st, 'rejected', 'No mission is being played.') end
+  if st.phase~='playing' and st.phase~='campaign' then return outcome(st, 'rejected', 'No mission or campaign stage is under way.') end
   if st.status~='running' then return outcome(st, 'rejected', 'Buddy is paused.') end
   if req.matchId~=st.matchId then return outcome(st, 'rejected', 'That is not the current mission.') end
   if req.revision~=st.revision then return outcome(st, 'rejected', 'The table has changed since that view.') end
+  local actions = legalFor(st, colour)
   local action = nil
-  for _,a in ipairs(legalFor(st, colour)) do if a.id==req.actionId then action = a end end
+  for _,a in ipairs(actions) do if a.id==req.actionId then action = a end end
   if not action then return outcome(st, 'rejected', 'That is not one of '..colour..'\'s choices now.') end
-  local ok, why = apply(st, T, action)
-  return outcome(st, ok and 'applied' or 'rejected', why)
+  -- A Rebel Buddy's own pick carries its reason, and a proposal the seat to ask and the words to ask with.
+  if seat(st, colour).side=='rebel' then
+    local res = rebelResult(st, colour, actions)
+    if res.id==action.id then
+      action.reason = res.reason
+      if res.needsConsentFrom then action.needsConsentFrom, action.prompt = res.needsConsentFrom, res.text end
+    end
+  end
+  local result, reason = begin(st, T, colour, action)
+  return outcome(st, result, reason)
 end
 
 local FACTS = {doorOpened='door', destroyed='object', endOfRound='round', heroesWounded=true}
@@ -558,6 +905,10 @@ function A.control(st, T, req)
   elseif command=='resume' then
     if st.status~='paused' then reason = 'Buddy is not paused.' else st.status = 'running'; bump(st); say(st, T, 'Buddy carries on.'); ok = true end
   elseif command=='start' then ok, reason = A.start(st, T, req)
+  elseif command=='continue' then
+    -- The next mission's files are on the table now (the Node side sent them): carry on into it.
+    if not (st.campaign and st.campaign.need) then reason = 'Nothing is waiting to be loaded.'
+    else enterStage(st, T); ok = not st.campaign.need; if not ok then reason = 'The mission is still not on the table.' end end
   elseif command=='takeover' or command=='release' then
     reason = colour==A.IMPERIAL and 'Black stays Buddy\'s: the Empire\'s secrets have no private place on this table.' or 'Only Buddy seats can be taken over, and Rebel seats are chosen before the mission.'
   elseif command=='cleanup' then
@@ -566,9 +917,6 @@ function A.control(st, T, req)
     st.cleared = true
     ok = true; bump(st)
   elseif command=='layout' then
-    -- Where Buddy's grid sits, from a live measurement: origin {x, z}, square, rotation (quarter turns), y, and
-    -- lines=false / markers=false when the mod's own map shows the squares and pieces (tts/imperial-assault/agent/
-    -- table.lua). Set before a mission; the mission keeps it.
     if st.phase=='playing' then reason = 'Set the layout before the mission starts.'
     else
       local L = {origin=type(req.origin)=='table' and {x=tonumber(req.origin.x), z=tonumber(req.origin.z)} or nil, square=tonumber(req.square),
@@ -579,43 +927,30 @@ function A.control(st, T, req)
       local why = IT.validLayout(L)
       if why then reason = why else st.layout = L; ok = true; bump(st) end
     end
-  elseif command=='campaign' then
-    -- The stage between missions shows its choices for the Rebels here (src/ia-campaign.js builds them).
-    if st.phase~='finished' then reason = 'The campaign stage comes after a mission.'
-    elseif type(req.choices)~='table' or #req.choices==0 or #req.choices>A.BUTTONS-2 then reason = 'campaign needs one to '..(A.BUTTONS-2)..' choices.'
-    else
-      local choices = {}
-      for i,c in ipairs(req.choices) do choices[i] = {id=tostring(c.id or i), label=tostring(c.label or c.id or i)} end
-      st.campaign = {id=tostring(req.id or ('stage-'..st.revision)), prompt=tostring(req.prompt or 'Choose:'), choices=choices}
-      bump(st); say(st, T, st.campaign.prompt); ok = true
-    end
   elseif st.status=='paused' then reason = 'Buddy is paused. Resume first.'
   elseif command=='done' then ok, reason = done(st, T, colour)
+  elseif command=='yes' or command=='no' then
+    if controller(st, colour)~='person' then reason = tostring(colour)..' is not a person\'s seat.'
+    else ok, reason = answer(st, T, colour, command=='yes') end
   elseif command=='answer' then
-    local c = st.campaign
+    -- A person's choice by its number in their list (the Buddy window's answer command).
     local n = tonumber(req.option)
-    if not (c and c.answer==nil) then reason = 'Nothing is waiting for an answer.'
-    elseif not (n and c.choices[n]) then reason = 'No such choice.'
-    else c.answer = n; bump(st); say(st, T, (colour and (colour..': ') or '')..c.choices[n].label..'.'); ok = true end
+    local list = controller(st, colour)=='person' and legalFor(st, colour) or {}
+    local a = n and list[n]
+    if not a then reason = 'No such choice for '..tostring(colour)..'.'
+    elseif a.type=='consent' then ok, reason = answer(st, T, colour, a.answer=='yes')
+    else local r, why = begin(st, T, colour, a); ok, reason = r~='rejected', why end
   elseif command=='fact' then
-    -- The host reports something the table can't read (the Buddy window's fact command).
     local f = req.fact
     if not playing(st) then reason = 'No mission is being played.'
     elseif type(f)~='table' or not FACTS[f.on] then reason = 'A fact is doorOpened, destroyed, endOfRound or heroesWounded.'
-    else
-      local fact = {on=f.on, door=f.door, object=f.object, round=tonumber(f.round)}
-      if f.on=='destroyed' then
-        local ob = st.play.objects[f.object]
-        if not ob then reason = 'There is no object called '..tostring(f.object)..'.' else ob.destroyed = true end
-      end
-      if not reason then after(st, T, P.fact(st.play, fact)); ok = true end
-    end
+    elseif f.on=='destroyed' and not st.play.s.figures[f.object] and not st.play.objects[f.object] then reason = 'There is no object called '..tostring(f.object)..'.'
+    else after(st, T, P.fact(st.play, {on=f.on, door=f.door, object=f.object, round=tonumber(f.round)})); ok = true end
   else reason = 'Unknown command: '..tostring(command) end
   A.refresh(st, T)
   return outcome(st, ok and 'applied' or 'rejected', reason)
 end
 
--- A press on the board. Before a mission the host chooses; after, each Rebel seat's buttons are its own.
 function A.press(st, T, clicker, n)
   local id = st.buttons[n]
   if not id or id=='' then return end
@@ -636,15 +971,6 @@ function A.press(st, T, clicker, n)
     return
   end
   if id=='more' then st.page = st.page+1; A.refresh(st, T); return end
-  local camp = string.match(id, '^camp:(%d+)$')
-  if camp then
-    local who = nil
-    for _,c in ipairs(A.REBELS) do if controller(st, c)=='person' and mayPress(st, T, clicker, c) and not who then who = c end end
-    if not who then say(st, T, 'That choice is for a Rebel player.'); return end
-    local res = A.control(st, T, {command='answer', seat=who, option=tonumber(camp)})
-    if res.result=='rejected' and res.reason~='' then say(st, T, res.reason) end
-    return
-  end
   local colour, rest = string.match(id, '^(%a+)|(.+)$')
   if not colour then return end
   if not mayPress(st, T, clicker, colour) then say(st, T, 'That button is for '..colour..'.'); return end
@@ -655,12 +981,12 @@ function A.press(st, T, clicker, n)
     local action = nil
     for _,a in ipairs(legalFor(st, colour)) do if a.id==rest then action = a end end
     if not action then say(st, T, 'That choice has gone: the table moved on.')
-    else local ok, why = apply(st, T, action); if not ok then say(st, T, tostring(why)) end end
+    elseif action.type=='consent' then answer(st, T, colour, action.answer=='yes')
+    else local r, why = begin(st, T, colour, action); if r=='rejected' then say(st, T, tostring(why)) end end
   end
   A.refresh(st, T)
 end
 
--- Every request starts here: read any pawn a person put down, and keep the board current.
 function A.tick(st, T)
   if st.status~='paused' then readMove(st, T) end
   A.refresh(st, T)

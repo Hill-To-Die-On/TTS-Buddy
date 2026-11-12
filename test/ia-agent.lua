@@ -89,6 +89,9 @@ has(labels(), 'Blue: person'); has(labels(), 'Start the mission')
 press('Red', 'Red: empty'); eq(st().seats[3].controller, 'empty', 'only the host chooses seats')
 assert(said('Only the host'))
 press('Blue', 'Red: empty'); eq(st().seats[3].controller, 'person')
+eq(st().seats[5].hero, 'jyn', 'all six Core heroes are offered')
+press('Blue', 'Purple hero: Jyn Odan'); eq(st().seats[5].hero, 'mak')
+press('Blue', 'Purple hero: Mak'); eq(st().seats[5].hero, nil)
 press('Blue', 'Purple hero: none'); eq(st().seats[5].hero, 'diala')
 press('Blue', 'Purple hero: Diala'); eq(st().seats[5].hero, 'fenn')
 -- On through the rest of the roster's heroes, and past the last one back to none.
@@ -244,15 +247,24 @@ local _, pubRaw = call{op='public'}
 hasnt(pubRaw, 'yellow 1 point', 'the Empire\'s options stay with Black')
 black = view('Black')
 eq(black.decision.kind, 'deployPoint'); eq(#black.decision.options, 2)
-assert(pawn('stormtrooper-reserve-3-1'), 'the reserved Stormtroopers have pawns now')
-eq(act('Black', black.decision.options[1].id, black).result, 'applied')
-assert(pawn('eweb-reserve-1-1'), 'the E-Web has a pawn')
-assert(said('deploys E-Web Engineer at the yellow 1 point, focused'))
+-- The bigger choice comes as a lettered question too, with Buddy's Imperial player's answer, for a stronger model.
+eq(black.question.kind, 'deployPoint'); eq(#black.question.options, 2); eq(black.question.options[1].letter, 'A')
+local ai = string.byte(black.question.answer)-64
+eq(black.suggested, black.legalActions[ai].id, 'the suggestion is the question\'s answer')
+eq(act('Black', black.suggested, black).result, 'applied')
+assert(pawn('eweb-1'), 'the E-Web has a pawn')
+assert(said('deploys E-Web Engineer at the yellow'))
+-- Then where in the Storage Room the reserved Stormtroopers and Officer go.
+for _=1,2 do
+  black = view('Black')
+  eq(black.question.kind, 'deployArea')
+  eq(act('Black', black.suggested, black).result, 'applied')
+end
+assert(pawn('stormtrooper-2-1'), 'the reserved Stormtroopers have pawns now'); assert(pawn('officer-2-1'))
 eq(view('Black').you.events[1].fired, true)
 print('Imperial Assault agent event tests passed')
 
--- The Rebels win: terminals destroyed, then the campaign hook -------------------------------------------------------------
-eq(control('campaign', {prompt='x', choices={{id='a', label='A'}}}).result, 'rejected', 'only after a mission')
+-- The Rebels win: terminals destroyed --------------------------------------------------------------------------------------
 eq(control('fact', {fact={on='nonsense'}}).result, 'rejected')
 eq(control('fact', {fact={on='destroyed', object='terminal-9'}}).result, 'rejected')
 for _,id in ipairs({'terminal-1', 'terminal-2', 'terminal-3'}) do eq(control('fact', {fact={on='destroyed', object=id}}).result, 'applied') end
@@ -264,30 +276,171 @@ assert(find(pub.result.effects, function(e) return e.kind=='missionCard' and e.c
 assert(said('The Rebels win Aftermath'))
 assert(not W.named('the terminal 4'), 'destroyed terminals leave the table')
 eq(#pub.waitingFor, 0)
-eq(control('campaign', {id='stage-1', prompt='Choose a reward to buy.', choices={{id='rifle', label='A blaster rifle'}, {id='none', label='Nothing'}}}).result, 'applied')
-pub = call{op='public'}
-eq(pub.campaign.prompt, 'Choose a reward to buy.'); eq(pub.waitingFor[1].kind, 'campaign'); eq(pub.waitingFor[1].seat, 'Blue')
-has(labels(), 'A blaster rifle')
-press('Blue', 'A blaster rifle')
-pub = call{op='public'}
-eq(pub.campaign.answer, 1); eq(#pub.waitingFor, 0)
-eq(control('answer', {option=2}).result, 'rejected', 'answered once')
-print('Imperial Assault agent campaign hook tests passed')
+eq(pub.campaign, nil, 'a single mission has no campaign')
+print('Imperial Assault agent ending tests passed')
 
--- Buddy's Imperial player hook, pause, cleanup -------------------------------------------------------------------------
+-- A Rebel Buddy beside a person: its own player, its own view, and a yes before it touches their hero ---------------------
 fresh()
 call{op='seats', assign={Blue='person', Red='buddy'}}
+eq(control('start', {seed=5, heroes={Red='gideon'}}).result, 'applied')
+local red = view('Red')
+eq(red.legalActions[1].figure, 'gideon'); assert(red.suggested~=nil, 'Buddy\'s Rebel player suggests')
+eq(#red.you == nil or next(red.you)==nil, true, 'a Rebel Buddy has no secrets to see')
+eq(red.question, nil)
+-- Gideon's Command on Fenn moves the person's hero: Buddy asks Blue first.
+local p0 = st().play
+p0.s.figures.gideon.x, p0.s.figures.gideon.y = 2, 2
+p0.s.figures.fenn.x, p0.s.figures.fenn.y = 3, 2
+eq(act('Red', find(view('Red').legalActions, function(a) return a.type=='activate' end).id).result, 'applied')
+local command = find(view('Red').legalActions, function(a) return a.type=='special' and a.target=='fenn' end)
+assert(command, 'Command on Fenn is offered')
+eq(command.needsConsentFrom, 'Blue')
+local other = find(view('Red').legalActions, function(a) return a.type=='move' end)
+eq(other.needsConsentFrom, nil, 'its own moves need nobody\'s yes')
+local asked = act('Red', command.id)
+eq(asked.result, 'waiting')
+pub = call{op='public'}
+eq(pub.waitingFor[1].seat, 'Blue'); eq(pub.waitingFor[1].kind, 'consent')
+has(pub.note, 'Blue, Red (Buddy, Gideon Argus) asks: Gideon Argus: command on Fenn Signis')
+eq(#view('Red').legalActions, 0, 'Red waits for the answer')
+local blueAsk = view('Blue')
+eq(blueAsk.decision.kind, 'consent'); eq(blueAsk.legalActions[1].answer, 'yes')
+has(labels(), 'Yes')
+eq(control('no', {seat='Red'}).result, 'rejected', 'only Blue answers')
+eq(control('no', {seat='Blue'}).result, 'applied')
+assert(said('Blue says no, so Red (Buddy, Gideon Argus) chooses again.'))
+assert(not find(view('Red').legalActions, function(a) return a.type=='special' and a.target=='fenn' end), 'it doesn\'t ask the same again')
+eq(p0.s.pending, nil, 'nothing happened')
+-- A yes: Command goes ahead, and Blue moves Fenn (the ordered hero is its own player's).
+fresh()
+call{op='seats', assign={Blue='person', Red='buddy'}}
+eq(control('start', {seed=5, heroes={Red='gideon'}}).result, 'applied')
+p0 = st().play
+p0.s.figures.gideon.x, p0.s.figures.gideon.y = 2, 2
+p0.s.figures.fenn.x, p0.s.figures.fenn.y = 3, 2
+act('Red', find(view('Red').legalActions, function(a) return a.type=='activate' end).id)
+eq(act('Red', find(view('Red').legalActions, function(a) return a.type=='special' and a.target=='fenn' end).id).result, 'waiting')
+press('Blue', 'Yes')
+assert(said('Blue agrees.'))
+eq(p0.s.pending.kind, 'order')
+pub = call{op='public'}
+eq(pub.waitingFor[1].seat, 'Blue', 'Blue moves the ordered Fenn')
+print('Imperial Assault agent Rebel Buddy tests passed')
+
+-- Paired hidden-state tests: two tables alike but for the Empire's secrets give a Rebel Buddy the same view and pick -----
+local function twin(change)
+  fresh()
+  call{op='seats', assign={Blue='person', Red='buddy'}}
+  eq(control('start', {seed=11, heroes={Red='gaarkhan'}}).result, 'applied')
+  st().matchId = 'twin'
+  if change then change(st().play) end
+  return {red=select(2, view('Red')), pub=select(2, call{op='public'}), black=select(2, view('Black'))}
+end
+local plain = twin()
+local secretive = twin(function(p)
+  p.reserve = {'royalGuard', 'royalGuard', 'atst'}
+  local m = {}
+  for k,v in pairs(p.mission) do m[k] = v end
+  m.events = {{id='ambush', when={on='endOfRound', round=2}, text='A hidden squad of Royal Guards ambushes the heroes.', effects={}}}
+  p.mission = m
+end)
+local function same(a, b, label)
+  -- Revisions and announcement numbers may differ by setup; everything else must not.
+  local function norm(t) return (string.gsub(string.gsub(string.gsub(t, '"revision":%d+', ''), '"seq":%d+', ''), '"callId":%d+', '')) end
+  eq(norm(a), norm(b), label)
+end
+same(plain.red, secretive.red, 'the Rebel Buddy\'s view')
+same(plain.pub, secretive.pub, 'the public view')
+assert(plain.black~=secretive.black, 'Black\'s view does differ')
+hasnt(secretive.red, 'Royal Guard', 'Red\'s view'); hasnt(secretive.red, 'ambush', 'Red\'s view')
+-- The Rebel player itself gets a tracker without the unrevealed events.
+local pt = P.publicTracker(st().play)
+eq(#pt.mission.events, 0); eq(pt.mission.setup.reserved, nil)
+print('Imperial Assault agent paired hidden-state tests passed')
+
+-- The campaign: a new one for a play group, Aftermath, both upgrade stages, then the next mission ------------------------
+fresh()
+call{op='seats', assign={Blue='person', Red='buddy'}}
+eq(control('start', {seed=21, heroes={Red='gaarkhan'}, campaign={group='friday'}}).result, 'applied')
+pub = call{op='public'}
+eq(pub.phase, 'playing', 'the introduction is the only mission, so it starts'); eq(pub.mission, 'aftermath')
+eq(pub.campaign.group, 'friday'); eq(pub.campaign.step, 'playing'); eq(#pub.campaign.heroes, 2)
+assert(said('A new Core campaign begins for friday.'))
+local _, praw = call{op='public'}
+hasnt(praw, 'agendaHand', 'the public view'); hasnt(praw, 'sideDeck', 'the public view')
+local _, rraw = view('Red'); hasnt(rraw, 'agendaHand', 'the Rebel Buddy\'s view'); hasnt(rraw, 'sideDeck', 'the Rebel Buddy\'s view')
+local bv = view('Black'); has(bv.you.record, 'agendaHand', 'Black carries the record to save')
+for _,id in ipairs({'terminal-1', 'terminal-2', 'terminal-3', 'terminal-4'}) do control('fact', {fact={on='destroyed', object=id}}) end
+pub = call{op='public'}
+eq(pub.phase, 'campaign'); assert(said('The result is in the campaign log.'))
+eq(pub.campaign.played[1].mission, 'aftermath'); eq(pub.campaign.played[1].winner, 'rebel')
+assert(pub.campaign.credits>=200, 'the Rebels\' credits: '..pub.campaign.credits)
+assert(not pawn('fenn'), 'the map is cleared between missions')
+local reasons, imperialMoves, steps = 0, 0, 0
+local function stageLoop(limit)
+  for _=1,limit do
+    local pb = call{op='public'}
+    if pb.phase~='campaign' or pb.campaign.need~=nil then return pb end
+    local w = pb.waitingFor[1]
+    assert(w, 'someone waits in the campaign: '..pb.note)
+    steps = steps+1
+    if w.seat=='Black' or w.seat=='Red' then
+      local v = view(w.seat)
+      assert(v.suggested~=nil, w.seat..' has a pick')
+      if w.seat=='Red' then assert(v.reason, 'a Rebel Buddy says why'); reasons = reasons+1 else imperialMoves = imperialMoves+1 end
+      if w.seat=='Black' then eq(v.question and v.question.kind or 'stage', 'stage') end
+      local r = act(w.seat, v.suggested, v)
+      if r.result=='waiting' then
+        eq(call{op='public'}.waitingFor[1].kind, 'consent')
+        eq(control('yes', {seat='Blue'}).result, 'applied')
+      else eq(r.result, 'applied') end
+    elseif w.kind=='consent' then eq(control('yes', {seat=w.seat}).result, 'applied')
+    else
+      local list = A.legalFor(st(), w.seat)
+      local n = 1
+      for i,a in ipairs(list) do if string.find(a.label, '^Done') or string.find(a.label, '^Play ') then n = i end end
+      eq(control('answer', {seat=w.seat, option=n}).result, 'applied')
+    end
+  end
+  return call{op='public'}
+end
+pub = stageLoop(80)
+assert(reasons>0 or said('Gaarkhan'), 'the Rebel Buddy chose for its own hero')
+assert(said('Red (Buddy, Gaarkhan): Gaarkhan takes') or said('Red (Buddy, Gaarkhan) asks:'), 'and said what and why, or asked first')
+eq(pub.phase, 'campaign'); assert(pub.campaign.need, 'the next mission is waiting to be loaded')
+hasnt(table.concat((function() local t = {} for i,s in ipairs(W.said) do t[i] = s.text end return t end)(), '\n'), 'agenda card', 'the Empire\'s purchases stay secret')
+-- The Node side sends the mission's two files, then continue.
+local need = pub.campaign.need
+eq(control('continue').result, 'rejected', 'not on the table yet')
+dofile('tts/imperial-assault/missions/'..need..'.lua')
+dofile('tts/imperial-assault/maps/'..IAMissions[need].map.grid..'.lua')
+local cont = control('continue'); eq(cont.result, 'applied', tostring(cont.reason)..' / '..table.concat((function() local t = {} for i=math.max(1,#W.said-3),#W.said do t[#t+1] = W.said[i].text end return t end)(), ' | '))
+pub = call{op='public'}
+eq(pub.phase, 'playing'); eq(pub.mission, need)
+eq(pub.state.threatLevel, IACampaigns.core.stages[pub.campaign.stage].threatLevel, 'the campaign\'s threat level')
+-- A saved record carries on: a fresh table started from Black's record plays the same mission.
+local saved = J.decode(view('Black').you.record)
+fresh()
+call{op='seats', assign={Blue='person', Red='buddy'}}
+eq(control('start', {campaign={group='friday', record=saved}}).result, 'applied')
+pub = call{op='public'}
+eq(pub.phase, 'playing'); eq(pub.mission, need)
+eq(st().seats[3].hero, 'gaarkhan', 'the heroes come from the record')
+assert(said('Buddy carries on the campaign for friday.'))
+fresh()
+call{op='seats', assign={Blue='person', Red='buddy', Green='person'}}
+local wrong = control('start', {campaign={group='friday', record=saved}})
+eq(wrong.result, 'rejected'); has(wrong.reason, 'seat one for each hero')
+print('Imperial Assault agent campaign tests passed')
+
+-- Buddy's Imperial player, pause, cleanup ------------------------------------------------------------------------------
+fresh()
+call{op='seats', assign={Blue='person', Red='person'}}
 eq(control('start', {seed=5}).result, 'applied')
--- Red is a Buddy: it may act for Gaarkhan.
-local red = view('Red'); eq(red.legalActions[1].figure, 'gaarkhan')
-eq(act('Red', red.legalActions[1].id, red).result, 'applied')
-local endIt = find(view('Red').legalActions, function(a) return a.type=='end' end)
-eq(act('Red', endIt.id).result, 'applied')
-IAPlayer = {choose=function(state, tracker, v) assert(state.figures and tracker.mission and v.side=='imperial'); return v.legal[#v.legal] end}
+press('Blue', 'Activate Fenn'); eq(control('done', {seat='Blue'}).result, 'applied')
 black = view('Black')
-eq(black.suggested, black.legalActions[#black.legalActions].id, 'the Imperial player\'s pick is offered')
-IAPlayer = nil
-eq(view('Black').suggested, nil)
+assert(black.suggested~=nil, 'IAImperial suggests')
+assert(find(black.legalActions, function(a) return a.id==black.suggested end), 'one of the legal actions')
 eq(control('takeover', {seat='Black'}).result, 'rejected')
 eq(control('pause').result, 'applied'); eq(call{op='public'}.status, 'paused')
 eq(act('Black', view('Black').legalActions[1] and view('Black').legalActions[1].id or 'x').result, 'rejected', 'paused')

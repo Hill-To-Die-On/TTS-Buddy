@@ -14,8 +14,18 @@
     "tts/imperial-assault/maps/aftermath.lua",
     "tts/imperial-assault/missions/mission.lua",
     "tts/imperial-assault/missions/aftermath.lua",
+    "tts/imperial-assault/missions/campaign.lua",
+    "tts/imperial-assault/missions/core-campaign.lua",
+    "tts/imperial-assault/campaign/cards.lua",
+    "tts/imperial-assault/campaign/record.lua",
+    "tts/imperial-assault/campaign/upgrades.lua",
+    "tts/imperial-assault/player/eval.lua",
+    "tts/imperial-assault/player/view.lua",
+    "tts/imperial-assault/player/imperial.lua",
+    "tts/imperial-assault/player/rebel.lua",
     "tts/imperial-assault/agent/play.lua",
     "tts/imperial-assault/agent/table.lua",
+    "tts/imperial-assault/agent/stage.lua",
     "tts/imperial-assault/agent/agent.lua",
     "tts/imperial-assault/agent/main.lua"
   ]

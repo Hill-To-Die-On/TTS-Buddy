@@ -44,8 +44,8 @@ IAMissions.aftermath = {
   },
 
   rules = {
-    {id='attack-terminals', by='rebel', target='terminal', health=4, defence={'black'}, blockNextToImperial=1,
-      text='Rebel figures may attack the terminals: 4 health, one black defence die, and 1 more block while any Imperial figure is next to the terminal.'},
+    {id='attack-terminals', by='rebel', target='terminal', health=4, defence={}, block=1, blockNextToImperial=1,
+      text='Rebel figures may attack the terminals: 4 health and a defence of 1 block, with no defence die, and 1 more block while any Imperial figure is next to the terminal.'},
     {id='doors-locked', side='imperial', allow={['atrium-door']=false},
       text='Imperial figures cannot open doors.'},
   },

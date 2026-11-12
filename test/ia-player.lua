@@ -114,6 +114,7 @@ do -- the match sets Aftermath up: heroes at the entrance, the initial groups, f
   for _,id in ipairs(m.s.objectOrder) do if m.s.objects[id].kind=='terminal' then terminals = terminals+1 end end
   eq(terminals, 4, 'four terminals, as the tactics objects')
   eq(m.s.objects['terminal-1'].unit.health, 4)
+  eq(#m.s.objects['terminal-1'].unit.defence, 0, 'no defence die'); eq(m.s.objects['terminal-1'].unit.block, 1, 'a fixed block')
   eq(m.s.objects['terminal-1'].blockBeside.amount, 1, 'a block more beside an Imperial figure')
   eq(m.s.allow['atrium-door'].imperial, false, 'the door is locked to Imperial figures only')
   eq(T.chooser(m.s), 'rebel', 'the Rebels go first in a campaign')

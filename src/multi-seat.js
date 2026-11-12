@@ -488,7 +488,8 @@ export class MultiSeatSession {
 
   // The table stays busy through a guided game's Monster Phase previews, but a Buddy seat can still move on from one.
   canAct(view) {
-    return this.mode === 'running' && view.status === 'running' && (!view.busy || Boolean(view.guide)) && view.phase === 'playing';
+    // Imperial Assault's stage between missions is played through the same loop as a mission.
+    return this.mode === 'running' && view.status === 'running' && (!view.busy || Boolean(view.guide)) && (view.phase === 'playing' || view.phase === 'campaign');
   }
 
   // Buddy's note for the tutorial step or guided pause on screen, once each. The reading time at a Buddy seat's pause
@@ -558,7 +559,10 @@ export class MultiSeatSession {
     const who = this.label(colour);
     if (kind === 'turn') this.once(`turn:${view.matchId}:${view.round}:${colour}`, `It's ${who}'s turn. Play it on the table, then type done.`);
     if (kind === 'consent') this.once(`consent:${view.matchId}:${view.revision}:${colour}`, `Waiting for ${colour} to say yes or no on the table, or type yes ${colour} or no ${colour}.`);
-    if (kind === 'campaign') this.once(`campaign:${view.matchId}:${view.campaign?.id}:${colour}`, `${view.campaign?.prompt ?? 'The campaign asks the Rebels to choose.'} Choose on the table, or type answer ${colour} and the number of the choice.`);
+    if (kind === 'campaign') {
+      this.once(`campaign:${view.matchId}:${view.campaign?.stage}:${view.campaign?.step}:${colour}`,
+        `${view.campaign?.summary || 'Between missions, the Rebels choose.'} ${colour}: choose on the table, or type answer ${colour} and the number of the choice.`);
+    }
     if (kind === 'decision') this.once(`decision:${view.matchId}:${view.revision}:${colour}`, `Waiting for ${colour} to choose on the table, or type answer ${colour} and the number of the choice.`);
     // Before each of a person's turns; before the Monster Phase steps after it, only the first time in a game.
     if (kind === 'guide') {
