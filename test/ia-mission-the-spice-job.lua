@@ -52,7 +52,7 @@ do -- the mission is valid, also against its grid
   local chewie
   for _,f in ipairs(S.figures) do if f.id=='chewbacca' then chewie = f end end
   yes(chewie, 'Chewbacca is a mission figure'); eq(chewie.unit, 'chewbacca'); eq(chewie.side, 'rebel'); eq(chewie.at, '10,1')
-  eq(M.unitIds(T.UNITS).chewbacca, 'pending', 'still waiting for the tactics session')
+  eq(M.unitIds(T.UNITS).chewbacca, true)
   eq(M.rule(S, 'chewbacca-ally').kind, 'ally'); eq(M.rule(S, 'chewbacca-ally').cost, 0, 'at no threat cost')
   local held = M.rule(S, 'hidden-tokens'); eq(held.kind, 'carry'); eq(list(held.tokens), 'keycard decoy-1 decoy-2'); yes(held.dropOnDefeat)
   local claim = M.rule(S, 'claim-spice'); eq(claim.kind, 'interact'); eq(claim.target, 'spice'); eq(list(claim.test.attributes), 'strength')
