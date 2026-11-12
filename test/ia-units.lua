@@ -40,9 +40,12 @@ local CARDS = {
     surges={'blast 2', 'pierce 2'}, abilities={'massive', 'targeting-computer', 'awkward'}, traits='vehicle heavy-weapon', elite=true},
 }
 local HEROES = {
-  fenn = {health=12, endurance=4, speed=4, defence='black', wounded={endurance=3, speed=3}, abilities={'havoc-shot', 'lone-wolf'}},
-  gaarkhan = {health=14, endurance=4, speed=4, defence='black', wounded={endurance=3, speed=3}, abilities={'charge', 'rage'}},
-  diala = {health=12, endurance=5, speed=4, defence='white', wounded={endurance=4, speed=3}, abilities={'precise-strike', 'foresight'}},
+  fenn = {health=12, endurance=4, speed=4, defence='black', wounded={endurance=3, speed=3}, abilities={'havoc-shot', 'lone-wolf'},
+    weapon={type='ranged', dice='blue green', surges={'damage 1', 'accuracy 1'}}},     -- Infantry Rifle
+  gaarkhan = {health=14, endurance=4, speed=4, defence='black', wounded={endurance=3, speed=3}, abilities={'charge', 'rage'},
+    weapon={type='melee', dice='red yellow', surges={'pierce 1', 'cleave 1'}}},        -- Vibro-Ax
+  diala = {health=12, endurance=5, speed=4, defence='white', wounded={endurance=4, speed=3}, abilities={'precise-strike', 'foresight'},
+    weapon={type='melee', dice='green yellow', reach=true, surges={'stun true', 'damage 1'}}}, -- Plasteel Staff
 }
 
 local function surgeText(sg)
@@ -77,7 +80,12 @@ do -- every card-read unit matches its card, and says so
   for id,h in pairs(HEROES) do
     local u = T.UNITS[id]
     yes(u.hero and u.confirmed, id..' hero sheet confirmed')
-    yes(u.confirm and u.confirm:find('weapon'), id..' still has its starting weapon to confirm (class deck not cached)')
+    -- the starting weapon, from its class card (read on cards.boardwars.eu, 12 November 2026)
+    eq(u.confirm, nil, id..' has nothing left to confirm')
+    local w = h.weapon
+    eq(u.attack.type, w.type, id..' weapon type'); eq(table.concat(u.attack.dice, ' '), w.dice, id..' weapon dice')
+    eq(u.attack.reach==true, w.reach==true, id..' weapon Reach'); eq(#u.attack.surges, #w.surges, id..' weapon surge count')
+    for i,sg in ipairs(u.attack.surges) do eq(sg.cost or 1, 1, id..' weapon surge cost'); eq(surgeText(sg), w.surges[i], id..' weapon surge '..i) end
     eq(u.health, h.health, id..' health'); eq(u.endurance, h.endurance, id..' endurance'); eq(u.speed, h.speed, id..' speed')
     eq(list(u.defence), h.defence, id..' defence')
     eq(u.wounded.endurance, h.wounded.endurance, id..' wounded endurance'); eq(u.wounded.speed, h.wounded.speed, id..' wounded speed')

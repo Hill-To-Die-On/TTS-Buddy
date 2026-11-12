@@ -190,6 +190,23 @@ do -- special actions are once an activation (Actions)
   activate(s, 'o'); must(T.act(s, {type='special', ability='order', target='st'})); must(T.act(s, {type='ordered'}))
   eq(find(T.legal(s), 'special'), nil)
 end
+do -- Bleeding (its card, read 12 November): only the figure's own actions in its own activation cost it the strain
+  local s = game(line(8), {fig('o','imperial',1,1,copy(U.officerElite)), fig('st','imperial',2,1,copy(U.stormtrooper), {conditions={'bleeding'}}),
+    fig('h','rebel',6,1,unit{health=20})}, {initiative='imperial'})
+  activate(s, 'o'); must(T.act(s, {type='special', ability='executive-order', target='st'}))
+  must(T.act(s, {type='ordered', target='h'}, {random=script({4, 4, 6})}))
+  eq(s.figures.st.damage, 0, 'an attack ordered in another figure\'s activation costs it nothing')
+  s = game(line(8), {fig('o','imperial',1,1,copy(U.officer)), fig('st','imperial',2,1,copy(U.stormtrooper), {conditions={'bleeding'}}), fig('h','rebel',8,1)}, {initiative='imperial'})
+  activate(s, 'o'); must(T.act(s, {type='special', ability='order', target='st'})); must(T.act(s, {type='ordered', to='4,1'}))
+  eq(s.figures.st.damage, 0, 'nor does a move ordered by another')
+end
+do -- Bleeding: discarding it is a special action, so once an activation, and that action costs no strain
+  local s = game(line(8), {fig('h','rebel',1,1,HERO,{conditions={'bleeding'}}), fig('e','imperial',8,1)})
+  activate(s, 'h'); must(T.act(s, {type='recover', condition='bleeding'})); eq(s.figures.h.strain, 0, 'the discard is free')
+  s.figures.h.conditions.bleeding = true
+  eq(find(T.legal(s), 'recover', 'condition', 'bleeding'), nil, 'bleeding again, it cannot be discarded twice in one activation')
+  must(T.act(s, {type='move', to='2,1'})); eq(s.figures.h.strain, 1, 'and the next action costs a strain')
+end
 do -- Tripod: the E-Web cannot leave its square once it has attacked this activation, nor attack once it has left
   local s = game(line(8), {fig('e','imperial',1,1,copy(U.eweb)), fig('h','rebel',6,1,unit{health=30})}, {initiative='imperial'})
   activate(s, 'e'); must(attack(s, 'h', {4, 1, 2, 6})); if s.pending then must(T.act(s, {type='surges', spend={}})) end

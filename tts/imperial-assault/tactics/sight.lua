@@ -143,7 +143,7 @@ T.corners = corners
 -- edge not a wall or closed door, the corner not a diagonal intersection of walls and blocking terrain (Adjacent).
 -- space, if given, narrows b to that one square (an attack on a large figure targets one of its squares).
 function T.adjacent(s, aid, bid, space)
-  local a, b = s.figures[aid], s.figures[bid]
+  local a, b = T.thing(s, aid), T.thing(s, bid)
   local bs = {}
   for _,sq in ipairs(T.squaresOf(b)) do
     local k = key(sq[1], sq[2])
@@ -171,7 +171,7 @@ end
 -- the lines used ({from={x,y}, to={{x,y},{x,y}}}), or false.
 function T.sight(s, aid, bid, space)
   if aid==bid then return false end
-  local a, b = s.figures[aid], s.figures[bid]
+  local a, b = T.thing(s, aid), T.thing(s, bid)
   if T.adjacent(s, aid, bid, space) then return true, {adjacent=true} end
   local blockers = T.blockers(s, a, b)
   local ignore = {}
@@ -209,7 +209,7 @@ end
 -- diagonally through an intersection of them. A target standing in blocking terrain (a Mobile or Massive figure) can
 -- still be counted to. nil when unreachable.
 function T.distance(s, aid, bid, space)
-  local a, b = s.figures[aid], s.figures[bid]
+  local a, b = T.thing(s, aid), T.thing(s, bid)
   local goal = {}
   for _,sq in ipairs(T.squaresOf(b)) do
     local k = key(sq[1], sq[2])

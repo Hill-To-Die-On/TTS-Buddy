@@ -51,7 +51,7 @@ do
   -- the yard loads
   dofile('tts/imperial-assault/maps/training-yard.lua')
   local yard = T.buildMap(IAMap.maps['training-yard'])
-  eq(yard.width, 12); eq(yard.height, 8); eq(yard.squares['10,2'].terrain, 'impassable', 'the red terminal')
+  eq(yard.width, 12); eq(yard.height, 8); eq(yard.squares['10,2'].terrain, 'clear', 'the red terminal does not block')
   eq(yard.edges[T.vEdge(3,4)], 'wall', '3,4 E'); eq(yard.doorOf[T.vEdge(10,7)], 'door-east', '11,7 W')
 end
 
