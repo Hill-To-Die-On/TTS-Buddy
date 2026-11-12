@@ -92,4 +92,4 @@ Still missing:
 - `26245a` (three pages) is the mod's own guide to its on-screen controls.
 - `c80a66` (two pages) is a map sheet for one extra mission.
 
-So no mission text is available in the mod, and the Aftermath mission script stays undrafted. It needs the player's own copy of the book.
+The Campaign Guide is not in the mod. But the Learn to Play guide prints Aftermath's whole mission entry, so the mission script was drafted from it after all: see `imperial-assault-live-load.md`.

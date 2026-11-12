@@ -109,7 +109,9 @@ IAProfile = {
 
   -- Unit numbers from the global script's Cards table: health, endurance (heroes), figures per group, and the dice
   -- its card roller uses (attack yellow, blue, green, red; defence black, white). Speed, deployment cost, threat cost
-  -- and abilities are only on the card images, which aren't cached.
+  -- and abilities are only on the card images. Those for the Core Set units the tactics use were read from the cached
+  -- cards on 12 November and are in tactics/units.lua (test/ia-units.lua); they agree with every number here. The
+  -- size field is the mod's own and looks like a token size, not a figure's base.
   unitsHow = 'global script Cards table (fields 4 to 7)', unitsSure = 'high',
   units = {
     ['Stormtrooper'] = {health=3, group=3, attack={'blue','green'}, defence={'black'}},
@@ -149,6 +151,8 @@ IAProfile = {
     flatImage = {tile='6f1cdc', bag='466484', note='a flat image of the map kept as a fallback in the Maps bag; not cached'},
     how = 'story card, map table entry and the Core 3D bag', sure = 'high',
     note = 'the map model is built from tile models with a door, three terminals, three crates and other markers attached; see maps/aftermath-placement.lua',
+    mission = 'missions/aftermath.lua, drafted 12 November from the mission entry in the Learn to Play guide',
+    grid = 'not yet: the map model and its tile models cache only when the Aftermath story card\'s button loads the map',
   },
 
   notebook = {'Notes', 'Author', 'LOTA', 'Cleanup', 'Mission Setup', 'Conditions', 'Color Matters', 'Fog of War', 'Rebel Upgrade Stage', 'Button on cards', 'Tutorial', 'Timer', 'Unwounding', 'Second Activation Token'},
