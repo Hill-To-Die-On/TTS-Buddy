@@ -16,7 +16,8 @@ import {
 import { MultiSeatSession, multiSeatCommands, parseMonsters, parseSeats } from './multi-seat.js';
 import { historyRecord } from './history.js';
 import { flammeRougeSettingsFrom, horrifiedSettingsFrom, rememberedItems, saveLearnedItems, testedModels } from './learnings.js';
-import { checkPinnedModel, defaultModel, pinnedRelease, selectLocalPlayer } from './local-models.js';
+import { createHandover, freeBorrowed } from './handover.js';
+import { borrowOllama, checkPinnedModel, defaultModel, listLoadedModels, pinnedRelease, selectLocalPlayer } from './local-models.js';
 import { chooseBaseline, chooseOllama, pickOllama, preloadOllama, publicDescription, signalRunSampleTurns } from './player.js';
 import { Strain, defaultResources, measureHardware, startTableWatch } from './resources.js';
 import { Session, signalRunResources } from './session.js';
@@ -62,6 +63,10 @@ export async function runBuddy({
   memoryHome = memoryHomePath({ env }), oldHistoryFile = oldHistoryName,
   // One typed answer to a start-up or stop question, or undefined without a console to ask on.
   ask = stdin.isTTY && stdout.isTTY ? question => askConsole(stdin, stdout, question) : undefined,
+  // How long Buddy waits at start-up for an assistant when another app's model takes the room.
+  assistantWaitMs = 120_000,
+  // What each local provider has loaded now (read-only), for the mid-game hand-over.
+  listLoaded = () => listLoadedModels({ lmStudioKey: env.TTS_BUDDY_LM_STUDIO_API_KEY, unslothKey: env.TTS_BUDDY_UNSLOTH_API_KEY }),
 } = {}) {
   // Resetting or forgetting a game's memory needs nothing else, so it comes first.
   for (const [flag, action] of [['--reset-learnings', 'reset'], ['--forget-game', 'forget']]) {
@@ -117,14 +122,17 @@ export async function runBuddy({
     input = createInterface({ input: stdin, output: stdout });
     input.on('line', line => onLine(line));
   };
-  // Model start-up may ask a question on the console, so Buddy stops reading commands meanwhile.
+  // A question on the console (at start-up, or when Buddy frees a model mid-game) stops Buddy reading commands
+  // meanwhile. The command handler is put back afterwards.
   const withoutInput = async work => {
+    const previous = onLine;
     setLine(() => {});
     input.close();
     try {
       return await work();
     } finally {
       listen();
+      setLine(previous);
     }
   };
   // Each game's memory (docs/game-memory.md) is opened once, when its table is first recognised. Its public
@@ -167,29 +175,47 @@ export async function runBuddy({
 
   const recogniser = new Recogniser({ bridge, ...(loadSource && { loadSource }) });
   let player;
-  // Puts back another app's model that Buddy unloaded to make room, when Buddy stops.
-  let restoreUnloaded;
+  // The local model Buddy chose, whose release runs at most once: at a hand-over, at baseline or when Buddy stops.
+  let own;
+  // Moves Buddy's moves from its local model to a desktop assistant mid-game (src/handover.js).
+  let handover = null;
+  // Put back models of another app's that Buddy unloaded (to make room, or after using them), when Buddy stops.
+  const restores = [];
   let hardware = null;
   let previous;
   let brain = null;
-  // With a desktop assistant, typing baseline hands the rest of the game to the rules-based player.
-  const switchToRules = () => { player = rulesPlayer(); };
+  // Typing baseline hands the rest of the game to the rules-based player. A local model is released, since the
+  // rules-based player needs no graphics memory.
+  const switchToRules = () => {
+    player = rulesPlayer();
+    handover?.stop();
+    void releaseModel(own, log);
+  };
   const context = { bridge, log, error, appendHistory, setLine, isStopped, stop, sleep, pollMs, switchToRules, showMemory };
   // The back-off watcher for each session. The graphics memory check only runs for a model on this PC.
-  const watch = () => new Strain({
-    ...strainOptions,
-    // A graphics-only reading: the processor sample would hold up Buddy's move.
-    ...(player.usesGraphics && hardware?.graphics && { readGraphics: async () => (await measure({ processorMs: 0 }))?.graphics ?? null }),
-  });
+  // With a local model and the brain port open, the hand-over decides what a low reading means.
+  const watch = () => {
+    const strain = new Strain({
+      ...strainOptions,
+      // A graphics-only reading: the processor sample would hold up Buddy's move.
+      ...(player.usesGraphics && hardware?.graphics && { readGraphics: async () => (await measure({ processorMs: 0 }))?.graphics ?? null }),
+    });
+    if (handover) {
+      const read = strain.memory.bind(strain);
+      strain.memory = async () => handover.check(await read());
+    }
+    return strain;
+  };
   try {
     listen();
     // The old shared history file is still read by the memory command, but no longer written.
     if (existsSync(oldHistoryFile)) {
       log(`Buddy found its old history file, ${oldHistoryName}, and left it in place. It still reads it, but new records now go in each game's memory folder.`);
     }
-    // The brain port opens at start-up when an assistant may play: when asked for, or when Buddy chooses the
-    // player itself, so an assistant can connect before the choice is made.
-    if (assistant || (!baseline && !model)) {
+    // The brain port opens at start-up whenever an assistant may play: when asked for, when Buddy chooses the
+    // player itself, so an assistant can connect before the choice is made, and beside a pinned model, so one can
+    // take over mid-game if the graphics card runs short.
+    if (!baseline) {
       try {
         brain = await BrainPort.open({ port: brainPort, file: brainFile, onReason: reason => log(`Buddy says: ${reason}`) });
         log(brainLine(brain));
@@ -215,20 +241,36 @@ export async function runBuddy({
         // The models this game's memory lists as tested come first among those that fit (docs/game-memory.md).
         const tested = testedModels(memory);
         const game = tested.length ? { ...known, resources: { ...known.resources, testedModels: tested } } : known;
-        const reading = () => measure().catch(() => ({ graphics: null, problem: 'nvidia-smi gave no reading' }));
+        const reading = options => measure(options).catch(() => ({ graphics: null, problem: 'nvidia-smi gave no reading' }));
         // Measured only when a local model may play: one pinned with TTS_BUDDY_MODEL, or one Buddy looks for.
         if (!baseline && !assistant && (model || game.player !== 'assistant')) hardware = await reading();
         player = await preparePlayer({
           baseline, assistant, local, model, baseUrl, env, stdin, stdout, log, error, selectPlayer, hardware, ...game,
           need: game.player, measure: reading, brain, assistantTimeoutMs, withoutInput, setLine, isStopped, stop,
-          mayUnload, ask, memoryHome,
+          mayUnload, ask, memoryHome, assistantWaitMs, restores,
           // The table is attached by now, so the start-up check can time its answers while a model thinks.
           watchTable: () => startTableWatch({ ping: pingTable(bridge, table.game), ...strainOptions }),
         });
         if (!player) return stopped ? 0 : 1;
-        restoreUnloaded = player.restore;
+        if (player.restore) restores.push(player.restore);
+        own = player.release ? { ...player, release: once(player.release) } : player;
+        // A local model on this PC can hand its moves to an assistant mid-game. The models loaded now are known, so
+        // only one loaded later counts as another app's new model.
+        if (own.kind === 'model' && own.usesGraphics && brain) {
+          const known = await Promise.resolve().then(listLoaded).catch(() => []);
+          handover = createHandover({
+            model: own, brain, log, listLoaded, known: Array.isArray(known) ? known : [],
+            measure: () => measure({ processorMs: 0 }), mayUnload, onRestore: restore => restores.push(restore),
+            ...(ask && { ask: question => withoutInput(() => ask(question)) }),
+            useAssistant: () => {
+              log(assistantPrivacyLine);
+              return assistantPlayer({ brain, timeoutMs: assistantTimeoutMs });
+            },
+          });
+          player = handover.player;
+        }
         // An unused port is closed straight away.
-        if (player.kind !== 'assistant' && brain) {
+        if (!handover && player.kind !== 'assistant' && brain) {
           await brain.close();
           brain = null;
         }
@@ -254,9 +296,9 @@ export async function runBuddy({
     return 0;
   } finally {
     input?.close();
-    await releaseModel(player, log);
+    await releaseModel(own, log);
     // Buddy's own model is unloaded first, so the other app's model has its room back.
-    await restoreModel(restoreUnloaded, { log, permitted: mayUnload(), ask });
+    for (const restore of restores) await restoreModel(restore, { log, permitted: mayUnload(), ask });
     await brain?.close();
     bridge.close();
   }
@@ -271,6 +313,12 @@ async function restoreModel(restore, { log, permitted, ask }) {
   } catch (failure) {
     log(`Buddy could not reload the model it unloaded (${failure?.message ?? failure}). Load it again yourself if another app needs it.`);
   }
+}
+
+// Runs a release at most once, however many times it is called.
+function once(work) {
+  let done;
+  return (...args) => (done ??= Promise.resolve().then(() => work(...args)));
 }
 
 async function askConsole(stdin, stdout, question) {
@@ -306,6 +354,7 @@ const needLine = 'This game needs a desktop assistant to play well.';
 async function preparePlayer({
   baseline, assistant, local, model, baseUrl, env, stdin, stdout, log, error, selectPlayer, hardware, resources, sampleTurns,
   measure, watchTable, need, brain, assistantTimeoutMs, withoutInput, setLine, isStopped, stop, mayUnload, ask, memoryHome,
+  assistantWaitMs, restores = [],
 }) {
   const needsAssistant = need === 'assistant';
   // The privacy line is said once, when Buddy starts using an assistant.
@@ -333,6 +382,8 @@ async function preparePlayer({
     const player = {
       label: 'local model ' + model,
       kind: 'model',
+      provider: 'Ollama',
+      name: model,
       choose: snapshot => chooseOllama(snapshot, { model, baseUrl }),
       explain: step => explainOllama(step, { model, baseUrl }),
       pick: question => pickOllama(question, { model, baseUrl }),
@@ -340,6 +391,8 @@ async function preparePlayer({
       // Unloaded when Buddy stops only if Buddy's own requests loaded it.
       release: await pinnedRelease({ model, baseUrl }),
     };
+    // Loaded before Buddy started: freed when Buddy moves to an assistant, only with permission.
+    if (!player.release && player.usesGraphics) player.borrowed = borrowOllama({ model, baseUrl });
     // An explicit choice still wins, after the same findings and a clear warning if it doesn't fit.
     if (player.usesGraphics) {
       await checkPinnedModel({ model, baseUrl, hardware, resources, report: log, lmStudioKey: env.TTS_BUDDY_LM_STUDIO_API_KEY });
@@ -393,10 +446,20 @@ async function preparePlayer({
     }
   }
   const replace = selected?.replace;
+  // Moving to an assistant frees the already-loaded models Buddy tried, with permission, before its first move.
+  const freeUsed = async () => {
+    for (const lent of selected?.used ?? []) {
+      await freeBorrowed(lent, {
+        log, measure: () => measure({ processorMs: 0 }), mayUnload,
+        ...(ask && { ask: question => withoutInput(() => ask(question)) }), onRestore: restore => restores.push(restore),
+      });
+    }
+  };
 
   // 3. A desktop assistant that is connected, or, for a game that needs one, one the player connects now.
   if (brain?.connected()) {
     const why = needsAssistant ? 'this game needs one' : replace ? "no local model fits without unloading another app's model," : 'no local model could be used';
+    await freeUsed();
     log(`Buddy will use a desktop assistant for its moves because ${why} and one is connected.`);
     return useAssistant();
   }
@@ -413,6 +476,38 @@ async function preparePlayer({
     if (!await brain.waitForConnection({ stopped: isStopped })) return null;
     log('A desktop assistant connected, so Buddy will use it for its moves.');
     return useAssistant();
+  }
+
+  // When another app's model takes the room, Buddy moves onto a desktop assistant rather than unload it (The User's
+  // rule, 2026-11-12). It waits for one to connect, even with permission to unload saved. baseline gives the
+  // rules-based player; only when the wait runs out does Buddy go on to offer unloading.
+  if (replace && brain) {
+    const wait = durationText(assistantWaitMs);
+    log(`Graphics memory is taken by ${replace.name} in ${replace.provider}, another app's model, so Buddy will use a desktop assistant instead.`);
+    log(`To connect Claude or ChatGPT, add the tool helper (node src\\brain-mcp.js) to it and ask it to play as Buddy, or ask it to open the question page: ${brain.pageUrl}`);
+    log(`Buddy is waiting up to ${wait} for one to connect. Type baseline to use the rules-based player now, or stop to quit.`);
+    let declined = false;
+    const deadline = Date.now() + assistantWaitMs;
+    setLine(line => {
+      const text = line.trim().toLowerCase();
+      if (/^(stop|quit)$/.test(text)) stop();
+      else if (text === 'baseline') declined = true;
+      else log('Buddy is waiting for a desktop assistant to connect. Type baseline to use the rules-based player now, or stop to quit.');
+    });
+    const connected = await brain.waitForConnection({
+      stopped: () => isStopped() || declined || Date.now() >= deadline, everyMs: Math.min(500, Math.max(10, assistantWaitMs)),
+    });
+    if (connected) {
+      await freeUsed();
+      log('A desktop assistant connected, so Buddy will use it for its moves.');
+      return useAssistant();
+    }
+    if (isStopped()) return null;
+    if (declined) {
+      log('Buddy will use the rules-based player for its moves because you typed baseline.');
+      return rulesPlayer();
+    }
+    log(`No desktop assistant connected within ${wait}.`);
   }
 
   // 4. A local model that fits once another app's model is unloaded, only with the player's permission: the saved
@@ -434,9 +529,14 @@ async function preparePlayer({
 const connectLine = 'To let a desktop assistant such as Claude or ChatGPT play instead, start Buddy with --assistant and connect it through ' +
   'the tool helper (node src\\brain-mcp.js) or the question page. See docs/desktop-assistants.md.';
 
+const durationText = ms => (ms >= 60_000 && ms % 60_000 === 0
+  ? `${ms / 60_000} ${ms === 60_000 ? 'minute' : 'minutes'}`
+  : `${ms / 1000} ${ms === 1000 ? 'second' : 'seconds'}`);
+
 const modelFrom = selected => ({
-  label: selected.label, kind: 'model', choose: selected.choose, explain: selected.explain, pick: selected.pick,
-  release: selected.release, restore: selected.restore, usesGraphics: true,
+  label: selected.label, kind: 'model', provider: selected.provider, name: selected.name,
+  choose: selected.choose, explain: selected.explain, pick: selected.pick,
+  release: selected.release, restore: selected.restore, borrowed: selected.borrowed, usesGraphics: true,
 });
 
 // Asks for permission (unless it is saved), then runs the offer: unload the other app's model, load the one that
@@ -491,7 +591,8 @@ async function runSignalRun({ bridge, player, strain, log, appendHistory, setLin
     if (action) log(action);
   }, { explain: player.explain, strain });
 
-  let assistantPlays = player.kind === 'assistant';
+  // baseline works with any player but the rules-based one: an assistant, or a local model (docs/resource-awareness.md).
+  let assistantPlays = player.kind !== 'rules';
   setLine(line => {
     switch (line.trim().toLowerCase()) {
       case 'pause':
@@ -548,7 +649,7 @@ async function runFlammeRouge({
   const choose = player.pick ? view => chooseFlammeRougeModel(view, player.pick, settings) : rules;
   const session = new FlammeRougeSession(client, choose, {
     log, record: appendHistory, strain,
-    ...(player.kind === 'assistant' && { fallback: rules, onFallback: switchToRules }),
+    ...(player.kind !== 'rules' && { fallback: rules, onFallback: switchToRules }),
   });
   setLine(line => {
     if (/^(stop|quit)$/i.test(line.trim())) stop();
@@ -603,7 +704,7 @@ async function runHorrified({
     const text = line.trim();
     if (/^(stop|quit)$/i.test(text)) stop();
     if (/^memory$/i.test(text)) showMemory('horrified');
-    else if (/^baseline$/i.test(text) && player.kind === 'assistant' && !everyoneRules) {
+    else if (/^baseline$/i.test(text) && player.kind !== 'rules' && !everyoneRules) {
       everyoneRules = true;
       session.players.clear();
       session.introduced.clear();

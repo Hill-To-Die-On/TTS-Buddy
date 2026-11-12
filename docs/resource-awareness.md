@@ -57,15 +57,41 @@ Built on 11 November 2026 in `src/resources.js`, with the selection logic in `sr
 **Who plays, in order** (see [desktop assistants](desktop-assistants.md#what-was-built)):
 1. What the player pinned: `--baseline`, `--assistant` or `TTS_BUDDY_MODEL`.
 2. A local model that fits without unloading anything and passes its sample turn.
-3. A desktop assistant that is connected. It costs the PC no graphics memory and disturbs no other app, so it comes before unloading anyone else's model.
-4. A local model that fits once another app's model is unloaded, only with the player's permission (see [making room](#making-room)).
+3. A desktop assistant. It costs the PC no graphics memory and disturbs no other app, so it comes before unloading anyone else's model. If one is connected, Buddy uses it. If another app's model takes the room a local model would need and none is connected yet, Buddy says so and waits for one (see [moving to an assistant](#moving-to-an-assistant)).
+4. A local model that fits once another app's model is unloaded, only with the player's permission and only after the wait for an assistant runs out (see [making room](#making-room)).
 5. The rules-based player.
+
+### Moving to an assistant
+
+The User's rule (12 November 2026): when another app's model fills the graphics card, Buddy moves off local models and onto a Claude or ChatGPT subscription through a desktop assistant. Unloading the other app's model is the last resort.
+
+**At start-up.** When no local model fits without unloading another app's model, and no assistant is connected, Buddy says three things and waits, even with permission to unload saved:
+- "Graphics memory is taken by gpt-oss-20b in LM Studio, another app's model, so Buddy will use a desktop assistant instead."
+- How to connect one: the tool helper (`node src\brain-mcp.js`) or the question page, with its address.
+- "Buddy is waiting up to 2 minutes for one to connect. Type baseline to use the rules-based player now, or stop to quit."
+
+If an assistant connects, it plays. `baseline` gives the rules-based player and unloads nothing. If the wait runs out, Buddy goes on to [making room](#making-room), with permission as before, and then to the rules-based player.
+
+**Mid-game.** While Buddy plays with its own local model, two things move its moves to an assistant:
+- graphics memory under the back-off threshold (0.5 GB), read at most every 5 seconds;
+- a model another app loads after Buddy chose its player, read from Ollama, LM Studio and Unsloth Studio at most every 5 seconds. Buddy's own model and models already loaded when it chose don't count.
+
+With an assistant connected, Buddy says why in one line (for example "Another app has loaded gpt-oss-20b in LM Studio, so Buddy will release its local model and hand its moves to the desktop assistant for the rest of this game."), unloads its own model if it loaded it, says the privacy line, and the assistant answers from the next decision. Nothing restarts: each session reads the table afresh, so the game carries on where it was. Once on the assistant, Buddy stays there for the rest of the game, even when memory recovers, so it never flips back and forth.
+
+**Freeing the model Buddy was using** (The User's addendum, 12 November 2026). Moving to an assistant also frees the local model Buddy had been using, at start-up (after a local model failed its sample turn or was too slow) and mid-game. Freeing means:
+- unload the model with the provider's own call;
+- read graphics memory again (up to three readings a second apart, while the provider frees it);
+- say in one line how much was freed, for example "Buddy unloaded qwen3-4b-instruct-2507 from LM Studio. The graphics card has 9 GB free now, 2 GB more than before."
+
+A model Buddy loaded itself is always freed. A model that was already loaded and that Buddy used or tried is freed only with the saved permission (`--may-unload-models`, `TTS_BUDDY_MAY_UNLOAD=1` or `mayUnloadModels`), or after a yes to "Buddy was using qwen3:4b in Ollama, which was loaded before Buddy started, and another app may be using it. Unload it now that the desktop assistant is playing? [y/N]". Without either it stays loaded and one line says how to allow it; when Buddy stops it offers such a model back, as in [making room](#making-room). A model of another app's that Buddy never used is only touched by making room. The model is freed before the assistant's first move, and a failed unload is one line that never stops the switch. A model Buddy drops at start-up gets the same freed-memory line.
+
+With no assistant connected, Buddy pauses as before and offers two ways on: "Connect a desktop assistant such as Claude or ChatGPT and type resume to let it take over, or type baseline to carry on with the rules-based player." `baseline` also unloads Buddy's own model. Typing `resume` without connecting one checks again: if memory has recovered and no new model is there, Buddy carries on with its local model.
 
 ### Making room
 
 Another app may have a model loaded, such as the 27B model the Codex app uses through LM Studio on the development PC. Unloading it can interrupt that app's work, so Buddy never does it on its own.
 
-- **When.** No local model fits beside the loaded one, no desktop assistant is connected, and unloading that one model would leave room for a model Buddy hasn't tried yet. Buddy picks the smallest loaded model that makes enough room, and only in Ollama or LM Studio (Unsloth Studio has no unload call Buddy uses). Without a graphics reading it only does this when that model is the only one loaded, and only for a model of 6 GB or less.
+- **When.** No local model fits beside the loaded one, no desktop assistant connected while Buddy waited for one, and unloading that one model would leave room for a model Buddy hasn't tried yet. Buddy picks the smallest loaded model that makes enough room, and only in Ollama or LM Studio (Unsloth Studio has no unload call Buddy uses). Without a graphics reading it only does this when that model is the only one loaded, and only for a model of 6 GB or less.
 - **Permission.** Either a saved setting, or a yes at start-up:
   - `start-buddy.cmd --may-unload-models` allows it for that start, and so does `TTS_BUDDY_MAY_UNLOAD=1`.
   - `"mayUnloadModels": true` in Buddy's `settings.json` (in `%LOCALAPPDATA%\TTS Buddy\`, or the folder `TTS_BUDDY_HOME` names) allows it every time. Answering `always` to the question saves it there.
@@ -81,7 +107,7 @@ Another app may have a model loaded, such as the 27B model the Codex app uses th
 - "Buddy could not read the graphics card's memory (nvidia-smi was not found), so it will play safe: it won't use a model over 6 GB or load one beside another model."
 - With the processor busy, a second line: "The processor is at 93% over the last second, so Buddy won't use a local model over 6 GB, which would slow the game down."
 
-**While playing.** Buddy pauses once and says why, for example "Buddy paused because the table took more than 3 seconds to answer twice in a row, which suggests the game is struggling. Type resume when it runs smoothly again."
+**While playing.** With a local model, a short card or another app's new model moves Buddy onto an assistant, as above. Otherwise Buddy pauses once and says why, for example "Buddy paused because the table took more than 3 seconds to answer twice in a row, which suggests the game is struggling. Type resume when it runs smoothly again."
 
 **Details worth knowing.**
 - `--baseline` measures nothing, because the rules-based Buddy needs no graphics memory. The slow-table pause still applies to it.
@@ -90,7 +116,7 @@ Another app may have a model loaded, such as the 27B model the Codex app uses th
 - With several NVIDIA cards, Buddy plans with the first one it can read.
 - The start-up sample turn is still Signal Run's, even on a Flamme Rouge table.
 
-**Checked so far.** Automated tests with fakes for the measurements, the processor readings, the providers and the table. The real measurement was run once on the development PC and read its RTX 4090 in about a tenth of a second. Nothing has been checked with Tabletop Simulator running yet: whether 3 GB is the right reserve, whether the slow-table rule ever pauses during normal play, and whether the once-a-second ping disturbs the game. Making room has not been tried with a real model: no real model was unloaded or loaded while it was built, because a live game was running on the development PC. Whether 85% is the right processor threshold is also unchecked.
+**Checked so far.** Automated tests with fakes for the measurements, the processor readings, the providers and the table. The real measurement was run once on the development PC and read its RTX 4090 in about a tenth of a second. Nothing has been checked with Tabletop Simulator running yet: whether 3 GB is the right reserve, whether the slow-table rule ever pauses during normal play, and whether the once-a-second ping disturbs the game. Making room and moving to an assistant have not been tried with a real model or assistant: no real model was unloaded or loaded while it was built, because a live game was running on the development PC. Whether 85% is the right processor threshold is also unchecked.
 
 ## What this doesn't do yet
 
