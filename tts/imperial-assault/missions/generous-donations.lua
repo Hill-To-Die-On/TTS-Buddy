@@ -36,7 +36,6 @@ local events = {
     text='The heroes claim one mission token for each terminal still on the map, then threat rises.',
     effects={
       {kind='addCounter', counter='claimed', by={counter='disabled', of=3}},
-      {kind='setCounter', counter='claimed', value=12, ['if']={counter='claimed', atLeast=13}},
       {kind='threat', amount={threatLevel=1}},
     }},
 }
@@ -93,7 +92,7 @@ IAMissions['generous-donations'] = {
     special = 'Set twelve neutral mission tokens aside as a supply.',
   },
 
-  counters = {claimed=0, disabled=0},
+  counters = {claimed={start=0, max=12}, disabled=0},
   flags = {virus=false},
 
   rules = {
@@ -106,7 +105,7 @@ IAMissions['generous-donations'] = {
     -- Switched on by The Virus.
     {id='door-no-block', kind='doorNoBlock', side='rebel', active=false,
       text='A door next to a Rebel figure does not block that figure\'s movement or line of sight.'},
-    {id='disable-terminal', kind='interact', target='terminal', by='imperial', unless='a healthy Rebel figure within 2 spaces', active=false,
+    {id='disable-terminal', kind='interact', target='terminal', by='imperial', unless={figures={side='rebel', healthy=true, near={target='target', spaces=2}}}, active=false,
       text='While no healthy Rebel figure is within 2 spaces of a terminal, an Imperial figure may interact with it to disable it.'},
   },
 

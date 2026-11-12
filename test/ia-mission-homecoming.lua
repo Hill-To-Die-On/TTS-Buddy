@@ -58,7 +58,8 @@ do -- the mission against the format and the grid
   local lock = M.rule(H, 'doors-locked'); eq(lock.kind, 'locked'); eq(lock.to, 'all'); eq(lock.doors, 'all')
   local term = M.rule(H, 'terminal'); eq(term.kind, 'interact'); eq(term.target, 'terminal-1'); eq(term.by, 'luke')
   local esc = M.rule(H, 't16-escape'); eq(esc.kind, 'escape'); eq(esc.via, 't16'); eq(esc.by, 'luke'); eq(esc.active, false)
-  eq(esc.imperialAtMost, 2, 'two or fewer Imperial figures in the Garage')
+  eq(esc['if'].figures.area, 'garage'); eq(esc['if'].atMost, 2, 'two or fewer Imperial figures in the Garage')
+  eq(term.allow['terminal-1'], 'luke', 'only Luke may use the terminal')
   yes(M.rule(H, 'no-wounded-ending'), 'wounding every hero does not end this mission')
   eq(#M.squaresFor(H, {area='garage'}, grid), 31, 'the Garage, less the T-16 and the blocking machine')
   eq(list(M.squaresFor(H, {area='t16'}, grid)), '6,6 7,6 6,7 7,7', 'the T-16\'s four squares')
@@ -69,12 +70,9 @@ end
 do -- the tactics engine can set the mission up on its grid
   local groups = {{id='heroes', side='rebel', unit='diala', figures={{id='diala', at={13,3}}}}}
   for _,g in ipairs(H.setup.initial) do
-    local u = T.UNITS[g]
-    if u then -- the Trandoshan Hunters are still pending in the tactics units
-      local figs = {}
-      for i,at in ipairs(H.setup.positions[g]) do local x, y = at:match('(%d+),(%d+)'); figs[i] = {id=g..'-'..i, at={tonumber(x), tonumber(y)}} end
-      groups[#groups+1] = {id=g, side='imperial', unit=g, figures=figs}
-    end
+    local figs = {}
+    for i,at in ipairs(H.setup.positions[g]) do local x, y = at:match('(%d+),(%d+)'); figs[i] = {id=g..'-'..i, at={tonumber(x), tonumber(y)}} end
+    groups[#groups+1] = {id=g, side='imperial', unit=g, figures=figs}
   end
   local s = T.new{map=IAMap.maps.homecoming, mode='campaign', threat=H.setup.threat, threatLevel=H.setup.threatLevel,
     groups=groups, allow=M.rule(H, 'doors-locked').allow}

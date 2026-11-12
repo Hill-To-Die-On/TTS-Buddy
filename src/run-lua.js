@@ -42,6 +42,7 @@ const suites = [
   ['test/ia-tactics-abilities.lua', 'Imperial Assault ability tests passed'],
   ['test/ia-tactics-aftermath.lua', 'Imperial Assault Aftermath tests passed'],
   ['test/ia-tactics-roster.lua', 'Imperial Assault roster tests passed'],
+  ['test/ia-tactics-mission-support.lua', 'Imperial Assault mission support tests passed'],
   ['test/ia-units.lua', 'Imperial Assault unit card tests passed'],
   ['test/ia-mission-format.lua', 'Imperial Assault mission format tests passed'],
   ['test/ia-missions.lua', 'Imperial Assault mission tests passed'],
@@ -73,6 +74,7 @@ const suites = [
   ['test/ia-story-d.lua', 'Imperial Assault story d tests passed'],
   ['test/ia-tactics-skirmish.lua', '10 seeded Imperial Assault skirmishes passed'],
   ['test/ia-player.lua', 'Imperial Assault player tests passed'],
+  ['test/ia-rebel.lua', 'Imperial Assault Rebel Buddy tests passed'],
   ['test/ia-agent-play.lua', 'Imperial Assault play tests passed'],
   ['test/ia-agent.lua', 'Imperial Assault agent tests passed', [iaBundle]],
 ];

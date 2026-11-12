@@ -72,8 +72,7 @@ IAMissions['fly-solo'] = {
       text='At the end of round 3, if the Back Room door is still shut, it opens without Strange Patrons: the Elite Stormtroopers deploy in the Back Room with 2 damage each, Han Solo at the blue point with 4 damage, and the Imperial player gains 4 threat; then Time to Run.',
       effects={
         {kind='openDoor', door='back-room-door'},
-        -- Format gap: the two routes are exclusive, but the checker counts both deploys of the one reserved group, so
-        -- this one says again.
+        -- The two routes are exclusive; this second deploy of the same reserved group says so with again.
         {kind='deploy', group='stormtrooperElite', to={area='back-room'}, damage=2, again=true},
         {kind='deploy', figure='han', to={point='blue'}, damage=4},
         {kind='threat', amount=4},

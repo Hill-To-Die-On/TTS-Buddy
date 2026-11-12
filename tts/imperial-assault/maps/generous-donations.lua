@@ -6,6 +6,16 @@
 -- closer crops, and the red outlines also by measuring how red each grid edge is. Only coordinates and our own labels
 -- are here.
 --
+-- Cross-checked square by square on 12 November 2026 by a second reader, on fresh crops of the same scan with the same
+-- grid (it lines up with the tile edges to within about 3 pixels) and a fresh measurement of how dark and how red every
+-- grid edge is. Every square, wall, door, point and outline above was confirmed. One thing was missing and is added:
+-- the dotted red lines on the stone stairs of the east forest tile (the 02A stairs, as on a-new-threat), along the
+-- south side of 15,5 and 16,5 and the north side of 15,10 and 16,10; their west sides have no dotted line. The doubt
+-- about the Command Room was settled: the guide's label names tile 23A, and the tile label in the south-west room's
+-- corner reads 23A (the pool room's reads 24A, the middle room's 22A, the 1 by 2 strip at 6,7 to 6,8 is 39A), so the
+-- area is that room only. The seam at 9,10 S is half hidden by the green point's token; it has no dark wall line and the
+-- connector's outline runs down under the token, so it is open, as is 10,10 S.
+--
 -- North is the top of the guide's map. Not lined up with the mod's 3D table yet: see alignment below.
 local function block(x1, y1, x2, y2)
   local out = {}
@@ -17,8 +27,8 @@ for _,sq in ipairs({'3,7', '4,7', '5,7', '2,10', '3,10', '4,10'}) do poolRoom[#p
 
 IAMap.define{
   id = 'generous-donations', name = 'Generous Donations', mission = 'generous-donations',
-  trust = 'drafted', sure = 'medium',
-  how = 'Campaign Guide mission map (The User\'s copy), gridded at 91.4 pixels a square and read square by square',
+  trust = 'drafted', sure = 'high',
+  how = 'Campaign Guide mission map (The User\'s copy), gridded at 91.4 pixels a square and read square by square; cross-checked square by square on 12 November 2026 (four impassable stair edges added)',
   source = 'Core Campaign Guide, page 18, read 12 November 2026',
   rows = {
     '#######....#####',   -- 1: the north forest (8 to 11, rows 1 to 4)
@@ -45,6 +55,7 @@ IAMap.define{
     '7,10 S', '8,10 S',                               -- the centre forest against the middle room
     '8,11 E',                                         -- the middle room against the forest strip; 8,12 and 8,13 open into the closet
   },
+  impassable = {'15,5 S', '16,5 S', '15,9 S', '16,9 S'}, -- the dotted red edges of the stone stairs in the east forest
   doors = {
     {id='pool-door', at={'5,7 E', '5,8 E'}},      -- two squares wide, on the pool room's east side
     {id='closet-door', at={'9,11 S', '10,11 S'}}, -- two squares wide, on the closet's north side
@@ -64,8 +75,9 @@ IAMap.define{
     {kind='crate', at='2,14'},
   },
   areas = {
-    -- The guide's Command Room label names tile 23A, the south-west room only. The pool room (24A), the middle room
-    -- and the closet join it through open seams; they are listed as their own areas so a mission can add them.
+    -- The guide's Command Room label names tile 23A, the south-west room only (its corner label reads 23A; checked
+    -- again on 12 November 2026). The pool room (24A), the middle room (22A) and the closet join it through open seams;
+    -- they are listed as their own areas so a mission can add them.
     ['command-room'] = block(1, 11, 4, 14),
     ['pool-room'] = poolRoom,
     ['middle-room'] = block(5, 11, 8, 14),
@@ -73,7 +85,8 @@ IAMap.define{
   },
   tiles = {'01A', '02A', '04A', '10A', '18A', '22A', '23A', '24A', '32A', '39A', '39A'}, -- as the guide lists them
   -- Figures the guide map shows at the start: a Probe Droid at 12,4; an E-Web Engineer (two squares) at 7,10 and 8,10;
-  -- Trandoshan Hunters at 15,8 and 14,10.
+  -- Trandoshan Hunters at 15,8 and 14,10. Both E-Web squares are open floor here, so the mission's starting square 7,10
+  -- (one square, as units.lua sizes the engineer) sits on the drawn token.
   table = nil,
   alignment = 'Not lined up with the mod\'s 3D table yet. Line it up from a live load: read where the loaded map\'s doors, terminals and crates sit on the table.',
 }

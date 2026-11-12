@@ -6,6 +6,13 @@
 -- by measuring how dark each grid edge is (walls and the map border about 59 to 68 on a 0 to 255 scale, open seams
 -- 85 and lighter) and by eye on closer crops of every seam. Only coordinates and our own labels are here.
 --
+-- Cross-checked square by square on 12 November 2026 by a second reader on fresh crops of the same scan (same grid,
+-- confirmed against the tile edges): every square, the two rubble outlines, every seam, the four doors, the caches,
+-- barricades, crates and deployment points agree, and nothing was changed. No difficult or impassable outlines are
+-- printed (checked on a colour-boosted crop). The pipe between columns 2 and 3 of the west room, the viewport at 9,6 and
+-- the light strip across the big south room (rows 8 and 9) are floor art: the square lines run through them and they
+-- have no red or blue outline. No E-Web is drawn on this map.
+--
 -- North is the top of the guide's map. Not lined up with the mod's 3D table yet: see alignment below.
 --
 -- The mission has no entrance: the Rebels set up on any empty squares. The format needs one entrance to check that
@@ -13,8 +20,8 @@
 -- anchor for that check, not a place where heroes enter. A mission script must not use it.
 IAMap.define{
   id = 'breaking-point', name = 'Breaking Point', mission = 'breaking-point',
-  trust = 'drafted', sure = 'medium',
-  how = 'Campaign Guide mission map (The User\'s copy), gridded at 117.8 pixels a square and read square by square; walls also measured by edge darkness',
+  trust = 'drafted', sure = 'high',
+  how = 'Campaign Guide mission map (The User\'s copy), gridded at 117.8 pixels a square and read square by square; walls also measured by edge darkness; cross-checked square by square on 12 November 2026',
   source = 'Core Campaign Guide, page 21, read 12 November 2026',
   rows = {
     '....########',   -- 1: the west room (1 and 2) and the west corridor (3 and 4) are one open tile, rows 1 to 6
@@ -65,7 +72,8 @@ IAMap.define{
   },
   tiles = {'18B', '20B', '21B', '24B', '25B', '28B', '31B', '39B'}, -- as the guide lists them
   -- Where the guide's labels put some of them: 25B the top-centre room (label at 5,2), 24B the north-east room (label
-  -- at 9,3), 28B the south-east room (label at 12,9), 18B the south-west room's foot (label at 4,10).
+  -- at 9,3), 28B the south-east room (label at 12,9), 18B the south-west room's foot (label at 4,10), 31B the south-west
+  -- room's rows 7 and 8 (label at 3,8), 39B its row 9 (label at 4,9).
   table = nil,
   alignment = 'Not lined up with the mod\'s 3D table yet. Line it up from a live load: read where the loaded map\'s doors, caches and crates sit on the table.',
 }

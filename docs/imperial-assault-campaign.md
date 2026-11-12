@@ -8,7 +8,8 @@ The User can start the Core campaign in Tabletop Simulator on the Imperial Assau
 - play Aftermath to its end, with every event and ending firing as the mission says;
 - go through the stage between missions: rewards, experience, credits, buying items, hero and Imperial upgrades, agenda cards and the side mission deck;
 - go on to the next mission the campaign log names, with the campaign record carried over and kept in game memory;
-- find every Core campaign mission drafted and tested, so play isn't blocked wherever the campaign goes.
+- find every Core campaign mission drafted and tested, so play isn't blocked wherever the campaign goes;
+- choose to have Buddy play a Rebel hero beside them as well, so at least two heroes are in play. The Rebel Buddy is a separate seat with only the Rebels' view, and it asks before shared choices (added at The User's request, 12 November 2026).
 
 Before that, offline: a whole campaign played through in the rules logic with Buddy's Imperial player against a scripted Rebel player, every mission reached on some seed, every state checked.
 
@@ -64,6 +65,7 @@ Functions start a campaign, apply a mission's result, list the legal choices of 
 Started 12 November 2026.
 
 - **ia-player, 12 November 2026:** Buddy's Imperial player, the lettered questions for bigger choices, the scripted Rebel player, the offline games master `IAMatch` and the Aftermath benchmark are in `tts/imperial-assault/player/` (README there). The Empire wins 80.0% (68.2 to 88.2%) against the scripted Rebels. Three tactics gaps are worked around in the match and recorded in Project Memory's contradictions page for ia-tactics: object attacks, a door lock that stops the heroes too, and the state check refusing the Self-Destruct pause.
+
 **ia-agent: the table agent and Node side, built and tested offline (12 November 2026).**
 - **Agent:** `tts/imperial-assault/agent/` (`play.lua`, `table.lua`, `agent.lua`, `main.lua`) and `agent-files.json`, tested by `test/ia-agent-play.lua` and `test/ia-agent.lua` on a fake table. It sets up a mission from `missions/<id>.lua` and its grid, runs the tactics, reports facts to the mission tracker and carries out what fires, and keeps the Empire's secrets in Black's view alone.
 - **Node:** `src/imperial-assault.js`, with Imperial Assault's entries in `src/app.js`, `src/attach.js` and `src/multi-seat.js`. Tested by `test/imperial-assault.test.js` and `test/imperial-assault-app.test.js` against the real agent in Fengari.
@@ -108,3 +110,4 @@ Started 12 November 2026.
   - check that the mod's tracker functions answer when called as Black.
 
   This needs host TTS with Imperial Assault 3D loaded, as the test VM can't run it. The driver for it is ready (outside Git): it installs the agent, sends requests and runs read-only probes through the editor port.
+- **ia-player, later on 12 November 2026:** the Rebel Buddy (`IARebel`): Buddy plays one hero beside a person, proposes before moving or using the person's hero or spending shared credits, and makes its own hero's stage choices. API in `tts/imperial-assault/player/README.md` for ia-agent. Aftermath, two heroes (a scripted person and the Rebel Buddy): the Rebels won 0 of 60. Three scripted heroes: 15% (the Empire 85.0%). The match now uses the tactics' objects and per-side door locks.

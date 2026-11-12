@@ -10,6 +10,9 @@
 -- edged on two sides by a dotted red line, with steps south of it. The dotted lines on this map are read as impassable
 -- edges.
 --
+-- Cross-checked on 12 November 2026: the file drawn over the scan, and the darkness across every internal edge measured
+-- (a straight seam reads like the board edge, a jigsaw seam or open floor lighter). It agreed square by square.
+--
 -- North is the top of the guide's map. The mod's own model of this mission has not been lined up: see alignment.
 local function block(x1, y1, x2, y2, skip)
   local out = {}
@@ -19,7 +22,7 @@ end
 
 IAMap.define{
   id = 'homecoming', name = 'Homecoming', mission = 'homecoming',
-  trust = 'drafted', sure = 'medium',
+  trust = 'drafted', sure = 'high',
   how = 'Campaign Guide mission map (The User\'s copy), gridded at about 95.8 pixels a square and read square by square on zoomed crops',
   source = 'Core Campaign Guide, page 13, read 12 November 2026',
   rows = {

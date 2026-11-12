@@ -8,8 +8,7 @@ local cannons = {{id='cannon-yellow', flag='yellow-off', name='yellow'}, {id='ca
 
 -- Each cannon still in play fires at the end of the round: one red and one yellow die, or two red dice once Divert
 -- Power has happened.
--- FORMAT GAP: there is no amount for "damage equal to the damage rolled", nor a predicate on who the target is (for
--- Gaarkhan becoming Focused); both are carried as an instruction under each roll.
+-- The damage is the damage rolled; Gaarkhan becomes Focused only if he is the one fired at (targetIs).
 local function volleys()
   local out = {}
   for _,c in ipairs(cannons) do
@@ -17,7 +16,8 @@ local function volleys()
       out[#out+1] = {kind='roll', cannon=c.id, dice=diverted and {'red', 'red'} or {'red', 'yellow'}, target='rebel',
         ['if']={all={{notFlag=c.flag}, diverted and {fired='divert-power'} or {notFired='divert-power'}}},
         text='The '..c.name..' cannon fires at a Rebel figure in its line of sight, chosen by the Imperial player, rolling '..(diverted and 'two red dice.' or 'one red and one yellow die.'),
-        effects={{kind='instruction', text='That figure suffers damage equal to the damage rolled. If it is Gaarkhan, he also becomes Focused.'}}}
+        effects={{kind='damage', amount={rolled='damage'}, target='the chosen Rebel figure', text='That figure suffers damage equal to the damage rolled.'},
+          {kind='condition', condition='focused', targetIs='gaarkhan', text='If it is Gaarkhan, he also becomes Focused.'}}}
     end
   end
   return out
@@ -36,7 +36,11 @@ events[#events+1] = {id='prison-guards', when={state={doorOpen='cell-door'}},
   text='The cell door opens: the Prison Guards.',
   effects={{kind='deploy', group='eweb', to={point='yellow'}, text='The reserved E-Web Engineer deploys at the yellow point.'}}}
 for _,c in ipairs(cannons) do
-  events[#events+1] = {id=c.id..'-disabled', when={on='interacted', match={target=c.id, result='pass'}},
+  -- A failed attempt leaves its successes by the cannon as strain; they count towards the next (Rules Reference).
+  events[#events+1] = {id=c.id..'-strain', when={on='interacted', match={target=c.id, result='fail'}}, repeating=true,
+    text='A failed attempt on the '..c.name..' pulse cannon leaves strain by it.',
+    effects={{kind='addCounter', counter='strain-'..c.name, by={fact='successes'}}}}
+  events[#events+1] = {id=c.id..'-disabled', when={any={{on='interacted', match={target=c.id, result='pass'}}, {state={counter='strain-'..c.name, atLeast=2}}}},
     text='A hero disables the '..c.name..' pulse cannon, which is discarded.',
     effects={{kind='setFlag', flag=c.flag}, {kind='removeToken', token=c.id}, {kind='addCounter', counter='cannons', by=1}}}
 end
@@ -87,7 +91,7 @@ IAMissions.indebted = {
     },
   },
 
-  counters = {terminals=0, cannons=0},
+  counters = {terminals=0, cannons=0, ['strain-yellow']=0, ['strain-red']=0, ['strain-green']=0},
   flags = {['yellow-off']=false, ['red-off']=false, ['green-off']=false},
 
   tokens = {
@@ -105,8 +109,7 @@ IAMissions.indebted = {
     -- The FAQ's correction: the target is any Rebel figure in the cannon's line of sight, not only a hero.
     {id='pulse-cannons', targets='rebel', dice={'red', 'yellow'}, focus='gaarkhan',
       text='The Imperial mission tokens are pulse cannons. At the end of each round each one fires: the Imperial player picks a Rebel figure in its line of sight and rolls one red and one yellow die; the figure suffers the damage rolled, and Gaarkhan also becomes Focused.'},
-    -- FORMAT GAP: the tracker has no record of the successes rolled on a failed test, so the strain tokens a failed
-    -- attempt leaves by a cannon (each a success for the next attempt, by the Rules Reference) are Buddy's to keep.
+    -- Report a failed attempt with its successes; the tracker keeps them (strain-<colour>) towards the next.
     {id='disable-cannon', kind='interact', target={'cannon-yellow', 'cannon-red', 'cannon-green'}, by='hero',
       test={attributes={'strength'}, successes=2},
       text='A hero may interact with a pulse cannon, needing two Strength successes, to disable and discard it. A failed attempt leaves a strain token by the cannon for each success, and the next attempt counts them.'},

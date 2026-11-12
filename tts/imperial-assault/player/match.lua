@@ -2,29 +2,25 @@
 -- Buddy's mission tracker deciding what fires. Pure Lua 5.2 with no Tabletop Simulator calls. For tests and
 -- benchmarks; the live table agent runs the same steps against the table.
 --
--- IAMatch.new{mission=, heroes={'fenn', ...}, activations=1, seed=, random=, settings=, rebelSettings=, ask=, check=}
+-- IAMatch.new{mission=, heroes={'fenn', ...}, activations=, seed=, random=, settings=, rebelSettings=, rebels=, ask=,
+--   accept=, check=}
 --   Sets the mission up: its initial groups where the mission map shows them, each hero on the free square nearest the
---   entrance, and every object a mission rule lets the Rebels attack as an object on its square (unit.object: health
---   and defence from the rule, never activating, on the Imperial side). ask(q, side), if given, may answer a lettered
---   question (IAImperial.question) with a letter; nil keeps the rules-based answer.
--- IAMatch.legal(m)      -> the legal choices now: IATactics.legal with the mission's locks applied.
+--   entrance, every object a mission rule lets figures attack (IATactics.addObject), and the mission's door locks.
+--   rebels, if given, splits the heroes between Rebel players: {{id=, kind='buddy'|'person'|'script', heroes={...},
+--   choose=fn}, ...}. 'buddy' is the Rebel Buddy (IARebel, a teammate who proposes before touching another player's
+--   hero); 'person' is a scripted stand-in for a person (IARebelBot on its own heroes, saying yes to proposals unless
+--   accept=false). Left out, one scripted player plays every hero. ask(q, side), if given, may answer a lettered
+--   question with a letter; nil keeps the rules-based answer.
+-- IAMatch.legal(m)      -> the legal choices now (IATactics.legal).
 -- IAMatch.view(m, side) -> that side's view (IAView.of).
 -- IAMatch.step(m)       -> asks whoever must choose, makes the choice, reports what happened to the tracker and carries
 --   out what fires. false once the mission is over.
 -- IAMatch.play(m)       -> plays to the end: {winner=, ending=, rounds=, choices=, time=, slowest=, questions=, ...}
 --
--- Where this differs from the table, for now (each a note for the tactics or missions sessions):
--- * Attacking objects is not in the tactics rules yet, so terminals are objects standing on their squares: they take
---   the full attack rules (dice, surges, Blast, Cleave and Self-Destruct reach them, as the guide says), but no figure
---   may stop on a terminal, and a hero passing one pays 1 more as for a hostile figure. A mission's extra block (a
---   terminal next to an Imperial figure) is set on the object before every choice.
--- * The mission's doors-locked rule (allow={['atrium-door']=false}) is not passed to the tactics state: there it locks
---   the door to the Rebels as well. The lock is applied to Imperial choices here instead.
--- * Three heroes (Rules Reference, Status Phase step 4): at the end of each round the Rebels give a second activation
---   token to one hero, never the one that held it that round, so from round 2 the party has four activations. The
---   Rebel player chooses who (a 'token' question); the Heroic reward card each hero starts with is not modelled.
--- * A door the mission makes attackable stands as an object on the free doorway square with most heroes able to
---   walk to it; destroying it opens the door.
+-- Heroes' activations, by the Rules Reference: with two heroes each hero has two activations a round; with three, at the
+-- end of each round the Rebels give a second activation token to one hero, never the one that held it that round, so
+-- from round 2 the party has four activations (a 'token' question; the Heroic and Legendary reward cards are not
+-- modelled). A mission's doors-locked rule for one side goes to the tactics state as allow[door] = {[side]=false}.
 IAMatch = IAMatch or {}
 local M = IAMatch
 local T, E = IATactics, IAEval
@@ -36,13 +32,10 @@ end
 local function xy(at) local x, y = tostring(at):match('^(%d+),(%d+)$'); return tonumber(x), tonumber(y) end
 local function clock() return os.clock and os.clock() or 0 end
 
-local function addObject(m, id, kind, x, y, rule, extra)
-  local u = {name=kind=='door' and 'Door' or 'Terminal', side='imperial', object=true, health=rule.health, speed=0,
-    defence={}, traits={'object'}, abilities={}, figures=1, door=kind=='door' or nil}
-  for i,c in ipairs(rule.defence or {'black'}) do u.defence[i] = c end
-  T.addGroup(m.s, {id=id, side='imperial', unit=u, activations=0, figures={{id=id, at={x, y}}}})
-  m.objects[id] = {kind=kind, blockNext=rule.blockNextToImperial or 0}
-  for k,v in pairs(extra or {}) do m.objects[id][k] = v end
+local function addObject(m, spec)
+  local o = T.addObject(m.s, spec)
+  m.objects[spec.id] = {kind=spec.kind, door=spec.door}
+  return o
 end
 
 function M.new(o)
@@ -51,7 +44,9 @@ function M.new(o)
   local m = {mission=mission, grid=grid, seed=o.seed, random=o.random or generator(o.seed or 1),
     secret={rebel={}, imperial={}}, objects={}, lockedToImperial={}, activePoints={}, reserve={}, cards={}, cardOrder={},
     questions={}, rewards={}, settings=o.settings, rebelSettings=o.rebelSettings, askHook=o.ask, check=o.check,
-    stats={choices={imperial=0, rebel=0}, time={imperial=0, rebel=0}, slowest={imperial=0, rebel=0}, refused=0, threatSpent=0},
+    accept=o.accept~=false,
+    stats={choices={imperial=0, rebel=0}, time={imperial=0, rebel=0}, slowest={imperial=0, rebel=0}, refused=0, threatSpent=0,
+      proposals=0, declined=0, waits=0, byController={}},
     logAt=0, over=false, steps=0}
   m.players = {
     imperial = function(s, tracker, view) return IAImperial.choose(s, tracker, view, m.settings) end,
@@ -79,17 +74,29 @@ function M.new(o)
   local entrance
   for _,p in ipairs(grid.points or {}) do if p.kind=='entrance' then entrance = p end end
   local ex, ey = xy(entrance and entrance.at or '1,1')
-  for _,h in ipairs(o.heroes or {'fenn', 'gaarkhan', 'diala'}) do
-    assert(T.deploy(s, {id=h, unit=h, side='rebel', at={ex, ey}, figures={h}, activations=o.activations or 1}))
+  local heroes = o.heroes or {'fenn', 'gaarkhan', 'diala'}
+  local activations = o.activations or (#heroes==2 and 2 or 1)
+  for _,h in ipairs(heroes) do
+    assert(T.deploy(s, {id=h, unit=h, side='rebel', at={ex, ey}, figures={h}, activations=activations}))
   end
   for _,rule in ipairs(mission.rules or {}) do
     if rule.target and rule.health then
       for _,obj in ipairs(mission.map.objects or {}) do
-        if obj.kind==rule.target then local x, y = xy(obj.at); addObject(m, obj.id, obj.kind, x, y, rule) end
+        if obj.kind==rule.target then
+          local x, y = xy(obj.at)
+          addObject(m, {id=obj.id, kind=obj.kind, at={x, y}, health=rule.health, defence=rule.defence, by=rule.by or 'rebel',
+            blockBeside=rule.blockNextToImperial and {side='imperial', amount=rule.blockNextToImperial} or nil})
+        end
       end
     end
-    if rule.allow and rule.side=='imperial' then
-      for id,v in pairs(rule.allow) do if v==false then m.lockedToImperial[id] = true end end
+    if rule.allow then
+      for id,v in pairs(rule.allow) do
+        if rule.side then
+          s.allow[id] = type(s.allow[id])=='table' and s.allow[id] or {}
+          s.allow[id][rule.side] = v
+          if rule.side=='imperial' and v==false then m.lockedToImperial[id] = true end
+        else s.allow[id] = v end
+      end
     end
   end
   for _,p in ipairs(mission.map.points or {}) do if p.kind=='deployment' then m.activePoints[p.id] = p.active~=false end end
@@ -98,8 +105,23 @@ function M.new(o)
   if not T.hasReady(s, 'rebel') then s.turn = 'imperial' end
   local err = T.check(s)
   if err then error('setting up '..mission.id..': '..err) end
-  m.heroes = o.heroes or {'fenn', 'gaarkhan', 'diala'}
+  m.heroes = heroes
   m.extraToken = #m.heroes==3 and not o.activations
+  -- Who plays which hero.
+  m.rebels = {}
+  m.controllerOf = {}
+  for i,r in ipairs(o.rebels or {{id='rebels', kind='script', heroes=heroes}}) do
+    local ctrl = {id=r.id or ('rebel-'..i), kind=r.kind or 'script', heroes=r.heroes, choose=r.choose}
+    if not ctrl.choose then
+      if ctrl.kind=='buddy' then ctrl.choose = function(st, tracker, view) return IARebel.choose(st, tracker, view, m.rebelSettings) end
+      elseif o.rebels then ctrl.choose = function(st, tracker, view) return IARebelBot.choose(st, tracker, view) end
+      else ctrl.choose = function(st, tracker, view) return m.players.rebel(st, tracker, view) end end
+    end
+    m.rebels[i] = ctrl
+    for _,h in ipairs(ctrl.heroes) do m.controllerOf[h] = ctrl end
+    m.stats.byController[ctrl.id] = {kind=ctrl.kind, heroes=ctrl.heroes, choices=0, proposals=0, accepted=0, waits=0}
+  end
+  m.nextController = 1
   m.tracker = IAMission.new(mission)
   m.legalFor = function() return m.currentLegal or M.legal(m) end
   m.hand = function()
@@ -116,32 +138,11 @@ function M.new(o)
   return m
 end
 
-function M.legal(m)
-  local legal = T.legal(m.s)
-  if T.chooser(m.s)~='imperial' then return legal end
-  local out = {}
-  for _,c in ipairs(legal) do
-    if not (c.type=='interact' and m.lockedToImperial[c.target]) then out[#out+1] = c end
-  end
-  return out
-end
+function M.legal(m) return T.legal(m.s) end
 
 function M.view(m, side)
   m.currentLegal = nil
   return IAView.of(m, side)
-end
-
--- A terminal next to an Imperial figure gets the mission's extra block.
-local function updateObjects(m)
-  local s = m.s
-  for id,o in pairs(m.objects) do
-    local f = s.figures[id]
-    if f.alive and o.blockNext>0 then
-      local guarded = false
-      for _,g in ipairs(E.living(s, 'imperial', false)) do if T.adjacent(s, g.id, id) then guarded = true break end end
-      f.unit.block = guarded and o.blockNext or 0
-    end
-  end
 end
 
 local apply
@@ -198,43 +199,15 @@ apply = function(m, e)
       if e.focused then for _,fid in ipairs(g.figures) do s.figures[fid].conditions.focused = true end end
     else m.stats.refused = m.stats.refused+1 end
   elseif e.kind=='setHealth' then
-    for id,o in pairs(m.objects) do if o.kind==e.target then s.figures[id].unit.health = e.health end end
+    for id,o in pairs(m.objects) do if o.kind==e.target and s.objects[id] then s.objects[id].unit.health = e.health end end
   elseif e.kind=='closeDoor' then
     if s.doors[e.door] then
       s.doors[e.door].open = false
       if e.locked then s.allow[e.door] = false end
     end
   elseif e.kind=='attackable' then
-    local door = s.map.doors[e.target]
-    if door and not s.figures[e.target] then
-      local starts = {}
-      for _,h in ipairs(E.living(s, 'rebel')) do for _,sq in ipairs(T.squaresOf(h)) do starts[#starts+1] = sq end end
-      local occ = T.occupancy(s)
-      local best, bestN
-      local squares = {}
-      for k in pairs(door.squares) do squares[#squares+1] = k end
-      table.sort(squares)
-      for _,k in ipairs(squares) do
-        if not occ[k] then
-          local n = 0
-          for _,h in ipairs(E.living(s, 'rebel')) do if E.walk(s, T.squaresOf(h), false)[k] then n = n+1 end end
-          if not best or n>bestN then best, bestN = k, n end
-        end
-      end
-      if not best then
-        local dist = E.counts(s, (function() local l = {} for _,k in ipairs(squares) do local x, y = xy(k); l[#l+1] = {x, y} end return l end)())
-        local spots = {}
-        for k,d in pairs(dist) do
-          local sq = s.map.squares[k]
-          if not occ[k] and sq and sq.terrain~='blocking' and sq.terrain~='impassable' then spots[#spots+1] = {k=k, d=d} end
-        end
-        table.sort(spots, function(a, b) if a.d~=b.d then return a.d<b.d end return a.k<b.k end)
-        best = spots[1] and spots[1].k
-      end
-      if best then
-        local x, y = xy(best)
-        addObject(m, e.target, 'door', x, y, {health=e.health, defence=e.defence}, {door=e.target})
-      end
+    if s.map.doors[e.target] and not s.objects[e.target] then
+      addObject(m, {id=e.target, kind='door', door=e.target, health=e.health, defence=e.defence, by=e.by or 'rebel'})
     end
   elseif e.kind=='activatePoint' then
     m.activePoints[e.point] = true
@@ -301,10 +274,8 @@ local function scan(m)
     m.logAt = m.logAt+1
     local e = s.log[m.logAt]
     if e.event=='doorOpened' then notify(m, {on='doorOpened', door=e.door, round=e.round})
-    elseif e.event=='defeated' and m.objects[e.figure] then
-      local o = m.objects[e.figure]
-      if o.door then s.doors[o.door].open = true; s.allow[o.door] = nil end
-      notify(m, {on='destroyed', object=e.figure, round=e.round})
+    elseif e.event=='destroyed' then
+      notify(m, {on='destroyed', object=e.object, round=e.round})
     elseif (e.event=='wounded' or e.event=='withdrawn') and not m.heroesDownSent and T.heroesDown(s) then
       m.heroesDownSent = true
       notify(m, {on='heroesWounded', round=e.round})
@@ -312,19 +283,78 @@ local function scan(m)
   end
 end
 
+-- A Rebel player's view: the Rebel side's, with which heroes are its own and which belong to the other players.
+local function rebelView(m, ctrl, legal, extra)
+  local view = IAView.of(m, 'rebel')
+  view.legal = legal
+  view.own, view.partners = {}, {}
+  for _,h in ipairs(ctrl.heroes) do view.own[#view.own+1] = h end
+  for _,h in ipairs(m.heroes) do if m.controllerOf[h]~=ctrl then view.partners[#view.partners+1] = h end end
+  view.script = ctrl.kind~='buddy'
+  view.declined = {}
+  for k,v in pairs(extra or {}) do view[k] = v end
+  return view
+end
+
+-- Ask one Rebel player. A proposal (the Rebel Buddy wanting to move or use another player's hero) goes to the player
+-- whose hero it is: a scripted person says yes unless the match was set up with accept=false, and a no means asking
+-- again with that choice declined.
+local function askRebel(m, ctrl, legal, extra)
+  local view = rebelView(m, ctrl, legal, extra)
+  local st = m.stats.byController[ctrl.id]
+  for _=1,#legal+1 do
+    local r = ctrl.choose(m.s, m.tracker, view)
+    st.choices = st.choices+1
+    if r and r.type=='propose' then
+      m.stats.proposals = m.stats.proposals+1; st.proposals = st.proposals+1
+      if m.accept then st.accepted = st.accepted+1; return r.choice end
+      m.stats.declined = m.stats.declined+1
+      view.declined[r.choice.key] = true
+    else
+      return r
+    end
+  end
+  return legal[#legal]
+end
+
+-- Whose Rebel choice is it? The player of the hero it concerns; for which hero activates next, each player in turn is
+-- offered its own heroes, and the Rebel Buddy may wait for the other player to go first.
+function M.rebelChoice(m, legal)
+  local s = m.s
+  if #m.rebels==1 then return askRebel(m, m.rebels[1], legal) end
+  local hero = IARebel.concerns(s)
+  if hero then return askRebel(m, m.controllerOf[hero] or m.rebels[1], legal) end
+  local n = #m.rebels
+  local ready = {}
+  for i=0,n-1 do
+    local idx = (m.nextController+i-1)%n+1
+    local ctrl = m.rebels[idx]
+    local own = {}
+    for _,c in ipairs(legal) do if c.type=='activate' and m.controllerOf[c.figure]==ctrl then own[#own+1] = c end end
+    if #own>0 then ready[#ready+1] = {idx=idx, ctrl=ctrl, own=own} end
+  end
+  for i,r in ipairs(ready) do
+    local c = askRebel(m, r.ctrl, r.own, {mustAct=i==#ready})
+    if c and c.type~='wait' then m.nextController = r.idx%n+1; return c end
+    m.stats.waits = m.stats.waits+1
+    m.stats.byController[r.ctrl.id].waits = m.stats.byController[r.ctrl.id].waits+1
+  end
+  return ready[1] and ready[1].own[1] or legal[1]
+end
+
 function M.step(m)
   if m.over then return false end
   local s = m.s
-  updateObjects(m)
   scan(m)
   if m.over then return false end
   local side = T.chooser(s)
   local legal = M.legal(m)
   if #legal==0 then m.over, m.stalled = true, true; return false end
   m.currentLegal = legal
-  local view = IAView.of(m, side)
   local t0 = clock()
-  local c = m.players[side](s, m.tracker, view)
+  local c
+  if side=='rebel' then c = M.rebelChoice(m, legal)
+  else c = m.players[side](s, m.tracker, IAView.of(m, side)) end
   local dt = clock()-t0
   m.currentLegal = nil
   m.stats.choices[side] = m.stats.choices[side]+1
@@ -339,9 +369,6 @@ function M.step(m)
   scan(m)
   if m.check then
     local err = T.check(s)
-    -- IATactics.check refuses the end-of-round pause for Self-Destruct (a pending choice with no figure active), which
-    -- the rules themselves make: a note for the tactics session.
-    if err=='a choice is pending with no one active' and s.pending and s.pending.kind=='endOfRound' then err = nil end
     if err then error('after '..c.key..': '..err) end
   end
   return not m.over
@@ -354,7 +381,7 @@ function M.play(m, limit)
   end
   local s = m.s
   local terminals, heroesWounded, defeated = 0, 0, 0
-  for id,o in pairs(m.objects) do if o.kind~='door' and s.figures[id].alive then terminals = terminals+1 end end
+  for id,o in pairs(m.objects) do if o.kind~='door' and s.objects[id] and s.objects[id].alive then terminals = terminals+1 end end
   for _,id in ipairs(s.order) do
     local f = s.figures[id]
     if T.isHero(f) and (f.wounded or not f.alive) then heroesWounded = heroesWounded+1 end
@@ -363,5 +390,6 @@ function M.play(m, limit)
   return {winner=m.winner, ending=m.ending, rounds=m.endRound or s.round, stalled=m.stalled, steps=m.steps,
     choices=m.stats.choices, time=m.stats.time, slowest=m.stats.slowest, questions=m.questions, chosen=m.chosen,
     objectsLeft=terminals, heroesWounded=heroesWounded, imperialDefeated=defeated, threatSpent=m.stats.threatSpent,
-    refused=m.stats.refused, seed=m.seed}
+    refused=m.stats.refused, seed=m.seed, proposals=m.stats.proposals, declined=m.stats.declined, waits=m.stats.waits,
+    byController=m.stats.byController}
 end

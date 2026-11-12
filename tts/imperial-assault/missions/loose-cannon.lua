@@ -11,8 +11,9 @@
 -- The AT-ST is a Rebel figure in this mission, so it never counts. Sure: medium (a reading of the rules; neither the
 -- guide nor the FAQ says it in so many words).
 --
--- Open doubt: whether Mak counts towards "every hero wounded" while his figure is off the map driving the walker.
--- Buddy reports heroesWounded only when every hero on the map is wounded and Mak is not on it; ask The User.
+-- The User's ruling (12 November 2026): Mak takes no damage while he drives the walker, so he is not wounded and
+-- "every hero wounded" cannot hold while he is aboard. Once the walker falls he suffers its 10 damage; if that wounds
+-- him, he counts like any other hero. The makOut flag keeps the Empire's ending shut until then.
 IAMissions = IAMissions or {}
 IAMissions['loose-cannon'] = {
   id = 'loose-cannon', name = 'Loose Cannon', campaign = 'core', kind = 'side mission (red)',
@@ -36,6 +37,8 @@ IAMissions['loose-cannon'] = {
   },
 
   setup = {
+    -- At setup the AT-ST joins the Rebels under Mak's control (IAMission.start).
+    effects = {{kind='switchSide', to='rebel', group='atst', controller='mak', text='The AT-ST is a Rebel figure, activated by Mak\'s player.'}},
     threat = 0, round = 1,
     threatLevel = 2,          -- the earliest side-mission slot's; the campaign log gives the real one (IAMission.new opts.threatLevel)
     threatGain = {threatLevel=2}, optionalDeployment = true,
@@ -53,6 +56,8 @@ IAMissions['loose-cannon'] = {
     },
   },
 
+  flags = {makOut=false},     -- Mak is inside the walker until it falls
+
   -- The initial AT-ST group, under Mak's control on the Rebel side.
   figures = {
     {id='walker', name='AT-ST', unit='atst', side='rebel', mods={health={threatLevel=1}},
@@ -63,20 +68,14 @@ IAMissions['loose-cannon'] = {
     {id='mak-drives', text='Mak\'s figure is not deployed and never activates. Each time Mak would activate, his player readies the AT-ST and activates it instead.'},
     {id='walker-health', kind='modify', figure='walker', mods={health={threatLevel=1}},
       text='The AT-ST has extra health equal to the threat level.'},
-    -- FORMAT GAP: maps do not mark interior spaces, so this exemption from the Massive keyword is text only.
-    {id='walker-in-hangar', text='The AT-ST may enter and stand in the Hangar\'s spaces, although it is Massive and they are interior.'},
-    -- FORMAT GAP: no rule kind or map field for a printed wall that blocks nothing; the grid leaves it out instead.
+    {id='walker-in-hangar', kind='massiveIndoors', figure='atst', area='hangar', text='The AT-ST may enter and stand in the Hangar\'s spaces, although it is Massive and they are interior.'},
+    -- A printed wall that blocks nothing is left out of the grid (maps/FORMAT.md); this rule says why.
     {id='wall-ignored', text='The wall between the Hangar and the Testing Grounds blocks neither movement nor line of sight. The grid leaves it out.'},
     {id='no-threat-gain', kind='threatCap', active=false,
       text='After Strategic Withdrawal, threat does not rise for the rest of the mission.'},
   },
 
   events = {
-    -- FORMAT GAP: setup has no effects list, so the walker's change of side is handed back at the start of round 1,
-    -- before anyone activates.
-    {id='mak-takes-the-walker', when={on='startOfRound', round=1},
-      text='Before the first activation the AT-ST joins the Rebels under Mak\'s control.',
-      effects={{kind='switchSide', to='rebel', group='atst', controller='mak', text='The AT-ST is a Rebel figure, activated by Mak\'s player.'}}},
     {id='chaos', when={on='endOfRound', round=1},
       text='At the end of round 1 the reserved E-Web Engineer arrives.',
       effects={{kind='deploy', group='eweb', to={points={'green-nw', 'green-south', 'green-se'}, choice='imperial'},
@@ -89,6 +88,7 @@ IAMissions['loose-cannon'] = {
       effects={
         {kind='place', figure='mak', to={near='walker'}, text='Place Mak in one of the squares the AT-ST stood on.'},
         {kind='damage', amount=10, target='mak', text='Mak suffers 10 damage.'},
+        {kind='setFlag', flag='makOut', text='Mak is out of the walker and now counts towards every hero wounded.'},
         {kind='choose', by='imperial', options={
           {id='champion-strikes', text='The Royal Guard Champion may move once and attack once.',
             effects={{kind='interrupt', figure='royalGuardChampion', actions={'move', 'attack'}}}},
@@ -101,12 +101,12 @@ IAMissions['loose-cannon'] = {
   },
 
   endings = {
-    -- FORMAT GAP: there is no fact for "every Imperial figure is defeated" (as heroesWounded is for the heroes). Buddy
-    -- reports the defeat of the last Imperial figure on the map with group='all'; a dedicated fact would be cleaner.
-    {id='facility-cleared', winner='rebel', when={on='defeated', match={side='imperial', group='all'}},
+    -- Buddy reports allDefeated for the Empire when no Imperial figure is left on the map.
+    {id='facility-cleared', winner='rebel', when={on='allDefeated', match={side='imperial'}},
       text='No Imperial figure is left on the map: the Rebels win.',
       effects={{kind='rewardCard', card='Shadow Suit', hero='mak'}}},
-    {id='mak-dragged-off', winner='imperial', when={any={{on='endOfRound', round=7}, {on='heroesWounded'}}},
+    {id='mak-dragged-off', winner='imperial',
+      when={any={{on='endOfRound', round=7}, {on='heroesWounded', ['if']={flag='makOut'}}}},
       text='Round 7 ends, or every hero is wounded: the Empire wins.',
       effects={{kind='influence', amount=2}}},
   },

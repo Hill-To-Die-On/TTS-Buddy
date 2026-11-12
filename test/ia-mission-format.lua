@@ -2,7 +2,8 @@
 -- small made-up mission: repeating events, matched and counted facts, damage totals, counters, flags, tokens, doors,
 -- points, rules switched on and off, forced events, choices used once, endings that tie, scored endings, amounts
 -- scaled by threat level or counters, and the checker's refusals.
-for _,f in ipairs({'dice','units'}) do dofile('tts/imperial-assault/tactics/'..f..'.lua') end
+dofile('tts/imperial-assault/maps/map.lua')
+for _,f in ipairs({'dice','units','map','sight','rules'}) do dofile('tts/imperial-assault/tactics/'..f..'.lua') end
 dofile('tts/imperial-assault/missions/mission.lua')
 local M, T = IAMission, IATactics
 local function eq(a,b,label) if a~=b then error((label or 'value')..': '..tostring(a)..' ~= '..tostring(b), 2) end end
@@ -189,6 +190,128 @@ do -- several groups of one unit start on the map; amounts by the number of hero
   local f = copy(base); f.figures[1].unit = nil
   yes(M.validate(f, T.UNITS), 'a mission figure with neither a unit nor numbers')
   f.figures[1].stats = {health=8, speed=2, defence={'white'}}; eq(M.validate(f, T.UNITS), nil, 'its own numbers will do')
+end
+
+do -- the facts added for the side missions, and amounts taken from the fact or from a roll
+  local f = copy(base)
+  f.counters.strength = 0
+  f.events = {
+    {id='push', text='Successes on the cannon add up.', when={on='interacted', match={target='terminal-1'}}, repeating=true,
+      effects={{kind='addCounter', counter='strength', by={fact='successes'}}}},
+    {id='szark-acts', text='Szark activates.', when={on='activationStarted', match={named='szark'}}, repeating=true,
+      effects={{kind='heal', amount={threatLevel=1}, target='szark'}}},
+    {id='door-burns', text='A door attack resolves.', when={on='doorAttacked', door='door-a'}, repeating=true,
+      effects={{kind='damage', amount=2, target='attacker'}}},
+    {id='blast', text='A blast.', when={on='endOfRound', round=1},
+      effects={{kind='roll', dice={'red', 'red'}, effects={{kind='damage', amount={rolled='damage'}, within=2}}}}},
+  }
+  f.endings[3] = {id='caches', winner='imperial', text='Every Rebel figure gone.', when={on='allDefeated', match={side='rebel'}}, effects={}}
+  eq(M.validate(f, T.UNITS), nil)
+  local ms = M.new(f)
+  M.notify(ms, {on='interacted', target='terminal-1', successes=1, round=1})
+  M.notify(ms, {on='interacted', target='terminal-1', successes=2, round=2}); eq(ms.counters.strength, 3, 'successes add up from the facts')
+  eq(ids(M.notify(ms, {on='activationStarted', named='szark', round=2}).events), 'szark-acts')
+  eq(ids(M.notify(ms, {on='doorAttacked', door='door-a', round=2}).events), 'door-burns')
+  local roll = f.events[4].effects[1].effects[1]
+  eq(M.amount(ms, roll.amount, {rolled={damage=3}}), 3, 'damage equal to the damage rolled, worked out once rolled')
+  eq(M.amount(ms, roll.amount), nil, 'and unknown before')
+  eq(M.notify(ms, {on='allDefeated', side='rebel', round=3}).ending.id, 'caches')
+end
+
+do -- a counter held to a range; doors destroyed stay gone unless an effect restores them
+  local f = copy(base)
+  f.counters.claimed = {start=0, max=12}
+  f.events = {{id='claim', text='Claim tokens.', when={on='endOfRound'}, repeating=true, effects={{kind='addCounter', counter='claimed', by=5}}},
+    {id='shut', text='Shut the doors.', when={on='doorClosed', door='door-a'}, effects={{kind='closeAllDoors'}}},
+    {id='rebuild', text='Rebuild them.', when={on='doorClosed', door='door-b'}, effects={{kind='closeAllDoors', restore=true}}}}
+  eq(M.validate(f, T.UNITS), nil)
+  local ms = M.new(f)
+  for r=1,3 do M.notify(ms, {on='endOfRound', round=r}) end
+  eq(ms.counters.claimed, 12, 'never past the twelve in the supply')
+  M.notify(ms, {on='destroyed', object='door-b', round=3}); yes(ms.doors['door-b'].destroyed)
+  M.notify(ms, {on='doorClosed', door='door-a', round=3})
+  yes(ms.doors['door-b'].open, 'a destroyed door stays gone when the doors shut')
+  M.notify(ms, {on='doorClosed', door='door-b', round=4})
+  no(ms.doors['door-b'].open, 'and comes back when the effect restores it'); no(ms.doors['door-b'].destroyed)
+end
+
+do -- setup: effects, tokens dealt over marked spaces or under figures, heroes and mission figures starting apart
+  local grid = {id='fixture-grid', how='test', sure='high', trust='drafted',
+    rows={'......', '......', '......', '......'}, points={{kind='entrance', at='1,1'}, {kind='deployment', id='green', at='6,4'}, {kind='deployment', id='red', at='6,1'}},
+    areas={garage={'5,3', '6,3', '5,4', '6,4'}}}
+  local f = copy(base)
+  f.map.grid = 'fixture-grid'; f.map.objects = {}
+  f.map.points = {{id='green', kind='deployment', at='6,4'}, {id='red', kind='deployment', at='6,1', active=false}}
+  f.tokens = {{id='tok-red', kind='mission', colour='red', side='neutral', facedown=true}, {id='tok-blue', kind='mission', colour='blue', side='neutral', facedown=true},
+    {id='secret', kind='mission', colour='yellow', side='neutral', facedown=true}, {id='decoy', kind='mission', colour='red', side='neutral', facedown=true}}
+  f.events = {}; f.rules = {}
+  f.endings = {{id='a', winner='rebel', text='A.', when={on='endOfRound', round=9}, effects={}}, {id='b', winner='imperial', text='B.', when={on='heroesWounded'}, effects={}}}
+  f.figures = {{id='luke', name='Luke Skywalker', unit='fenn', side='rebel', at='2,2', start=true}}
+  f.setup.heroStarts = {jyn='3,3'}
+  f.setup.deal = {{tokens={'tok-red', 'tok-blue'}, spaces={'4,1', '4,2'}, random=true}, {tokens={'secret', 'decoy'}, under={'stormtrooper', 'officer'}, by='imperial'}}
+  f.setup.effects = {{kind='deploy', group='officer', to={point='green'}}, {kind='activatePoint', point='red'}}
+  eq(M.validate(f, T.UNITS, grid), nil, 'a sound setup')
+  local ms = M.new(f)
+  local out = M.start(ms, {random=function(n) return 1 end})
+  eq(kinds(out.effects), 'deploy activatePoint'); yes(ms.points.red, 'setup effects apply to the state')
+  eq(out.dealt['tok-red'], '4,2'); eq(out.dealt['tok-blue'], '4,1', 'dealt at random (here, shuffled by the script)')
+  eq(ms.tokens['tok-red'].at, '4,2'); yes(ms.tokens.secret.holder and ms.tokens.decoy.holder, 'each hidden token has a holder')
+  local function bad(change, label) local b = copy(f); change(b); yes(M.validate(b, T.UNITS, grid), label) end
+  bad(function(b) b.setup.deal[1].spaces = {'4,1'} end, 'a token for every space')
+  bad(function(b) b.setup.deal[1].tokens = {'tok-red', 'nonesuch'} end, 'a dealt token that does not exist')
+  bad(function(b) b.setup.deal[1].spaces = {'4,1', '9,9'} end, 'a space off the grid')
+  bad(function(b) b.setup.heroStarts.jyn = '9,9' end, 'a hero starting off the grid')
+  bad(function(b) b.figures[1].at = '9,9' end, 'a mission figure starting off the grid')
+  bad(function(b) b.setup.effects[1] = {kind='deploy', group='atst', to={point='green'}} end, 'a setup deploy of a group that is not reserved')
+  bad(function(b) b.setup.effects[1].to = {each=true, point='green'} end, 'each needs a list of points')
+end
+
+do -- figures predicates read the tactics state: who is near whom, how many stand in an area, healthy or not
+  local grid = {id='yard-grid', how='test', sure='high', trust='drafted',
+    rows={'........', '........', '........', '........'}, points={{kind='entrance', at='1,1'}, {kind='terminal', id='terminal-1', at='8,4'}},
+    areas={garage={'6,1', '7,1', '8,1', '6,2', '7,2', '8,2'}}}
+  local f = copy(base)
+  f.map.grid = 'yard-grid'; f.map.objects = {{id='terminal-1', kind='terminal', at='8,4'}}
+  f.map.points = {}
+  f.events = {{id='close-to-fenn', text='The carrier is near Fenn.', when={on='tokenTaken', ['if']={any={{figures={self=true, near={target='fenn', spaces=3}}}, {figures={self=true, figure='fenn'}}}}}, effects={}}}
+  f.rules = {{id='disable', kind='interact', target='terminal-1', by='imperial', unless={figures={side='rebel', healthy=true, near={target='target', spaces=2}}}, text='Unless a healthy Rebel is near.'}}
+  f.endings = {{id='garage-clear', winner='rebel', text='Few Imperials in the garage.', when={on='escaped', ['if']={figures={side='imperial', area='garage'}, atMost=2}}, effects={}},
+    {id='b', winner='imperial', text='B.', when={on='heroesWounded'}, effects={}}}
+  eq(M.validate(f, T.UNITS, grid), nil)
+  local s = T.new{map=grid, figures={{id='fenn', side='rebel', unit='fenn', at={1,4}}, {id='gaarkhan', side='rebel', unit='gaarkhan', at={4,4}},
+    {id='diala', side='rebel', unit='diala', at={7,4}}, {id='st-1', side='imperial', unit='stormtrooper', at={6,1}},
+    {id='st-2', side='imperial', unit='stormtrooper', at={7,2}}, {id='st-3', side='imperial', unit='stormtrooper', at={8,2}}}}
+  local ms = M.new(f, {grid=grid})
+  eq(M.holds(ms, {figures={side='imperial'}}), false, 'nothing is known of the table until it is attached')
+  M.attach(ms, s, grid)
+  eq(M.countFigures(ms, {side='imperial', area='garage'}), 3); eq(M.countFigures(ms, {side='rebel', near={target='fenn', spaces=3}}), 2, 'Fenn and Gaarkhan')
+  eq(ids(M.notify(ms, {on='tokenTaken', figure='gaarkhan', round=1}).events), 'close-to-fenn', 'Gaarkhan is within 3 of Fenn')
+  local ms2 = M.new(f, {grid=grid}); M.attach(ms2, s, grid)
+  eq(ids(M.notify(ms2, {on='tokenTaken', figure='diala', round=1}).events), '', 'Diala is not')
+  eq(M.countFigures(ms, {side='rebel', healthy=true, near={target='terminal-1', spaces=2}}), 1, 'Diala guards the terminal')
+  yes(M.holds(ms, f.rules[1].unless, {target='terminal-1'}), 'so the Imperial player may not disable it')
+  s.figures.diala.wounded = true
+  no(M.holds(ms, f.rules[1].unless, {target='terminal-1'}), 'a wounded hero does not count as healthy')
+  eq(M.notify(ms, {on='escaped', figure='fenn', round=2}).ending, nil, 'three Imperials in the garage')
+  s.figures['st-3'].alive = false
+  eq(M.notify(ms, {on='escaped', figure='fenn', round=2}).ending.id, 'garage-clear', 'two is few enough')
+end
+
+do -- rule fields the side missions use are checked
+  local function bad(change, label) local b = copy(base); change(b); yes(M.validate(b, T.UNITS), label) end
+  local function good(change, label) local b = copy(base); change(b); eq(M.validate(b, T.UNITS), nil, label) end
+  good(function(b) b.rules[3] = {id='esc', kind='escape', via='entrance', carrying='secret', text='Escape with it.'} end, 'carrying a token')
+  bad(function(b) b.rules[3] = {id='esc', kind='escape', via='entrance', carrying='nonesuch', text='Escape with it.'} end, 'carrying a token that does not exist')
+  good(function(b) b.rules[3] = {id='t', kind='interact', target='terminal-1', opens={['terminal-1']='door-a'}, text='Opens a door.'} end, 'a terminal that opens a door')
+  bad(function(b) b.rules[3] = {id='t', kind='interact', target='terminal-1', opens='door-z', text='Opens a door.'} end, 'opening a door that does not exist')
+  bad(function(b) b.rules[3] = {id='t', kind='interact', target='terminal-1', unless={weather='rain'}, text='Unless.'} end, 'an unless that is no predicate')
+  good(function(b) b.rules[3] = {id='c', kind='attackable', target='cache', health=4, defencePer={die='black', per='adjacent rebel'}, text='Caches.'} end, 'defence per adjacent Rebel')
+  bad(function(b) b.rules[3] = {id='c', kind='attackable', target='cache', health=4, defencePer={die='purple', per='x'}, text='Caches.'} end, 'a defence die that does not exist')
+  good(function(b) b.rules[3] = {id='d', kind='attackable', target='door-a', health=8, defence={}, block=5, text='Fixed block.'} end, 'a fixed block')
+  good(function(b) b.rules[3] = {id='l', kind='locked', to='all', doors={'door-a'}, except={carrier='secret'}, allow={['door-a']={carrier='secret'}}, text='Keycard.'} end, 'the carrier of a token may pass')
+  bad(function(b) b.rules[3] = {id='l', kind='locked', to='all', except={carrier='nonesuch'}, text='Keycard.'} end, 'a carrier of a token that does not exist')
+  good(function(b) b.rules[3] = {id='l2', kind='locked', to='all', except='han', allow={['door-a']='han'}, text='Han only.'} end, 'one named figure may pass')
+  bad(function(b) b.rules[3] = {id='l3', kind='locked', to='all', allow={['door-a']=7}, text='Seven.'} end, 'an allow value that means nothing')
 end
 
 print('Imperial Assault mission format tests passed')

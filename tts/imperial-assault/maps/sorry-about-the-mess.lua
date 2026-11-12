@@ -9,6 +9,9 @@
 -- corner (blocking), and a sandy ledge inside the door edged on two sides by a dotted red line, with steps beside it.
 -- The dotted line is read as impassable edges, so a figure coming through the door climbs the steps to get in.
 --
+-- Cross-checked on 12 November 2026: the file drawn over the scan, and the darkness across every internal edge measured
+-- (a straight seam reads like the board edge, a jigsaw seam or open floor lighter). It agreed square by square.
+--
 -- North is the top of the guide's map. The mod's own model of this mission has not been lined up: see alignment.
 local function block(x1, y1, x2, y2, skip)
   local out = {}
@@ -18,7 +21,7 @@ end
 
 IAMap.define{
   id = 'sorry-about-the-mess', name = 'Sorry About the Mess', mission = 'sorry-about-the-mess',
-  trust = 'drafted', sure = 'medium',
+  trust = 'drafted', sure = 'high',
   how = 'Campaign Guide mission map (The User\'s copy), gridded at about 101 pixels a square and read square by square on zoomed crops',
   source = 'Core Campaign Guide, page 12, read 12 November 2026',
   rows = {

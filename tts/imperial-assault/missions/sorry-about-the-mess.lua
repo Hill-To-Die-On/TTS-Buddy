@@ -41,9 +41,8 @@ IAMissions['sorry-about-the-mess'] = {
   },
 
   figures = {
-    -- FORMAT GAP: setup has no place for a Rebel ally the mission provides; Han's starting square is kept on his figure
-    -- (at) and as the grid's 'han-start' objective, and Buddy places him there after the heroes deploy.
-    {id='han', name='Han Solo', unit='han', side='rebel', at='16,5',
+    -- A Rebel ally the mission provides, on the map from the start at his own square (start, at).
+    {id='han', name='Han Solo', unit='han', side='rebel', at='16,5', start=true,
       text='Han Solo (Scoundrel), the elite card, controlled by the heroes for this mission.'},
     {id='gerrin', name='Gerrin', unit='officerElite', side='imperial', mods={health={threatLevel=2}},
       text='The reserved elite Imperial Officer, once Old Friends brings him in: extra health of twice the threat level.'},
@@ -52,9 +51,8 @@ IAMissions['sorry-about-the-mess'] = {
   rules = {
     {id='han-ally', kind='ally', figure='han', cost=0,
       text='The heroes control Han Solo as an ally. He costs no threat and gives the Imperial player no optional deployment.'},
-    -- FORMAT GAP: the tactics state's allow table cannot let one figure through a locked door, so the door is locked to
-    -- everyone there; when Han interacts with it, Buddy opens it and reports doorOpened.
-    {id='garage-door-locked', kind='locked', to='all', doors={'garage-door'}, except='han', allow={['garage-door']=false},
+    -- allow lets the tactics state open the door to Han alone.
+    {id='garage-door-locked', kind='locked', to='all', doors={'garage-door'}, except='han', allow={['garage-door']='han'},
       text='The Garage door is locked to every figure but Han Solo, who may open it as usual.'},
     {id='no-wounded-ending', text='Wounding every hero does not end this mission: it ends only when Gerrin or Han is defeated.'},
   },

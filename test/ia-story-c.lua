@@ -1,7 +1,6 @@
 -- Imperial Assault story missions, group c: Drawn In, Chain of Command and The Source (Core Campaign Guide pages 34
 -- to 39), each checked against its grid, set up in the tactics engine, and driven through every event and ending.
--- Groups whose unit is still pending in IATactics.UNITS (IAMission.PENDING_UNITS) cannot be built by the engine, so
--- the setup tests leave them out; so is The Source's captured officer, a neutral figure the engine has no side for.
+-- Every group is built with its own unit, except The Source's captured officer, a neutral figure the setup leaves out.
 dofile('tts/imperial-assault/maps/map.lua')
 for _,id in ipairs({'drawn-in', 'chain-of-command', 'the-source'}) do dofile('tts/imperial-assault/maps/'..id..'.lua') end
 for _,f in ipairs({'dice','units','map','sight','rules'}) do dofile('tts/imperial-assault/tactics/'..f..'.lua') end
@@ -17,11 +16,9 @@ local function ids(xs) local o = {} for i,x in ipairs(xs or {}) do o[i] = x.id e
 local function kinds(xs) local o = {} for i,x in ipairs(xs or {}) do o[i] = x.kind end return list(o) end
 local function find(xs, kind) for _,x in ipairs(xs or {}) do if x.kind==kind then return x end end end
 local function count(xs, kind) local n = 0 for _,x in ipairs(xs or {}) do if x.kind==kind then n = n+1 end end return n end
-local pending = {}
-for _,u in ipairs(M.PENDING_UNITS) do pending[u] = true end
 
 -- Builds the tactics state for a mission: one hero at the entrance, and every initial group at its starting squares
--- (extra lists groups of a unit that appears twice), leaving out pending units and the units named in skip.
+-- (extra lists groups of a unit that appears twice), leaving out the units named in skip.
 local function engine(m, grid, extra, skip, allow)
   local entrance
   for _,p in ipairs(grid.points) do if p.kind=='entrance' then entrance = p.at end end
@@ -34,7 +31,8 @@ local function engine(m, grid, extra, skip, allow)
   end
   local seen = {}
   for _,unit in ipairs(m.setup.initial) do
-    if not pending[unit] and not (skip or {})[unit] and not seen[unit] then
+    assert(T.UNITS[unit], unit..' is a unit of the roster')
+    if not (skip or {})[unit] and not seen[unit] then
       seen[unit] = true
       yes(m.setup.positions[unit], unit..' has starting squares')
       for gi,squares in ipairs(IAMission.positionGroups(m.setup.positions[unit])) do add(gi==1 and unit or unit..'-'..gi, unit, squares) end
@@ -70,12 +68,13 @@ do -- checked against its grid
   eq(#M.squaresFor(D, {points={'green-1', 'green-2', 'green-3', 'green-4'}}, DG), 4)
 end
 
-do -- set up in the tactics engine (the Royal Guard Champion is pending, and reserved anyway)
+do -- set up in the tactics engine; the Royal Guard Champion is reserved, and Arrival brings him
   local s = engine(D, DG)
   eq(T.check(s), nil, 'a legal starting position')
   eq(s.figures['stormtrooper-2-3'].x, 7); eq(s.figures['stormtrooper-2-3'].y, 6, 'the second Stormtrooper group')
   eq(s.figures['eweb-1'].x, 6); eq(s.figures['officerElite-1'].y, 14)
   yes(T.deploy(s, {id='reinforce', unit='stormtrooper', point='green-3', ready=true}), 'a group can deploy at a green point')
+  yes(T.deploy(s, {id='champion', unit='royalGuardChampion', point='green-1', ready=true}), 'Arrival: the Royal Guard Champion')
 end
 
 do -- Subdue every round; Arrival at the second station; Raise the Alarms at round 5 and 3 threat a round after
@@ -145,7 +144,7 @@ local C, CG = IAMissions['chain-of-command'], IAMap.maps['chain-of-command']
 do -- checked against its grid
   eq(M.validate(C, T.UNITS), nil, 'Chain of Command is a valid mission')
   eq(M.validate(C, T.UNITS, CG), nil, 'Chain of Command agrees with its grid')
-  eq(list(C.setup.reserved), 'weiss'); eq(M.unitIds(T.UNITS).weiss, true)
+  eq(list(C.setup.reserved), 'weiss'); yes(T.UNITS.weiss, 'General Weiss is in the roster')
   eq(C.setup.open, 2); eq(list(C.setup.openExclude), 'hunter')
   local r = M.rule(C, 'open-door'); eq(r.by, 'rebel', 'FAQ: any Rebel figure'); eq(r.test.successes, 2, 'two successes, Strength or Tech')
   eq(M.rule(C, 'door-locked').to, 'rebel')
@@ -158,9 +157,9 @@ do -- set up in the tactics engine; the AT-ST's footprint is the shaft, which on
   local s = engine(C, CG)
   eq(T.check(s), nil, 'a legal starting position')
   eq(s.figures['officerElite-1'].x, 2, 'Weiss in the Operations Room')
-  -- General Weiss's unit is pending; the Core AT-ST stands in for its base on the red points.
-  T.addGroup(s, {id='walker', side='imperial', unit='atst', figures={{id='walker-1', at={8, 7}}}})
-  eq(T.check(s), nil, 'a Massive 2 by 2 base fits the four red points')
+  -- Vulnerable: General Weiss's walker on the four red points.
+  T.addGroup(s, {id='walker', side='imperial', unit='weiss', figures={{id='walker-1', at={8, 7}}}})
+  eq(T.check(s), nil, 'Weiss\'s Massive 2 by 2 base fits the four red points')
 end
 
 do -- Vulnerable at the end of round 2, Invulnerable when Weiss boards, terminals raising threat
@@ -214,7 +213,7 @@ do -- checked against its grid
   yes(ms.points.green); no(ms.points.yellow); no(ms.points.red)
 end
 
-do -- set up in the tactics engine (the elite Nexu is pending; the captured officer is neutral)
+do -- set up in the tactics engine (the captured officer is neutral, so left out)
   local s = engine(S, SG, nil, {officerElite=true}, M.rule(S, 'doors-locked').allow)
   eq(T.check(s), nil, 'a legal starting position')
   eq(s.allow['security-door'], false, 'the doors are locked to Imperial figures too')

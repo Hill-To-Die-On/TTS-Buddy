@@ -106,7 +106,7 @@ IAMissions['desperate-hour'] = {
           text='The reserved Elite E-Web Engineer deploys at a red point.'},
         {kind='deploy', group='trandoshanElite', to={points={'red-1', 'red-2'}, choice='imperial'},
           text='The reserved Elite Trandoshan Hunter deploys at a red point.'},
-        {kind='closeAllDoors', locked='all', text='Every door closes and locks, destroyed doors included.'},
+        {kind='closeAllDoors', locked='all', restore=true, text='Every door closes and locks, destroyed doors included.'},
         {kind='disableRule', rule='attack-hangar-doors'}, {kind='enableRule', rule='attack-doors'},
         {kind='enableRule', rule='weiss-health'}, {kind='enableRule', rule='weiss-acts-after-imperials'},
         {kind='activatePoint', point='red-1'}, {kind='activatePoint', point='red-2'},

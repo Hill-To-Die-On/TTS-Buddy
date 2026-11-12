@@ -29,7 +29,7 @@ do -- the mission against its grid, and its agenda card
 end
 
 do -- the rules
-  local c = M.rule(B, 'attack-caches'); eq(c.by, 'imperial'); eq(c.health.threatLevel, 2); eq(c.defencePer, 'adjacent rebel figure')
+  local c = M.rule(B, 'attack-caches'); eq(c.by, 'imperial'); eq(c.health.threatLevel, 2); eq(c.defencePer.die, 'black'); eq(c.defencePer.per, 'adjacent Rebel figure')
   local bar = M.rule(B, 'barricades'); eq(bar.as, 'impassable'); eq(#bar.tokens, 4)
   local d = M.rule(B, 'attack-doors'); eq(d.by, 'imperial'); eq(d.health, 5); eq(list(d.defence), 'black')
   eq(M.rule(B, 'door-no-block').side, 'rebel'); eq(M.rule(B, 'imperial-first').side, 'imperial')
@@ -39,16 +39,14 @@ do -- the rules
 end
 
 do -- the tactics engine sets it up; the Royal Guards deploy at a green point
-  local s, skipped = K.tactics(B, grid)
-  eq(list(skipped), '')
+  local s = K.tactics(B, grid)
   yes(T.deploy(s, {id='royalGuard', unit='royalGuard', point='green-south-west'})); eq(T.check(s), nil)
 end
 
 do -- the Royal Guards at the start; Leave No Survivors at the end of round 1; Artillery Support once in rounds 2 to 4
   local ms = M.new(B)
-  local out = M.notify(ms, {on='startOfRound', round=1})
-  eq(K.fired(out), 'royal-guard-arrives')
-  local g = out.events[1].effects[1]; eq(g.group, 'royalGuard'); eq(list(g.to.points), 'green-south-west green-south-east')
+  local out = M.start(ms)
+  local g = out.effects[1]; eq(g.kind, 'deploy'); eq(g.group, 'royalGuard'); eq(list(g.to.points), 'green-south-west green-south-east')
   out = M.notify(ms, {on='endOfRound', round=1})
   eq(K.fired(out), 'leave-no-survivors'); eq(out.events[1].effects[1].group, 'royalGuardChampion'); yes(ms.rules.champion)
   out = M.notify(ms, {on='endOfRound', round=2})

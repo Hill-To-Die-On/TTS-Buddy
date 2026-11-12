@@ -46,9 +46,8 @@ IAMissions.homecoming = {
   },
 
   figures = {
-    -- FORMAT GAP: setup has no place for a Rebel ally the mission provides; Luke's starting square is kept on his figure
-    -- (at) and as the grid's 'luke-start' objective, and Buddy places him there after the heroes deploy.
-    {id='luke', name='Luke Skywalker', unit='luke', side='rebel', at='10,4', mods={health={threatLevel=2}},
+    -- A Rebel ally the mission provides, on the map from the start at his own square (start, at).
+    {id='luke', name='Luke Skywalker', unit='luke', side='rebel', at='10,4', start=true, mods={health={threatLevel=2}},
       text='Luke Skywalker (Hero of the Rebellion), controlled by the heroes for this mission, with extra health of twice the threat level.'},
   },
 
@@ -60,14 +59,12 @@ IAMissions.homecoming = {
     {id='doors-locked', kind='locked', to='all', doors='all',
       allow={['west-door']=false, ['east-door']=false, ['south-door']=false},
       text='Every door is locked to every figure.'},
-    -- FORMAT GAP: the tactics state's allow table cannot keep the terminal to one figure; Buddy refuses any other
-    -- figure's interaction with it, and the open-doors event matches only Luke's.
-    {id='terminal', kind='interact', target='terminal-1', by='luke', actions=1,
+    -- allow names the one figure the tactics state lets use it.
+    {id='terminal', kind='interact', target='terminal-1', by='luke', actions=1, allow={['terminal-1']='luke'},
       text='Luke may interact with the terminal to open every door at once. No other figure may use it.'},
-    -- FORMAT GAP: no predicate counts the figures in an area, so the limit of two Imperial figures in the Garage is
-    -- kept here (imperialAtMost) for Buddy to check on the table before Luke may interact with the T-16. Buddy reports
-    -- the escape as an escaped fact for Luke.
-    {id='t16-escape', kind='escape', via='t16', by='luke', imperialAtMost=2, active=false,
+    -- if counts the Imperial figures in the Garage on the table (IAMission.attach). Buddy reports the escape as an
+    -- escaped fact for Luke.
+    {id='t16-escape', kind='escape', via='t16', by='luke', ['if']={figures={side='imperial', area='garage'}, atMost=2}, active=false,
       text='Once the Garage is open, Luke may interact with the T-16 (its four blocked squares) to escape, if there are 2 or fewer Imperial figures in the Garage.'},
     {id='no-wounded-ending', text='Wounding every hero does not end this mission: it ends when Luke escapes or is defeated, or at the end of round 6.'},
   },

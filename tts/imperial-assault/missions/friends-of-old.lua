@@ -25,8 +25,6 @@ IAMissions['friends-of-old'] = {
     grid = 'friends-of-old', -- IAMap.maps['friends-of-old']
     placement = nil,         -- no placement on the mod's table read yet
     areas = {},
-    -- FORMAT GAP: no field for tokens dealt at random over marked spaces; the spaces are listed here and in the grid.
-    tokenSpaces = {'4,2', '7,7', '10,12', '1,13'},
     objects = {
       {id='crate-1', kind='crate', at='9,3'}, {id='crate-2', kind='crate', at='5,4'},
       {id='crate-3', kind='crate', at='4,10'}, {id='crate-4', kind='crate', at='7,10'},
@@ -40,6 +38,8 @@ IAMissions['friends-of-old'] = {
   },
 
   setup = {
+    -- the four face-down tokens are dealt at random over the marked spaces (IAMission.start)
+    deal = {{tokens={'token-red', 'token-blue', 'token-green', 'token-yellow'}, spaces={'4,2', '7,7', '10,12', '1,13'}, random=true}},
     threat = 0, round = 1,
     threatLevel = 2,          -- the earliest side-mission slot's; the campaign log gives the real one (IAMission.new opts.threatLevel)
     threatGain = {threatLevel=2}, optionalDeployment = true,

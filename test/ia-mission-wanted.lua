@@ -42,8 +42,7 @@ do -- the rules
 end
 
 do -- the tactics engine sets it up behind locked doors
-  local s, skipped = K.tactics(W, grid)
-  eq(list(skipped), 'trandoshan', 'the Trandoshan Hunters wait for the tactics session')
+  local s = K.tactics(W, grid)
   eq(s.allow['office-door'], false); eq(s.allow['store-door'], false); eq(s.allow['exit-door'], false)
   yes(T.deploy(s, {id='reserve-probe', unit='probeDroid', point='yellow'}), 'the reserved Probe Droid at the yellow point')
   eq(T.check(s), nil)
