@@ -62,6 +62,7 @@ const suites = [
   ['test/ia-campaign-cards.lua', 'Imperial Assault campaign card tests passed'],
   ['test/ia-campaign-record.lua', 'Imperial Assault campaign record tests passed'],
   ['test/ia-campaign-run.lua', '60 seeded Imperial Assault campaigns passed'],
+  ['test/ia-campaign-format.lua', 'Imperial Assault campaign format tests passed'],
   ['test/ia-mission-vipers-den.lua', 'Imperial Assault Viper\'s Den tests passed'],
   ['test/ia-mission-a-simple-task.lua', 'Imperial Assault A Simple Task tests passed'],
   ['test/ia-mission-generous-donations.lua', 'Imperial Assault Generous Donations tests passed'],

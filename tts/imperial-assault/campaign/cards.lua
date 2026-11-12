@@ -246,8 +246,8 @@ IACampaignCards.core = {
     {mission='loose-cannon',    name='Loose Cannon',    deck='red', hero='mak',      reward='shadowSuit',        summary='Mak finishes the sabotage of an Imperial outpost he once failed.'},
     {mission='friends-of-old',  name='Friends of Old',  deck='red', hero='gideon',   reward='fearlessLeader',    summary='Gideon answers a call for help from his old SpecForce team.'},
     -- Green: reward an ally.
-    {mission='homecoming',          name='Homecoming',          deck='green', ally='lukeSkywalker', timePeriod={3, 4}, summary='Rescue Luke on Tatooine; he joins as an ally.'},
-    {mission='sorry-about-the-mess',name='Sorry About the Mess',deck='green', ally='hanSolo',       timePeriod={2, 4}, summary='Back Han Solo on a Corellian job; he joins as an ally.'},
+    {mission='homecoming',          name='Homecoming',          deck='green', ally='luke', timePeriod={3, 4}, summary='Rescue Luke on Tatooine; he joins as an ally.'},
+    {mission='sorry-about-the-mess',name='Sorry About the Mess',deck='green', ally='han',       timePeriod={2, 4}, summary='Back Han Solo on a Corellian job; he joins as an ally.'},
     {mission='the-spice-job',       name='The Spice Job',       deck='green', ally='chewbacca',     timePeriod={2, 7}, summary='Run Chewbacca\'s errand on Nar Shaddaa; he joins as an ally.'},
     {mission='target-of-opportunity',name='Target of Opportunity',deck='green', ally='rebelSaboteur', summary='Help a pair of saboteurs hit an Imperial facility; a Rebel Saboteur joins as an ally.'},
     -- Grey: no hero or ally.
