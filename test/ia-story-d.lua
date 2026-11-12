@@ -124,6 +124,7 @@ do -- the door chain, in order, to Vader's defeat
   eq(ids(out.events), 'end-of-the-line')
   fx = out.events[1].effects
   eq(fx[1].group, 'vader'); eq(fx[1].to.point, 'red')
+  eq(fx[#fx].kind, 'revealEnding'); eq(fx[#fx].ending, 'vader-defeated', 'the mission now ends when he falls')
   eq(ms.doors['first-door'].open, false); eq(ms.doors['second-door'].open, false, 'the first and second doors shut again')
   eq(ms.doors['first-door'].locked, 'all')
   yes(ms.rules['vader-health'] and ms.rules['vader-acts-after-heroes'] and ms.rules['vader-immune'] and ms.rules['vader-block'], 'Vader\'s rules apply')

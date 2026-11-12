@@ -86,7 +86,7 @@ IAMissions.wanted = {
         {kind='activatePoint', point='red'},
         {kind='enableRule', rule='terminal-exit'}, {kind='enableRule', rule='barricades'},
         {kind='enableRule', rule='attack-barricades'}, {kind='enableRule', rule='depart'},
-      }},
+        {kind='revealEnding', ending='departed'}}},
     {id='exit-opened', repeating=true,
       when={on='interacted', match={target='terminal', result='pass'}, ['if']={fired='hunted-down'}},
       text='A hero at the terminal opens the exit door.',
@@ -97,7 +97,7 @@ IAMissions.wanted = {
   },
 
   endings = {
-    {id='departed', winner='rebel', when={on='heroesAt', match={target='exit'}, ['if']={fired='hunted-down'}},
+    {id='departed', hidden=true, winner='rebel', when={on='heroesAt', match={target='exit'}, ['if']={fired='hunted-down'}},
       text='Every hero is on or next to the exit: the heroes depart and the Rebels win.',
       effects={}},  -- the guide prints no reward for this ending
     {id='hunted', winner='imperial', when={any={{on='endOfRound', round=6}, {on='heroesWounded'}}},

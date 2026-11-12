@@ -59,7 +59,7 @@ do -- the mission against the format and the grid
   local term = M.rule(H, 'terminal'); eq(term.kind, 'interact'); eq(term.target, 'terminal-1'); eq(term.by, 'luke')
   local esc = M.rule(H, 't16-escape'); eq(esc.kind, 'escape'); eq(esc.via, 't16'); eq(esc.by, 'luke'); eq(esc.active, false)
   eq(esc['if'].figures.area, 'garage'); eq(esc['if'].atMost, 2, 'two or fewer Imperial figures in the Garage')
-  eq(term.allow['terminal-1'], 'luke', 'only Luke may use the terminal')
+  eq(term.allow['terminal-1'].figures.luke, true, 'only Luke may use the terminal')
   yes(M.rule(H, 'no-wounded-ending'), 'wounding every hero does not end this mission')
   eq(#M.squaresFor(H, {area='garage'}, grid), 31, 'the Garage, less the T-16 and the blocking machine')
   eq(list(M.squaresFor(H, {area='t16'}, grid)), '6,6 7,6 6,7 7,7', 'the T-16\'s four squares')
@@ -92,7 +92,7 @@ do -- the doors: only Luke opens them, at the terminal; then the Dark Lord arriv
   eq(kinds(out.events[1].effects), 'openAllDoors')
   for _,d in ipairs(DOORS) do eq(ms.doors[d].open, true, d..' is open') end
   local fx = out.events[2].effects
-  eq(kinds(fx), 'deploy deploy enableRule')
+  eq(kinds(fx), 'deploy deploy enableRule revealEnding')
   eq(fx[1].group, 'vader'); eq(fx[1].to.point, 'red')
   eq(fx[2].group, 'stormtrooper'); eq(fx[2].to.area, 'garage')
   eq(fx[3].rule, 't16-escape'); eq(ms.rules['t16-escape'], true)

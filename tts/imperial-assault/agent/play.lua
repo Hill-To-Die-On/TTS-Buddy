@@ -80,8 +80,9 @@ local function addObject(p, id, kind, x, y, rule, extra)
   local u = {name=kind=='door' and 'Door' or 'Terminal', side='imperial', object=true, health=rule.health, speed=0,
     defence={}, traits={'object'}, abilities={}, figures=1, door=kind=='door' or nil}
   for i,c in ipairs(rule.defence or {'black'}) do u.defence[i] = c end
+  u.block = rule.block  -- a fixed block, printed as a block with no die (Aftermath's terminals)
   T.addGroup(p.s, {id=id, side='imperial', unit=u, activations=0, figures={{id=id, at={x, y}}}})
-  p.objects[id] = {kind=kind, blockNext=rule.blockNextToImperial or 0}
+  p.objects[id] = {kind=kind, blockNext=rule.blockNextToImperial or 0, fixed=rule.block or 0}
   for k,v in pairs(extra or {}) do p.objects[id][k] = v end
 end
 
@@ -193,7 +194,7 @@ function P.check(p)
   return err
 end
 
--- A terminal next to an Imperial figure gets the mission's extra block.
+-- A terminal next to an Imperial figure gets the mission's extra block, on top of any fixed block.
 local function updateObjects(p)
   local s = p.s
   for id,o in pairs(p.objects) do
@@ -204,7 +205,7 @@ local function updateObjects(p)
         local g = s.figures[gid]
         if g.alive and g.side=='imperial' and not isObject(g) and T.adjacent(s, gid, id) then guarded = true break end
       end
-      f.unit.block = guarded and o.blockNext or 0
+      f.unit.block = (o.fixed or 0)+(guarded and o.blockNext or 0)
     end
   end
 end

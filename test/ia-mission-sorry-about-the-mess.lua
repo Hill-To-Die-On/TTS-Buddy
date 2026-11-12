@@ -74,7 +74,7 @@ do -- the tactics engine can set the mission up on its grid
   local s = T.new{map=IAMap.maps['sorry-about-the-mess'], mode='campaign', threat=S.setup.threat, threatLevel=S.setup.threatLevel,
     groups=groups, allow=M.rule(S, 'garage-door-locked').allow}
   eq(T.check(s), nil, 'a legal starting position')
-  eq(s.allow['garage-door'], 'han', 'the door opens to Han alone')
+  eq(s.allow['garage-door'].figures.han, true, 'the door opens to Han alone')
   yes(T.deploy(s, {id='eweb', unit='eweb', point='red', ready=true}), 'Old Friends: the E-Web at the red point')
   eq(s.figures['eweb-1'].x, 1); eq(s.figures['eweb-1'].y, 4)
   eq(T.check(s), nil)
@@ -98,7 +98,7 @@ do -- Old Friends: the door opens, Gerrin and the reserves arrive, Han fires, th
     local out = M.notify(ms, {on='doorOpened', door='garage-door', by='han', round=2})
     eq(ids(out.events), 'old-friends')
     local fx = out.events[1].effects
-    eq(kinds(fx), 'deploy threat optionalDeployment modify interrupt choose')
+    eq(kinds(fx), 'deploy threat optionalDeployment modify interrupt choose revealEnding')
     eq(fx[1].group, 'officerElite'); eq(fx[1].to.point, 'yellow'); eq(fx[1].named, 'gerrin')
     eq(M.amount(ms, fx[2].amount), 3, 'threat rises by the threat level')
     eq(fx[3].at, 'red', 'an optional deployment at the red point')

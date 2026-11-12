@@ -82,7 +82,7 @@ IAMissions['high-moon'] = {
           pass={{kind='interrupt', figure='jyn', actions={'attack'}, target='szark', text='Jyn interrupts to attack Szark.'}},
           fail={{kind='interrupt', figure='szark', actions={'attack'}, target='jyn', text='Szark interrupts to attack Jyn.'}}},
         {kind='enableRule', rule='szark-heal-activation', text='From now on Szark may be healed when he activates.'},
-      }},
+        {kind='revealEnding', ending='szark-defeated'}}},
     {id='szark-recovers', when={on='activationStarted', match={named='szark'}, ['if']={fired='gunfight'}}, repeating=true,
       text='Each time Szark activates, the Imperial player may pay for him to recover.',
       effects={
@@ -95,7 +95,7 @@ IAMissions['high-moon'] = {
   },
 
   endings = {
-    {id='szark-defeated', winner='rebel', when={on='defeated', match={named='szark'}},
+    {id='szark-defeated', hidden=true, winner='rebel', when={on='defeated', match={named='szark'}},
       text='Szark is defeated: the Rebels win.',
       effects={{kind='rewardCard', card='Peacemaker', hero='jyn'}}},
     {id='heroes-wounded', winner='imperial', when={on='heroesWounded'},

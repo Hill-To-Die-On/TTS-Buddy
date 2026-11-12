@@ -305,13 +305,50 @@ do -- rule fields the side missions use are checked
   good(function(b) b.rules[3] = {id='t', kind='interact', target='terminal-1', opens={['terminal-1']='door-a'}, text='Opens a door.'} end, 'a terminal that opens a door')
   bad(function(b) b.rules[3] = {id='t', kind='interact', target='terminal-1', opens='door-z', text='Opens a door.'} end, 'opening a door that does not exist')
   bad(function(b) b.rules[3] = {id='t', kind='interact', target='terminal-1', unless={weather='rain'}, text='Unless.'} end, 'an unless that is no predicate')
-  good(function(b) b.rules[3] = {id='c', kind='attackable', target='cache', health=4, defencePer={die='black', per='adjacent rebel'}, text='Caches.'} end, 'defence per adjacent Rebel')
-  bad(function(b) b.rules[3] = {id='c', kind='attackable', target='cache', health=4, defencePer={die='purple', per='x'}, text='Caches.'} end, 'a defence die that does not exist')
+  good(function(b) b.rules[3] = {id='c', kind='attackable', target='cache', health=4, defencePer={side='rebel', die='black'}, text='Caches.'} end, 'defence per adjacent Rebel')
+  bad(function(b) b.rules[3] = {id='c', kind='attackable', target='cache', health=4, defencePer={die='black', per='adjacent rebel'}, text='Caches.'} end, 'defencePer names the side, as the tactics read it')
+  bad(function(b) b.rules[3] = {id='c', kind='attackable', target='cache', health=4, defencePer={side='rebel', die='purple'}, text='Caches.'} end, 'a defence die that does not exist')
   good(function(b) b.rules[3] = {id='d', kind='attackable', target='door-a', health=8, defence={}, block=5, text='Fixed block.'} end, 'a fixed block')
   good(function(b) b.rules[3] = {id='l', kind='locked', to='all', doors={'door-a'}, except={carrier='secret'}, allow={['door-a']={carrier='secret'}}, text='Keycard.'} end, 'the carrier of a token may pass')
   bad(function(b) b.rules[3] = {id='l', kind='locked', to='all', except={carrier='nonesuch'}, text='Keycard.'} end, 'a carrier of a token that does not exist')
-  good(function(b) b.rules[3] = {id='l2', kind='locked', to='all', except='han', allow={['door-a']='han'}, text='Han only.'} end, 'one named figure may pass')
+  good(function(b) b.rules[3] = {id='l2', kind='locked', to='all', except='han', allow={['door-a']={figures={han=true}}}, text='Han only.'} end, 'one named figure may pass')
+  bad(function(b) b.rules[3] = {id='l2', kind='locked', to='all', allow={['door-a']='han'}, text='Han only.'} end, 'a bare figure id, which the tactics do not read')
+  good(function(b) b.rules[3] = {id='m', kind='modify', figure='han', bonus={target='door-a', surge=1}, text='A surge.'} end, 'an attack bonus against one target')
+  bad(function(b) b.rules[3] = {id='m', kind='modify', figure='han', bonus={surges=1, against='door-a'}, text='A surge.'} end, 'a bonus in names the tactics do not read')
   bad(function(b) b.rules[3] = {id='l3', kind='locked', to='all', allow={['door-a']=7}, text='Seven.'} end, 'an allow value that means nothing')
+end
+
+do -- an ending an event reveals is hidden until then: the checker wants its revealing event, the tracker reports it
+  local function hide(b) b.endings[2].hidden = true; table.insert(b.events[8].effects, {kind='revealEnding', ending='vader-down'}) end
+  local function bad(change, label) local b = copy(base); change(b); yes(M.validate(b, T.UNITS), label) end
+  local function good(change, label) local b = copy(base); change(b); eq(M.validate(b, T.UNITS), nil, label) end
+  good(hide, 'Vader beaten, revealed when he arrives')
+  bad(function(b) b.endings[2].hidden = true end, 'a hidden ending no event reveals')
+  bad(function(b) b.events[8].effects[2] = {kind='revealEnding', ending='time'} end, 'revealing an ending that is not hidden')
+  bad(function(b) hide(b); b.events[8].effects[2].ending = 'nonesuch' end, 'revealing an ending that does not exist')
+  bad(function(b) hide(b); b.endings[2].hidden = 'yes' end, 'hidden is true or left out')
+  good(function(b) hide(b); b.events[8].effects[2] = nil
+    b.events[6].effects[1].options[3].effects[2] = {kind='revealEnding', ending='vader-down'} end, 'revealed in a choice option')
+
+  local m = copy(base); hide(m)
+  local early = M.new(m)
+  eq(M.notify(early, {on='damaged', named='vader', amount=6, round=5}).ending, nil, 'not live before it is revealed')
+  local ms = M.new(m)
+  eq(ids(M.endings(ms)), 'rebels caches time held', 'the endings the table announces at the start')
+  local out = M.notify(ms, {on='endOfRound', round=6})
+  eq(ids(out.revealed), 'vader-down', 'the tracker reports the reveal'); eq(out.revealed[1].winner, 'rebel')
+  yes(out.revealed[1].text, 'with its text for the table')
+  eq(ids(M.endings(ms)), 'rebels vader-down caches time held', 'live from then on')
+  eq(M.notify(ms, {on='damaged', named='vader', amount=4, round=7}).ending, nil)
+  eq(M.notify(ms, {on='damaged', named='vader', amount=3, round=7}).ending.id, 'vader-down')
+end
+
+do -- a rule an event switches on starts switched off, so the table keeps it from the players until then
+  local function bad(change, label) local b = copy(base); change(b); yes(M.validate(b, T.UNITS), label) end
+  local function good(change, label) local b = copy(base); change(b); eq(M.validate(b, T.UNITS), nil, label) end
+  bad(function(b) b.rules[2].active = nil end, 'an event enables a rule that is on from the start')
+  good(function(b) b.rules[2].active = nil; table.insert(b.events[1].effects, {kind='disableRule', rule='artillery'}) end,
+    'a rule switched off and on again may start on')
 end
 
 print('Imperial Assault mission format tests passed')

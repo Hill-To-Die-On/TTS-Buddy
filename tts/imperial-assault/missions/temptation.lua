@@ -53,7 +53,7 @@ IAMissions.temptation = {
       text='Eight Rebel mission tokens in Diala\'s play area stand for her inner strength. Each status phase she discards one, then tests Insight and discards one more if she fails.'},
     -- allow opens the door to Diala alone.
     {id='chamber-door-locked', kind='locked', to='all', doors={'chamber-door'}, except='diala',
-      allow={['chamber-door']='diala'},
+      allow={['chamber-door']={figures={diala=true}}},
       text='The Holocron Chamber door is locked to every figure except Diala.'},
     {id='wounds-drain',
       text='When any hero is wounded, Diala discards one token for each activation token that hero has.'},
@@ -104,11 +104,11 @@ IAMissions.temptation = {
         {kind='activatePoint', point='red'},
         {kind='deploy', group='vader', to={point='red'}, text='The reserved Darth Vader deploys at the red point.'},
         {kind='enableRule', rule='vader-threshold'},
-      }},
+        {kind='revealEnding', ending='vader-falls'}}},
   },
 
   endings = {
-    {id='vader-falls', winner='rebel',
+    {id='vader-falls', hidden=true, winner='rebel',
       when={any={{on='damaged', match={target='vader'}, total={threatLevel=2}}, {on='defeated', match={unit='vader'}}}},
       text='Darth Vader has suffered twice the threat level in damage: the Rebels win.',
       effects={{kind='rewardCard', card='Shu Yen\'s Lightsaber', hero='diala'}}},
