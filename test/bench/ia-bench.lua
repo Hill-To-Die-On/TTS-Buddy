@@ -8,7 +8,8 @@ for _,f in ipairs(IABENCH_MAPS or {'aftermath.lua'}) do dofile(root..'tts/imperi
 for _,f in ipairs({'dice', 'units', 'map', 'sight', 'rules'}) do dofile(root..'tts/imperial-assault/tactics/'..f..'.lua') end
 dofile(root..'tts/imperial-assault/missions/mission.lua')
 for _,f in ipairs(IABENCH_MISSIONS or {'aftermath.lua'}) do dofile(root..'tts/imperial-assault/missions/'..f) end
-for _,f in ipairs({'eval', 'view', 'imperial', 'rebel', 'match'}) do dofile(root..'tts/imperial-assault/player/'..f..'.lua') end
+for _,f in ipairs({'cards', 'record', 'upgrades'}) do dofile(root..'tts/imperial-assault/campaign/'..f..'.lua') end
+for _,f in ipairs({'eval', 'view', 'imperial', 'rebel', 'match', 'campaign'}) do dofile(root..'tts/imperial-assault/player/'..f..'.lua') end
 
 local J = Workshop.json
 IABench = {}
@@ -40,4 +41,27 @@ function IABench.play(text)
     heroesWounded=result.heroesWounded, imperialDefeated=result.imperialDefeated, threatSpent=result.threatSpent,
     refused=result.refused, heroes=J.array(g.heroes or {}), proposals=result.proposals, declined=result.declined,
     waits=result.waits, byController=result.byController, unsupported=result.unsupported})
+end
+
+-- A whole Core campaign (IACampaignPlay): {seed, heroes, buddy, imperialClass, settings, rebelSettings, stepLimit}.
+function IABench.campaign(text)
+  local g = J.decode(text)
+  local settings, why = IAImperial.settings(g.settings or {})
+  if not settings then error(why) end
+  local rebel, why2 = IARebel.settings(g.rebelSettings or {})
+  if not rebel then error(why2) end
+  local t0 = os.clock and os.clock() or 0
+  local ok, out = pcall(function()
+    local cp = IACampaignPlay.new{seed=g.seed, heroes=g.heroes, buddy=g.buddy, imperialClass=g.imperialClass,
+      settings=settings, rebelSettings=rebel, stepLimit=g.stepLimit, rebelStory=g.rebelStory}
+    return IACampaignPlay.play(cp)
+  end)
+  if not ok then return J.encode({seed=g.seed, heroes=J.array(g.heroes or {}), error=tostring(out)}) end
+  out.seconds = (os.clock and os.clock() or 0)-t0
+  out.heroes = J.array(out.heroes or {})
+  out.played = J.array(out.played or {})
+  out.failures = J.array(out.failures or {})
+  out.results = J.array(out.results or {})
+  out.winner = out.winner or J.null
+  return J.encode(out)
 end

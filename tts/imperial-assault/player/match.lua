@@ -3,7 +3,7 @@
 -- benchmarks; the live table agent runs the same steps against the table.
 --
 -- IAMatch.new{mission=, heroes={'fenn', ...}, activations=, seed=, random=, settings=, rebelSettings=, rebels=, ask=,
---   accept=, check=}
+--   accept=, check=, threatLevel=, heroCards={hero={card, ...}}, imperialCards={...}, attachments={[card]=unitId}}
 --   Sets the mission up: its initial groups where the mission map shows them, each hero on the free square nearest the
 --   entrance, every object a mission rule lets figures attack (IATactics.addObject), and the mission's door locks.
 --   rebels, if given, splits the heroes between Rebel players: {{id=, kind='buddy'|'person'|'script', heroes={...},
@@ -160,7 +160,7 @@ function M.new(o)
     m.cards[gid] = {unit=unit, group=gid}; m.cardOrder[#m.cardOrder+1] = gid
   end
   m.s = T.new{map=grid, mode='campaign', threat=(setup.threat or 0)+(amount(setup.threatGain) or 0), threatLevel=threatLevel,
-    round=setup.round, groups=groups}
+    round=setup.round, groups=groups, imperialCards=o.imperialCards, attachments=o.attachments}
   local s = m.s
   -- Initial groups the map doesn't place go to the first active deployment point.
   for _,gid in ipairs(m.cardOrder) do
@@ -179,6 +179,14 @@ function M.new(o)
   local activations = o.activations or (#heroes==2 and 2 or 1)
   for _,h in ipairs(heroes) do
     assert(T.deploy(s, {id=h, unit=h, side='rebel', at={ex, ey}, figures={h}, activations=activations}))
+    -- The hero's class cards from the campaign record (o.heroCards[hero]), set up as the tactics set them up.
+    local cards = o.heroCards and o.heroCards[h]
+    if cards and #cards>0 then
+      local f = s.figures[h]
+      f.cards = {}
+      for _,c in ipairs(cards) do f.cards[c] = true end
+      T.cardSetup(s, f)
+    end
   end
   for _,rule in ipairs(mission.rules or {}) do M.applyRule(m, rule) end
   for _,q in ipairs(mission.map.points or {}) do if q.kind=='deployment' then m.activePoints[q.id] = q.active~=false end end

@@ -133,6 +133,23 @@ The tracker applies the mission's own state effects (counters, flags, tokens, ru
 
 Not modelled yet: the hero class cards' effects (coming from the tactics), items, the Heroic and Legendary reward cards for three- and two-hero parties, and command and agenda cards.
 
+## A whole campaign offline (`IACampaignPlay`)
+
+`player/campaign.lua` plays a Core campaign from Aftermath to a finale entirely in the rules logic. `IACampaignPlay.new{seed=, heroes=, buddy=, imperialClass=, settings=, stepLimit=}` starts the record (`IACampaign.start`), and `IACampaignPlay.play(cp)` runs it. The record is checked (`IACampaign.checkRecord`) after every step, and a step with no legal choice is an error. Each step:
+- **The next mission** comes from the campaign's legal choices: side, forced and agenda missions included. The Rebel Buddy proposes and the people agree.
+- **The mission** is played by `IAMatch` at the campaign's threat level, with the heroes' class cards and the Empire's. Its real result goes to `IACampaign.applyResult`: winner, facts (`roundsPlayed`, `ending`, the choices made, and Under Siege's `earlyCapture`), crates claimed and the campaign effects.
+  - A mission that stalls goes in as an Imperial win, with its own rewards.
+  - A scored mission with no winner goes in as a Rebel result.
+  - A result the campaign refuses is listed and retried without what it refused.
+- **The Rebel upgrade stage:** the Rebel Buddy's hero through `IARebel.stage`, the other heroes by scripted people. Class cards come first, then the best item each hero can use, then done.
+- **The Imperial upgrade stage:** `IAImperial.question(..., {kind='stage', choices=})` takes class cards, then agenda cards, then done.
+
+`IACampaignPlay.effectsOf` turns a mission's effects into the campaign's terms:
+- a forced mission the mission lists is left to the campaign structure, which already queues it;
+- a reward card named by its printed name gets its id, and `to='imperial'` becomes `side='imperial'`.
+
+The three mismatches behind these translations are in Project Memory's contradictions page. `test/ia-campaign-play.lua` plays one campaign with missions cut short; `test/bench/ia-campaign-run.mjs` plays them in full.
+
 ## Benchmark
 
 `node test/bench/ia-bench.mjs --run` plays every mission with a grid (Aftermath so far) on fixed seeds. It uses 4 workers by default, because the PC is shared. Options are in the file's header: `--games`, `--first-seed`, `--settings name=value,...`, `--rebel-settings`, `--heroes`, `--activations`, `--team buddy|script` (two heroes picked by seed, a scripted person with the Rebel Buddy, or both scripted), `--decline`, `--check`. The results are in [the Imperial Assault plan's progress](../../../docs/imperial-assault.md#progress).
