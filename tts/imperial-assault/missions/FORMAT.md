@@ -13,10 +13,10 @@ The format was extended on 12 November 2026 for all 30 Core missions; `docs/note
 | `id`, `name`, `campaign`, `kind` | Names. |
 | `trust`, `sure`, `source` | `drafted` until checked in a played game; how sure, and where the facts come from. |
 | `map` | `grid` (the id in `IAMap.maps`), `placement` (the id in `IAMapPlacement`), `areas` (named rooms, as the grid names them), `objects` (terminals, doors, crates: `{id=, kind=, at=, colour=, open=, locked=}`), `points` (`{id=, kind='entrance'\|'deployment', colour=, at=, active=false}` for one that starts closed). |
-| `setup` | `threat`, `round`, `threatLevel`, `heroes` (the point the heroes start nearest, or `'interior'`/`'anywhere'`), `initial` and `reserved` (unit ids), `open` (how many open groups), `positions` (starting squares of each initial group). Optional: `threatGain` (an amount added at setup, usually `{threatLevel=2}` for side missions), `optionalDeployment`, `openExclude` (traits the open groups may not have), `requiredHeroes`, `allies` (`{allowed=false}` or `{barred={...}}`). |
+| `setup` | `threat`, `round`, `threatLevel`, `heroes` (the point the heroes start nearest, or `'interior'`/`'anywhere'`), `initial` and `reserved` (unit ids), `open` (how many open groups), `positions` (starting squares of each initial group: `{stormtrooper={'2,4', '3,5', '1,6'}}`, or for two groups of one unit `{stormtrooper={{...}, {...}}}`; `IAMission.positionGroups` reads either). Optional: `threatGain` (an amount added at setup, usually `{threatLevel=2}` for side missions), `optionalDeployment`, `openExclude` (traits the open groups may not have), `requiredHeroes`, `allies` (`{allowed=false}` or `{barred={...}}`). |
 | `counters`, `flags` | Named numbers and true/false values the mission keeps, with their starting values. Counters may start at an amount. |
 | `tokens` | Mission tokens: `{id=, kind=, colour=, side='neutral'\|'imperial'\|'rebel', facedown=true, at=}`. |
-| `figures` | Mission figures with their own identity: `{id=, name=, unit=, side='imperial'\|'rebel'\|'neutral', mods={health=, speed=, ...}, text=}`. Mods are amounts. |
+| `figures` | Mission figures with their own identity: `{id=, name=, unit=, side='imperial'\|'rebel'\|'neutral', mods={health=, speed=, ...}, text=}`. Mods are amounts. A figure with no Deployment card has `stats={health=, speed=, defence=}` instead of a unit. |
 | `rules` | Rules that hold all mission: `{id=, text=, kind=, active=false, ...}`. A rule with a `kind` (below) is checked for its fields; one without is text for Buddy. |
 | `events` | `{id=, text=, when=condition, effects={...}, repeating=true, limit=n}`. An event fires once, the first time its condition holds, unless it is `repeating` (at most `limit` times). |
 | `endings` | `{id=, winner='rebel'\|'imperial', text=, when=condition, effects={...}}`. There must be one for each side, unless the mission is `scored` (its endings may have `winner='none'`). |
@@ -26,7 +26,7 @@ The format was extended on 12 November 2026 for all 30 Core missions; `docs/note
 
 ## Amounts
 
-Anywhere a number goes (`amount`, `health`, `value`, `by`, mods, `total`, `atLeast`): a number; `{threatLevel=k, plus=c}`, k times this play's threat level plus c; or `{counter=name, per=n, times=k, of=total}`, k for every whole n in the counter (or in `total` minus the counter, for "for every three left unclaimed"). `IAMission.amount(tracker, v)` works one out.
+Anywhere a number goes (`amount`, `health`, `value`, `by`, mods, `total`, `atLeast`): a number; `{threatLevel=k, plus=c}`, k times this play's threat level plus c; `{heroes=k, plus=c}`, k for each hero in play (`IAMission.new(mission, {heroes=n})`, four unless told); or `{counter=name, per=n, times=k, of=total}`, k for every whole n in the counter (or in `total` minus the counter, for "for every three left unclaimed"). `IAMission.amount(tracker, v)` works one out.
 
 ## Facts and conditions
 
@@ -50,6 +50,8 @@ Buddy reports facts from the table with `IAMission.notify(tracker, fact)`, every
 | `activationEnded` | `figure`, `group`, `side`, `hero` |
 | `heroesAt` | `target`, `kind`, `colour` (every hero is on or next to it: departing) |
 
+Door facts also keep the tracker's door state: `doorOpened`, `doorClosed`, and `destroyed` naming a door, which counts as opened (Rules Reference). A condition on a door opening that should also fire when the door is destroyed lists both facts in `any`.
+
 A condition is `{on=fact, ...}` with any of:
 - `match={field=value}` (a value or a list of values); `door=`, `object=` as short forms;
 - `round=n`, `rounds={...}`, `fromRound=n`, `toRound=n`;
@@ -63,15 +65,15 @@ Or `{state=predicate}`: whenever the state comes to say so (checked after every 
 
 ## Predicates
 
-`{fired=id}`, `{notFired=id}` (an event or ending), `{flag=name}`, `{notFlag=name}`, `{counter=name, atLeast=, atMost=, equals=}`, `{roundAtMost=n}`, `{roundAtLeast=n}` (the round of the fact being handled), `{tokenSide=id, side=}`, `{tokenRevealed=id}`, `{doorOpen=id}`, and `{all={...}}`, `{any={...}}`, `{['not']=...}`. `IAMission.holds(tracker, predicate)` checks one.
+`{fired=id}`, `{notFired=id}` (an event, or an ending once it has happened), `{flag=name}`, `{notFlag=name}`, `{counter=name, atLeast=, atMost=, equals=}`, `{roundAtMost=n}`, `{roundAtLeast=n}` (the round of the fact being handled), `{tokenSide=id, side=}`, `{tokenRevealed=id}`, `{doorOpen=id}`, and `{all={...}}`, `{any={...}}`, `{['not']=...}`. `IAMission.holds(tracker, predicate)` checks one.
 
 ## Effects
 
 Every effect may carry `if=predicate`: it applies only if the state says so when it fires (rewards that depend on how early or how the mission went). Each effect is handed back to Buddy; those marked *state* also change the tracker's state.
 
 - *State:* `setCounter` (`counter`, `value`), `addCounter` (`counter`, `by`), `setFlag` (`flag`, `value`), `revealToken` (`token`), `flipTokens` (`to`, and `colour` or `side` to pick which), `removeToken`, `placeToken` (`token`, `at`), `activatePoint`, `deactivatePoint` (`point`), `openDoor`, `closeDoor` (`door`, `locked`), `openAllDoors`, `closeAllDoors` (`locked`), `lockDoor` (`door`, `to`), `unlockDoor`, `removeDoor`, `setHealth`, `attackable` (`target`, `health`, `defence`), `enableRule`, `disableRule` (`rule`), `trigger` (`event`: resolve that event now, unless it has fired), `endMission` (`ending`).
-- *Table:* `deploy` (`group` from the reserved list, or `figure` a mission figure; `to={point=}`, `{points={...}, choice=}`, `{area=}`, `{entrance=true}`, `{anywhere=true}`, `{near=id}`; `focused`, `exhausted`, `damage`, `again=true` for a group deployed a second time), `optionalDeployment` (`at`), `threat` (`amount`), `stopThreatGain`, `damage` (`amount`, `target`, `within`), `heal` (`amount`, `target`, `within`), `condition` (`condition`, `target`), `interrupt` (`actions`, `figure`), `move`, `place` (`to`), `replaceToken` (`token`, `with`), `switchSide` (`to`, `figure` or `group`, `controller`), `modify` (`figure`, `mods`), `roll` (`dice`, `effects`), `test` (`attributes`, `successes`, `who`, `pass`, `fail`), `choose` (below), `instruction` (`text`: a one-off for Buddy).
-- *Rewards and campaign:* `missionCard` (`card`), `forcedMission` (`mission`), `credits` (`perHero` or `amount`), `influence` (`amount`), `xp` (`each`, `heroes` or `imperial`), `rewardCard` (`card`, `hero` or `to`), `ally` (`ally`), `villain` (`villain`), `winCampaign` (`side`).
+- *Table:* `deploy` (`group` from the reserved list, or `figure` a mission figure; `to={point=}`, `{points={...}, choice=}`, `{area=}`, `{entrance=true}`, `{anywhere=true}`, `{near=id}`; `focused`, `exhausted`, `damage`, `again=true` for a group deployed a second time), `optionalDeployment` (`at`), `threat` (`amount`; negative for threat the Imperial player spends), `stopThreatGain`, `damage` (`amount`, `target`, `within`), `heal` (`amount`, `target`, `within`), `condition` (`condition`, `target`), `interrupt` (`actions`, `figure`), `move`, `place` (`to`), `replaceToken` (`token`, `with`), `switchSide` (`to`, `figure` or `group`, `controller`), `modify` (`figure`, `mods`), `roll` (`dice`, `effects`), `test` (`attributes`, `successes`, `who`, `pass`, `fail`), `choose` (below), `instruction` (`text`: a one-off for Buddy).
+- *Rewards and campaign:* `missionCard` (`card`), `forcedMission` (`mission`), `credits` (`perHero` or `amount`), `influence` (`amount`), `xp` (`each` for every player, `heroes` for each hero, `imperial` for the Imperial player), `rewardCard` (`card`, `hero` or `to`), `ally` (`ally`), `villain` (`villain`), `winCampaign` (`side`).
 
 A `choose` effect (`by` a side, `options` of `{id=, text=, effects=}`, `once=true` if each option may be picked only once over the mission) comes back in the result's `choices` as `{ref=, by=, options=}`, listing the options still open. Buddy, or the side that chooses, answers with `IAMission.choose(tracker, ref, optionId)`, which applies the option's effects and returns the same shape as `notify`.
 

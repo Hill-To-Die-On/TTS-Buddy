@@ -79,6 +79,7 @@ Optional `areas` names groups of squares a mission refers to, such as `{['storag
 ## Where a map comes from
 
 - `how` and `sure` say how the map was worked out and how sure it is, as in every Buddy profile; `source` says where it was read.
+- A map with no entrance (the heroes deploy anywhere, as in Under Siege) names a square in `reachFrom` for the reachability check.
 - An optional `tiles` list records which map tiles make it up: the guide's tile labels (`'22B'`), or `{name, at, rotation}` for the mod's own tiles, for checking against the table.
 - Optional `table` gives where the map sits on the mod's table and how big one square is in world units, as `{x, z, rotation, square}`. That's for placing figures; the tactics engine doesn't need it. While it is missing, `alignment` says why.
 

@@ -108,6 +108,13 @@ function M.unitIds(units)
   return out
 end
 
+-- A unit's starting squares: one group ({'2,4', '3,5'}) or several groups of the same unit ({{'2,4'}, {'5,7'}}).
+function M.positionGroups(list)
+  if type(list)~='table' then return {} end
+  if type(list[1])=='table' then return list end
+  return {list}
+end
+
 local function each(list, fn) for i,v in ipairs(list or {}) do local why = fn(v, i); if why then return why end end end
 local function has(list, v) for _,x in ipairs(list or {}) do if x==v then return true end end return false end
 
@@ -156,7 +163,7 @@ end
 
 -- An amount is a number, {threatLevel=k, plus=c} (k times this play's threat level, plus c), or {counter=name,
 -- per=n, times=k, of=total}: k for every whole n in the counter (or in total minus the counter).
-local function amountOk(v) return type(v)=='number' or (type(v)=='table' and (type(v.threatLevel)=='number' or type(v.counter)=='string')) end
+local function amountOk(v) return type(v)=='number' or (type(v)=='table' and (type(v.threatLevel)=='number' or type(v.heroes)=='number' or type(v.counter)=='string')) end
 
 local function checkEffects(m, n, list, where, deployed)
   return each(list, function(e, i)
@@ -243,7 +250,9 @@ local function checkGrid(m, grid)
     if not (grid.areas and grid.areas[name]) then return 'area '..name..': not on the grid' end
   end
   for group,list in pairs(m.setup.positions or {}) do
-    for _,at in ipairs(list) do if not onGrid(grid, at) then return 'starting square '..tostring(at)..' of '..group..' is not a square a figure can stand on' end end
+    for _,g in ipairs(M.positionGroups(list)) do
+      for _,at in ipairs(g) do if not onGrid(grid, at) then return 'starting square '..tostring(at)..' of '..group..' is not a square a figure can stand on' end end
+    end
   end
   return nil
 end
@@ -281,6 +290,7 @@ function M.validate(m, units, grid)
   if why then return why end
   why = each(m.figures, function(f, i)
     if not f.id or not f.name or not (SIDES[f.side] or f.side=='neutral') then return 'mission figure '..i..': needs an id, a name and a side' end
+    if not f.unit and type(f.stats)~='table' then return 'mission figure '..f.id..': needs a unit or its own stats' end
     for k,v in pairs(f.mods or {}) do if not amountOk(v) then return 'mission figure '..f.id..': '..k..' must be a number or {threatLevel=}' end end
   end)
   if why then return why end
@@ -309,7 +319,12 @@ function M.validate(m, units, grid)
     for group,list in pairs(s.positions or {}) do
       local u = units[group]
       if not known[group] then return 'starting squares for '..group..', which is not a known unit' end
-      if u and #list~=(u.figures or 1) then return group..' needs '..(u.figures or 1)..' starting squares, one for each figure' end
+      local groups, inInitial = M.positionGroups(list), 0
+      for _,g in ipairs(s.initial) do if g==group then inInitial = inInitial+1 end end
+      if #groups>inInitial then return group..' has starting squares for '..#groups..' groups but '..inInitial..' in the initial list' end
+      for _,g in ipairs(groups) do
+        if u and #g~=(u.figures or 1) then return group..' needs '..(u.figures or 1)..' starting squares, one for each figure' end
+      end
     end
   end
   if grid then
@@ -351,7 +366,7 @@ function M.rule(m, id) for _,r in ipairs(m.rules) do if r.id==id then return r e
 function M.new(m, opts)
   opts = opts or {}
   local ms = {mission=m, history={}, fired={}, over=false, round=m.setup.round or 1,
-    threatLevel=opts.threatLevel or m.setup.threatLevel, counters={}, flags={}, tokens={}, doors={}, points={},
+    threatLevel=opts.threatLevel or m.setup.threatLevel, heroes=opts.heroes or 4, counters={}, flags={}, tokens={}, doors={}, points={},
     rules={}, health={}, pending={}, chosen={}, nextRef=0}
   for k,v in pairs(m.counters or {}) do ms.counters[k] = M.amount(ms, v) end
   for k,v in pairs(m.flags or {}) do ms.flags[k] = v end
@@ -367,6 +382,7 @@ end
 
 function M.amount(ms, v)
   if type(v)=='table' and v.threatLevel then return v.threatLevel*(ms.threatLevel or 0)+(v.plus or 0) end
+  if type(v)=='table' and v.heroes then return v.heroes*(ms.heroes or 0)+(v.plus or 0) end
   if type(v)=='table' and v.counter then
     local c = ms.counters[v.counter] or 0
     if v.of then c = v.of-c end
@@ -515,6 +531,7 @@ end
 
 local function finish(ms, out, ending)
   ms.over = true
+  ms.fired[ending.id] = (ms.fired[ending.id] or 0)+1
   local effects = apply(ms, ending.effects, out, ending.id)
   local rewards = apply(ms, ms.mission.rewards, out, 'rewards')
   out.ending = {id=ending.id, winner=ending.winner, text=ending.text, effects=effects, rewards=rewards}
@@ -554,6 +571,12 @@ function M.notify(ms, fact)
   local out = {events={}, choices={}}
   if ms.over then return out end
   if fact.round then ms.round = fact.round end
+  -- doors opened, closed or destroyed at the table (a destroyed door counts as opened: Rules Reference)
+  local door = fact.door or (fact.on=='destroyed' and ms.doors[fact.object or ''] and fact.object)
+  if door and ms.doors[door] then
+    if fact.on=='doorOpened' or fact.on=='destroyed' then ms.doors[door].open = true
+    elseif fact.on=='doorClosed' then ms.doors[door].open = false end
+  end
   ms.history[#ms.history+1] = fact
   return settle(ms, fact, out)
 end

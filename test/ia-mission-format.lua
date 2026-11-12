@@ -166,4 +166,29 @@ do -- a scored mission ends without a winner
   s.scored = nil; yes(M.validate(s, T.UNITS), 'but an ordinary one does')
 end
 
+do -- several groups of one unit start on the map; amounts by the number of heroes; endings count as fired;
+   -- doors opened, closed or destroyed at the table are tracked; a mission figure needs a unit or its own numbers
+  local g = copy(base); g.setup.initial = {'stormtrooper', 'stormtrooper'}
+  g.setup.positions = {stormtrooper={{'1,1', '2,1', '3,1'}, {'1,2', '2,2', '3,2'}}}
+  eq(M.validate(g, T.UNITS), nil, 'two Stormtrooper groups')
+  eq(#M.positionGroups(g.setup.positions.stormtrooper), 2); eq(#M.positionGroups({'1,1'}), 1, 'one group written plainly')
+  g.setup.positions.stormtrooper[2] = {'1,2', '2,2'}; yes(M.validate(g, T.UNITS), 'each group needs a square for each figure')
+  g.setup.positions.stormtrooper = {{'1,1', '2,1', '3,1'}, {'1,2', '2,2', '3,2'}, {'1,3', '2,3', '3,3'}}
+  yes(M.validate(g, T.UNITS), 'no more groups than the initial list has')
+  local h = copy(base); h.counters.items = {heroes=1}
+  eq(M.validate(h, T.UNITS), nil); eq(M.new(h, {heroes=3}).counters.items, 3, 'one for each hero')
+  eq(M.amount(M.new(h, {heroes=2}), {heroes=2, plus=1}), 5)
+  local ms = M.new(base)
+  M.notify(ms, {on='doorOpened', door='door-b', round=1}); yes(ms.doors['door-b'].open, 'a door opened at the table')
+  yes(M.holds(ms, {doorOpen='door-b'}))
+  M.notify(ms, {on='doorClosed', door='door-b', round=1}); no(ms.doors['door-b'].open, 'and closed again')
+  M.notify(ms, {on='destroyed', object='door-b', round=2}); yes(ms.doors['door-b'].open, 'a destroyed door counts as opened')
+  ms = M.new(base)
+  M.notify(ms, {on='escaped', unit='rebelTrooper', round=1}); M.notify(ms, {on='escaped', unit='rebelTrooper', round=2})
+  yes(M.holds(ms, {fired='rebels'}), 'the ending that happened counts as fired'); no(M.holds(ms, {fired='time'}))
+  local f = copy(base); f.figures[1].unit = nil
+  yes(M.validate(f, T.UNITS), 'a mission figure with neither a unit nor numbers')
+  f.figures[1].stats = {health=8, speed=2, defence={'white'}}; eq(M.validate(f, T.UNITS), nil, 'its own numbers will do')
+end
+
 print('Imperial Assault mission format tests passed')
