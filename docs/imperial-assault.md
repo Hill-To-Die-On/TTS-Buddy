@@ -177,7 +177,7 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
 - **Card data** in our own words and numbers (`campaign/cards.lua`): the three Item decks with tiers and costs, the Supply deck, the Reward cards, the six heroes' and three Imperial class decks with XP costs, the six Core agenda sets, and the side mission cards. They were read from the mod's cached card sheets and, for the heroes' class decks, from cards.boardwars.eu. The crops are in the library. Two findings:
   - Impounded and Wanted are forced missions bought as agenda cards, not active side missions.
   - The mod files Lord Vader's Command with the Core agenda sets, but it belongs to the Darth Vader pack.
-- **Game memory:** `src/ia-campaign.js` keeps one record per play group in `campaigns/` under Imperial Assault's game folder. A damaged file, or one from a newer Buddy, is moved aside, never overwritten.
+- **Game memory:** `src/ia-campaign.js` keeps one record per play group in `campaigns/` under Imperial Assault's game folder. A damaged file, or one from a newer Buddy, is moved aside, never overwritten. The file holds the Empire's secrets (the agenda hand and deck, the side mission deck) in plain text on the player's PC, so it works on trust.
 - **Tests:** the rules on a made-up card set, the card data, saving in game memory, and 60 seeded whole campaigns. Each campaign uses stubbed mission results and checks the record after every step. Between them they reach every story mission, both finales, Captured and the agenda missions.
 - **Still open:**
   - Card effects in play belong to the tactics engine.

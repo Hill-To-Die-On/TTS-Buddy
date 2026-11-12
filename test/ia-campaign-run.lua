@@ -77,6 +77,16 @@ for seed = 1, SEEDS do
     for _,h in ipairs(r.heroes) do for _,id in ipairs(h.items) do if copies[id] then count[id] = (count[id] or 0)+1 end end end
     if r.upgrade and r.upgrade.side=='rebel' then for _,d in ipairs(r.upgrade.drawn or {}) do count[d.id] = (count[d.id] or 0)+1 end end
     for id,n in pairs(count) do if n>copies[id] then error('seed '..seed..': '..id..' held '..n..' times') end end
+    -- What a Rebel seat may see (Rules Reference Guide, Hidden Information): no deck's order, no secret agenda card,
+    -- no agenda draw, no random state. Purchased class cards, XP, rewards and influence are open, so they stay.
+    local v = C.rebelView(r)
+    eq(v.rng, nil, 'rng hidden'); eq(v.sideDeck, nil, 'side deck hidden'); eq(v.itemDecks, nil, 'item deck order hidden')
+    eq(v.imperial.agendaDeck, nil, 'agenda deck hidden'); eq(v.imperial.agendaHand, nil, 'agenda hand hidden')
+    if r.upgrade and r.upgrade.side=='imperial' then eq(v.upgrade.drawn, nil, 'agenda draw hidden') end
+    eq(v.sideDeckCount, #r.sideDeck); eq(v.imperial.agendaHandCount, #r.imperial.agendaHand)
+    for t = 1, 3 do eq(v.itemDeckCounts[t], #r.itemDecks[t], 'item deck '..t..' count') end
+    eq(#v.imperial.classCards, #r.imperial.classCards, 'Imperial class cards are open'); eq(v.imperial.xp, r.imperial.xp)
+    yes(C.isPlain(v), 'the view is plain data')
   end
   check('start')
   while r.step~='finished' do
