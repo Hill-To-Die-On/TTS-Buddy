@@ -19,7 +19,9 @@
 --     crates (crate tokens the heroes claimed: 50 credits each), effects (the ending's and the rewards' effects, in
 --     the mission format: xp, credits, influence, missionCard, and also reward, ally, villain and forced)
 -- IACampaign.checkRecord(c, cards, r)  -> nil, or what is wrong
--- IACampaign.rebelView(r)              -> a copy without what only the Imperial player may know
+-- IACampaign.rebelView(r)              -> a copy without what the Rebels may not know: deck orders (counts instead),
+--                                         the agenda hand and draw, and the random state. Purchased class cards,
+--                                         XP, rewards and influence are open information (Rules Reference Guide).
 -- IACampaign.playAgenda(r, id)         -> true if a secret agenda card was in the Imperial hand and is now discarded
 -- IACampaign.isPlain(v), IACampaign.toJSON(v): the record is plain data and saves as JSON
 --
@@ -376,6 +378,9 @@ function C.rebelView(r)
   local v = copy(r)
   v.rng = nil
   v.sideDeckCount, v.sideDeck = #r.sideDeck, nil
+  -- No one may look through a deck (Hidden Information), so the Item decks' order goes; how many cards stays.
+  v.itemDeckCounts, v.itemDecks = {}, nil
+  for t, deck in ipairs(r.itemDecks) do v.itemDeckCounts[t] = #deck end
   v.imperial.agendaDeckCount, v.imperial.agendaDeck = #r.imperial.agendaDeck, nil
   v.imperial.agendaHandCount, v.imperial.agendaHand = #r.imperial.agendaHand, nil
   if v.upgrade and v.upgrade.side=='imperial' then v.upgrade.drawnCount, v.upgrade.drawn = #(r.upgrade.drawn or {}), nil end

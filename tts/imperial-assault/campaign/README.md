@@ -37,7 +37,9 @@ Plain data: strings, numbers, booleans, lists and string-keyed maps, so it saves
 | `played` | `{mission, kind, winner, facts, threatLevel, stage, forced}` for each mission played. |
 | `winner` | After the finale: whoever won it won the campaign. |
 
-`IACampaign.rebelView(r)` leaves out what only the Imperial player may know: the agenda deck and hand (only how many), the agenda cards drawn, the side mission deck (only how many) and the random state.
+`IACampaign.rebelView(r)` leaves out what the Rebels may not know: the agenda deck and hand (only how many), the agenda cards drawn, the side mission deck and the Item decks (only how many; no one may look through a deck) and the random state. Purchased class cards, XP, rewards and influence are open information under the Rules Reference Guide, the Empire's included, so they stay.
+
+The saved campaign file holds the Empire's secrets (the agenda hand and deck, the side mission deck) in plain text on the player's PC, so it works on trust.
 
 ## Functions
 
