@@ -81,11 +81,11 @@ IAMissions.impounded = {
         {kind='optionalDeployment', text='The Imperial player resolves an optional deployment.'},
         {kind='placeToken', token='hatch', at='10,14', text='The green token goes on the blue point: it is the hatch.'},
         {kind='enableRule', rule='hatch'},
-      }},
+        {kind='revealEnding', ending='pilot-departs'}}},
   },
 
   endings = {
-    {id='pilot-departs', winner='rebel', when={on='interacted', match={target='hatch'}},
+    {id='pilot-departs', hidden=true, winner='rebel', when={on='interacted', match={target='hatch'}},
       text='The pilot departs through the hatch: the Rebels win.',
       effects={}},  -- the guide prints no reward for this ending
     {id='grounded', winner='imperial', when={any={{on='endOfRound', round=5}, {on='heroesWounded'}}},

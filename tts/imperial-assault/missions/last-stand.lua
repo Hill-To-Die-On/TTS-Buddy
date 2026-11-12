@@ -107,11 +107,11 @@ IAMissions['last-stand'] = {
         {kind='closeDoor', door='second-door', locked='all', restore=true},
         {kind='enableRule', rule='vader-health'}, {kind='enableRule', rule='vader-acts-after-heroes'},
         {kind='enableRule', rule='vader-immune'}, {kind='enableRule', rule='vader-block'},
-      }},
+        {kind='revealEnding', ending='vader-defeated'}}},
   },
 
   endings = {
-    {id='vader-defeated', winner='rebel', when={on='defeated', match={unit='vader'}},
+    {id='vader-defeated', hidden=true, winner='rebel', when={on='defeated', match={unit='vader'}},
       text='Darth Vader is defeated: the Rebels win the campaign.',
       effects={{kind='winCampaign', side='rebel'}}},
     {id='outlasted', winner='imperial', when={any={{on='endOfRound', round=12}, {on='heroesWounded'}}},

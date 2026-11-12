@@ -94,6 +94,8 @@ do -- the terminal unlocks the Cell door; opening it frees the Saboteurs (Finish
   eq(kinds(fx), 'switchSide switchSide enableRule enableRule enableRule')
   eq(fx[1].figure, 'saboteur-1'); eq(fx[1].to, 'rebel'); eq(fx[2].figure, 'saboteur-2')
   yes(ms.rules['saboteurs-ally']); yes(ms.rules['saboteurs-incapacitated']); yes(ms.rules['saboteurs-door-surge'])
+  local surge = M.rule(O, 'saboteurs-door-surge').bonus
+  eq(surge.target, 'archive-door'); eq(surge.surge, 1, 'one surge against the door, as IATactics.addBonus takes it')
   eq(#M.notify(ms, {on='doorOpened', door='cell-door', round=3}).events, 0, 'Finish the Job happens once')
 end
 

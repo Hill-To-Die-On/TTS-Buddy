@@ -358,15 +358,16 @@ local pt = P.publicTracker(st().play)
 eq(#pt.mission.events, 0); eq(pt.mission.setup.reserved, nil)
 
 -- End to end: two Aftermaths alike but for a rule switched off, an ending an event reveals, a closed deployment point and
--- an event to come. Two Rebel Buddies play from start to round 3 against Buddy's Empire; the start-up chat, every chat
+-- an event to come. Two Rebel Buddies play from the start through round 1 and its status phase against Buddy's Empire; the start-up chat, every chat
 -- line, the public view and every Rebel view are the same at every step.
 local function deep(v) if type(v)~='table' then return v end local out = {} for k,x in pairs(v) do out[k] = deep(x) end return out end
 local plainAftermath = IAMissions.aftermath
 local function kept()
   local m = deep(plainAftermath)
   m.rules[#m.rules+1] = {id='kept-rule', active=false, text='KEPT-RULE: the Empire reinforces for nothing.'}
-  m.events[#m.events+1] = {id='kept-event', when={on='endOfRound', round=99}, text='KEPT-EVENT: the hangar doors open.', effects={{kind='enableRule', rule='kept-rule'}}}
-  m.endings[#m.endings+1] = {id='kept-end', winner='imperial', revealedBy='kept-event', when={on='endOfRound', round=98},
+  m.events[#m.events+1] = {id='kept-event', when={on='endOfRound', round=99}, text='KEPT-EVENT: the hangar doors open.',
+    effects={{kind='enableRule', rule='kept-rule'}, {kind='revealEnding', ending='kept-end'}}}
+  m.endings[#m.endings+1] = {id='kept-end', winner='imperial', hidden=true, when={on='endOfRound', round=98},
     text='KEPT-END: the Empire wins when the hangar holds.', effects={}}
   m.map.points[#m.map.points+1] = {id='kept-point', kind='deployment', colour='blue', at='11,7', active=false}
   return m
@@ -386,7 +387,7 @@ local function playThrough(mission)
     local _, pubRaw = call{op='public'}
     trail[#trail+1] = norm(pubRaw)
     local pb = J.decode(pubRaw)
-    if pb.phase~='playing' or pb.round>=3 then break end
+    if pb.phase~='playing' or pb.round>=2 then break end
     local w = pb.waitingFor[1]
     assert(w, 'someone waits: '..tostring(pb.note))
     local v, vraw = view(w.seat)
@@ -455,6 +456,7 @@ do
   hasnt(after.red, 'kept-agenda-card'); hasnt(after.pub, 'kept-agenda-card')
 end
 local reasons, imperialMoves, steps = 0, 0, 0
+local blackPicks = {}
 local function stageLoop(limit)
   for _=1,limit do
     local pb = call{op='public'}
@@ -466,6 +468,7 @@ local function stageLoop(limit)
       local v = view(w.seat)
       assert(v.suggested~=nil, w.seat..' has a pick')
       if w.seat=='Red' then assert(v.reason, 'a Rebel Buddy says why'); reasons = reasons+1 else imperialMoves = imperialMoves+1 end
+      if w.seat=='Black' then for _,a in ipairs(v.legalActions) do if a.id==v.suggested then blackPicks[#blackPicks+1] = a end end end
       if w.seat=='Black' then eq(v.question and v.question.kind or 'stage', 'stage') end
       local r = act(w.seat, v.suggested, v)
       if r.result=='waiting' then
@@ -482,6 +485,7 @@ local function stageLoop(limit)
   end
   return call{op='public'}
 end
+local classBefore = #call{op='public'}.campaign.imperial.classCards
 pub = stageLoop(80)
 assert(reasons>0 or said('Gaarkhan'), 'the Rebel Buddy chose for its own hero')
 assert(said('Red (Buddy, Gaarkhan): Gaarkhan takes') or said('Red (Buddy, Gaarkhan) asks:'), 'and said what and why, or asked first')
@@ -489,6 +493,16 @@ eq(pub.phase, 'campaign'); assert(pub.campaign.need, 'the next mission is waitin
 local stageChat = table.concat((function() local t = {} for i,s in ipairs(W.said) do t[i] = s.text end return t end)(), '\n')
 hasnt(stageChat, 'agenda card', 'the Empire\'s purchases stay secret')
 hasnt(stageChat, 'nothing to buy', 'the Empire\'s last step reads as a choice, whether or not it had any')
+-- Imperial class cards are open information (Rules Reference Guide): each one Black takes is said, and the class, XP
+-- and class cards of the Empire are in the public campaign view. Agenda cards are not.
+local classTaken = 0
+for _,a in ipairs(blackPicks) do
+  if a.kind=='classCard' then classTaken = classTaken+1; has(stageChat, 'The Empire: '..a.label..'.', 'the class card is said') end
+end
+local pubImperial = call{op='public'}.campaign.imperial
+assert(pubImperial and pubImperial.class, 'the class of the Empire is public')
+eq(#pubImperial.classCards, classBefore+classTaken, 'and its class cards, the ones it started with and the ones it took')
+eq(pubImperial.agendaHand, nil); eq(pubImperial.agendaDeck, nil)
 -- The Node side sends the mission's two files, then continue.
 local need = pub.campaign.need
 eq(control('continue').result, 'rejected', 'not on the table yet')

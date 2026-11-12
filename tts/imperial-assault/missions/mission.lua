@@ -12,6 +12,7 @@
 -- IAMission.notify(ms, fact)         -> {events={{id=, text=, effects=}...}, choices={...}, ending=, tie=}
 -- IAMission.choose(ms, ref, option)  -> the same shape, after the side that chooses picks an option of a choice.
 -- IAMission.endWith(ms, endingId)    -> the ending, when two endings held at once and the tie-breaker picked one.
+-- IAMission.endings(ms)              -> the endings the players know of: every one but a hidden ending not yet revealed.
 -- IAMission.amount(ms, v)            -> a number: v itself, or {threatLevel=k, plus=c} worked out for this play.
 -- IAMission.holds(ms, predicate)     -> whether a state predicate holds now.
 -- IAMission.squaresFor(m, to, grid)  -> the squares a deploy destination allows.
@@ -65,6 +66,7 @@ M.EFFECTS = {
   setHealth = {fields={'target', 'health'}, state=true}, attackable = {fields={'target', 'health'}, state=true},
   enableRule = {fields={'rule'}, state=true}, disableRule = {fields={'rule'}, state=true},
   trigger = {fields={'event'}, state=true}, endMission = {fields={'ending'}, state=true},
+  revealEnding = {fields={'ending'}, state=true},  -- a hidden ending becomes known and live (notify's revealed)
   -- on the table, for Buddy to carry out
   deploy = {fields={'to'}}, optionalDeployment = {fields={}},
   threat = {fields={'amount'}}, stopThreatGain = {fields={}},
@@ -128,7 +130,8 @@ local function has(list, v) for _,x in ipairs(list or {}) do if x==v then return
 
 -- Checking ---------------------------------------------------------------------------------------------------------
 local function names(m)
-  local n = {tokens={}, doors={}, points={}, rules={}, events={}, endings={}, figures={}, counters={}, flags={}}
+  local n = {tokens={}, doors={}, points={}, rules={}, events={}, endings={}, figures={}, counters={}, flags={},
+    revealed={}, enabled={}, disabled={}}
   for _,t in ipairs(m.tokens or {}) do n.tokens[t.id] = t end
   for _,o in ipairs((m.map or {}).objects or {}) do
     if o.kind=='door' then n.doors[o.id] = o else n.tokens[o.id] = n.tokens[o.id] or o end
@@ -200,6 +203,13 @@ local function checkEffects(m, n, list, where, deployed)
     if (e.kind=='enableRule' or e.kind=='disableRule') and not n.rules[e.rule] then return at..': no rule '..e.rule end
     if e.kind=='trigger' and not n.events[e.event] then return at..': no event '..e.event end
     if e.kind=='endMission' and not n.endings[e.ending] then return at..': no ending '..e.ending end
+    if e.kind=='revealEnding' then
+      if not n.endings[e.ending] then return at..': no ending '..e.ending end
+      if n.endings[e.ending].hidden~=true then return at..': ending '..e.ending..' is not hidden, so there is nothing to reveal' end
+      n.revealed[e.ending] = true
+    end
+    if e.kind=='enableRule' then n.enabled[e.rule] = true end
+    if e.kind=='disableRule' then n.disabled[e.rule] = true end
     if e.kind=='deploy' then
       if e.figure then
         if not n.figures[e.figure] then return at..': no mission figure '..e.figure end
@@ -316,13 +326,35 @@ function M.validate(m, units, grid)
       for _,k in ipairs({'unless', 'keepIf', 'if'}) do
         if r[k] then local why = checkPredicate(r[k], n, 'rule '..r.id..' '..k); if why then return why end end
       end
-      if r.defencePer and (type(r.defencePer)~='table' or not (r.defencePer.die=='black' or r.defencePer.die=='white') or not r.defencePer.per) then
-        return 'rule '..r.id..': defencePer needs a die (black or white) and per' end
+      -- defencePer, allow and bonus go to the tactics engine as they are (IATactics.addObject, s.allow, addBonus).
+      if r.defencePer and (type(r.defencePer)~='table' or not (r.defencePer.die=='black' or r.defencePer.die=='white')
+          or not (r.defencePer.side=='rebel' or r.defencePer.side=='imperial')) then
+        return 'rule '..r.id..': defencePer needs a side (rebel or imperial) and a die (black or white)' end
       if r.block~=nil and type(r.block)~='number' then return 'rule '..r.id..': block must be a number' end
       if type(r.except)=='table' and not n.tokens[r.except.carrier or ''] then return 'rule '..r.id..': except carrier names no token' end
       for k,v in pairs(r.allow or {}) do
-        local ok = type(v)=='boolean' or type(v)=='string' or (type(v)=='table' and (v.carrier==nil or n.tokens[v.carrier]))
-        if not ok then return 'rule '..r.id..': allow '..tostring(k)..' must be true, false, a side table, a figure id or {carrier=token}' end
+        local ok = type(v)=='boolean'
+        if type(v)=='table' then
+          if v.carrier~=nil then ok = n.tokens[v.carrier]~=nil
+          elseif v.figures~=nil then
+            ok = type(v.figures)=='table' and next(v.figures)~=nil
+            for id,on in pairs(type(v.figures)=='table' and v.figures or {}) do if type(id)~='string' or on~=true then ok = false end end
+          else
+            ok = next(v)~=nil
+            for side,on in pairs(v) do if not ((side=='rebel' or side=='imperial') and type(on)=='boolean') then ok = false end end
+          end
+        end
+        if not ok then return 'rule '..r.id..': allow '..tostring(k)..' must be true, false, a side table ({imperial=false}), {figures={id=true}} or {carrier=token}' end
+      end
+      if r.bonus~=nil then
+        local b = r.bonus
+        local ok = type(b)=='table' and type(b.target)=='string'
+        local any = false
+        for k,v in pairs(type(b)=='table' and b or {}) do
+          if k=='damage' or k=='accuracy' or k=='surge' or k=='pierce' then any = true; if type(v)~='number' then ok = false end
+          elseif not (k=='target' or k=='side' or k=='attacker' or k=='unless') then ok = false end
+        end
+        if not (ok and any) then return 'rule '..r.id..': bonus needs a target and damage, accuracy, surge or pierce (as IATactics.addBonus takes them)' end
       end
     end)()
     if fieldWhy then return fieldWhy end
@@ -373,6 +405,16 @@ function M.validate(m, units, grid)
   if not (winners.rebel and winners.imperial) and not m.scored then return 'needs an ending for each side' end
   why = checkEffects(m, n, m.rewards, 'rewards', deployed)
   if why then return why end
+  -- A hidden ending is one the players learn of from an event (Last Stand's Vader arrives with End of the Line), so
+  -- some effect must reveal it. A rule an event switches on is the games master's until then, so it starts off.
+  for _,e in ipairs(m.endings or {}) do
+    if e.hidden~=nil and e.hidden~=true then return 'ending '..e.id..': hidden is true or left out' end
+    if e.hidden and not n.revealed[e.id] then return 'ending '..e.id..' is hidden, but no event reveals it (revealEnding)' end
+  end
+  for _,r in ipairs(m.rules or {}) do
+    if n.enabled[r.id] and r.active~=false and not n.disabled[r.id] then
+      return 'rule '..r.id..': an event switches it on, so it starts with active=false' end
+  end
   if s.threatGain and not amountOk(s.threatGain) then return 'setup.threatGain must be a number or {threatLevel=}' end
   if known then
     for group,list in pairs(s.positions or {}) do
@@ -441,7 +483,16 @@ function M.new(m, opts)
   end
   for _,p in ipairs(m.map.points or {}) do ms.points[p.id] = p.active~=false end
   for _,r in ipairs(m.rules or {}) do ms.rules[r.id] = r.active~=false end
+  ms.revealed = {}
   return ms
+end
+
+local function live(ms, e) return e.hidden~=true or ms.revealed[e.id]==true end
+
+function M.endings(ms)
+  local out = {}
+  for _,e in ipairs(ms.mission.endings) do if live(ms, e) then out[#out+1] = e end end
+  return out
 end
 
 function M.amount(ms, v, ctx)
@@ -644,6 +695,11 @@ local function apply(ms, list, out, where, fact)
       elseif k=='setHealth' or k=='attackable' then ms.health[e.target] = M.amount(ms, e.health)
       elseif k=='enableRule' then ms.rules[e.rule] = true
       elseif k=='disableRule' then ms.rules[e.rule] = false
+      elseif k=='revealEnding' and not ms.revealed[e.ending] then
+        ms.revealed[e.ending] = true
+        for _,x in ipairs(ms.mission.endings) do
+          if x.id==e.ending then out.revealed = out.revealed or {}; out.revealed[#out.revealed+1] = {id=x.id, winner=x.winner, text=x.text} end
+        end
       end
       applied[#applied+1] = e
       if k=='choose' then
@@ -707,7 +763,8 @@ local function settle(ms, fact, out)
   if out.forcedEnding then finish(ms, out, out.forcedEnding, fact); out.forcedEnding = nil; return out end
   local held = {}
   for _,e in ipairs(ms.mission.endings) do
-    if holds(ms, e.when, fact) then held[#held+1] = e end
+    -- A hidden ending cannot happen before it is revealed; once live, its condition reads the whole mission.
+    if live(ms, e) and holds(ms, e.when, fact) then held[#held+1] = e end
   end
   if #held==1 then finish(ms, out, held[1], fact)
   elseif #held>1 then

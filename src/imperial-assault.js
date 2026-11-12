@@ -107,7 +107,7 @@ function validateResult(result) {
 }
 
 // The campaign as everyone may see it (the agent's campaignView, from IACampaign.rebelView): never the agenda cards
-// or the side mission deck.
+// or the side mission deck. The Empire's class, XP, class cards and rewards are open information (Rules Reference Guide).
 function validateCampaign(c) {
   if (c === undefined || c === null) return null;
   if (typeof c !== 'object' || Array.isArray(c)) invalid();
@@ -115,6 +115,10 @@ function validateCampaign(c) {
     group: orNull(c.group, value => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(value) ? value : invalid()),
     stage: int(c.stage, 1, 100) ? c.stage : invalid(), step: asKey(c.step), credits: count(c.credits), influence: count(c.influence),
     heroes: list(c.heroes, 4).map(h => ({ hero: asKey(h?.hero), xp: count(h.xp, 1000), items: list(h.items, 40).map(asId), classCards: list(h.classCards, 40).map(asId) })),
+    imperial: c.imperial === undefined || c.imperial === null ? null : {
+      class: orNull(c.imperial.class, asKey), xp: count(c.imperial.xp, 1000),
+      classCards: list(c.imperial.classCards, 40).map(asId), rewards: list(c.imperial.rewards, 40).map(asId),
+    },
     played: list(c.played, 60).map(x => ({ mission: asKey(x?.mission), winner: x.winner === 'rebel' || x.winner === 'imperial' ? x.winner : invalid() })),
     activeSide: list(c.activeSide, 20).map(asKey), current: orNull(c.current, asKey), need: orNull(c.need, asKey),
     winner: orNull(c.winner, value => value === 'rebel' || value === 'imperial' ? value : invalid()), summary: line(c.summary, 300),
@@ -296,8 +300,11 @@ const verbs = new Set(['Move', 'Deploy', 'Reinforce', 'End', 'Spend', 'Surges', 
 export function describeImperialAssaultAction(view, action) {
   const label = action.label || action.type;
   if (action.type === 'activate') return `activates ${label.replace(/^Activate /, '')}`;
-  // The Empire's choices between missions stay secret: the Buddy window says only that it chose.
-  if (action.type === 'campaign' && view.seat === imperialSeat) return 'makes its choice between missions';
+  // Between missions the Empire's class cards are open information and are named; an agenda card stays secret, so for
+  // the rest the Buddy window says only that it chose.
+  if (action.type === 'campaign' && view.seat === imperialSeat) {
+    return action.kind === 'classCard' && /^Take the class card /.test(label) ? `chooses: ${lowerFirst(label)}` : 'makes its choice between missions';
+  }
   if (verbs.has(label.split(' ')[0])) return `chooses: ${lowerFirst(label)}`;
   return `chooses: ${label}`;
 }

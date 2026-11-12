@@ -102,12 +102,12 @@ IAMissions.incoming = {
       effects=bombard('Schematics')},
     {id='hidden-passage', when={on='tokenRevealed', match={kind='terminal', colour='yellow'}, count=2},
       text='When the second yellow terminal is turned face up, the blast door goes on the red point and the Imperial player bombards the structure.',
-      effects=also({{kind='placeToken', token='blast-door', at='6,6'}, {kind='enableRule', rule='blast-door'}},
+      effects=also({{kind='placeToken', token='blast-door', at='6,6'}, {kind='enableRule', rule='blast-door'}, {kind='revealEnding', ending='passage-opened'}},
         bombard('Hidden Passage'))},
   },
 
   endings = {
-    {id='passage-opened', winner='rebel', when={on='interacted', match={target='blast-door', result='pass'}},
+    {id='passage-opened', hidden=true, winner='rebel', when={on='interacted', match={target='blast-door', result='pass'}},
       text='A hero opens the blast door: the Rebels win.',
       effects={
         {kind='missionCard', card='Chain of Command'}, {kind='xp', heroes=1},

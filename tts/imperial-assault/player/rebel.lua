@@ -1,13 +1,17 @@
 -- The Rebel Buddy for Imperial Assault: Buddy playing one hero (or more) beside people, as a teammate. Pure Lua 5.2 with
 -- no Tabletop Simulator calls. Needs the tactics, IAEval, IAView and IAImperial loaded first (player/files.json).
 --
--- IARebel.choose(s, tracker, view, settings) -> result, reason
---   view is the Rebel side's (IAView.of(match, 'rebel'), or the agent's own of the same shape) plus:
+-- IARebel.choose(rv, settings) -> result, reason
+--   rv is the redacted Rebel view, IAView.rebel(state, tracker, opts): a copy holding only what the Rebels may know
+--   (rv.state is a copy of the tactics state). The player is never handed the live state or the tracker. opts:
 --     own = {heroId, ...}       the heroes this Buddy plays (all Rebel heroes when left out)
 --     partners = {heroId, ...}  the heroes people play (every other Rebel hero when left out)
 --     declined = {[key]=true}   proposals the person has said no to, so they are not proposed again
 --     mustAct = true            at a choice of which hero activates, don't wait for the others
---     legal                     the legal choices (IATactics.legal(s) when left out)
+--     legal                     the legal choices from the live state (IATactics.legal of the copy when left out)
+--     revealed                  the events revealed so far, {id=, text=}
+--   (Deprecated, until the table agent switches: IARebel.choose(s, tracker, view, settings), which builds the redacted
+--   view from them first and decides from that alone.)
 --   result is one of:
 --     a choice from view.legal  its own hero's move, decided by itself; reason is one line saying why
 --     {type='propose', about='hero', hero=, choice=, text=, reason=}
@@ -16,10 +20,11 @@
 --     {type='wait', reason=}    at a choice of which hero activates: let another player's hero go first (none of its own
 --                               is ready, or a person's hero is better placed for the objective)
 -- IARebel.concerns(s) -> the hero (figure id) the choice now is about, or nil when the Rebels choose who activates.
--- IARebel.stage(cards, view, choices, settings) -> result, reason, for the stage between missions. choices are the
---   campaign layer's legal Rebel choices (IACampaign.rebelChoices or missionChoices); view = {record=IACampaign.rebelView(r),
---   own={...}, declined={}}. Its own hero's class cards it buys itself; anything spending the shared credits, the next
---   mission and ending the stage are proposals ({type='propose', about='credits'|'mission'|'stage', choice=}).
+-- IARebel.stage(cards, sv, settings) -> result, reason, for the stage between missions. sv is the redacted stage view,
+--   IAView.stage(campaign, cards, record, {own=, declined=, choices=}): the campaign's Rebel view and the legal Rebel
+--   choices, copied. Its own hero's class cards it buys itself; anything spending the shared credits, the next mission
+--   and ending the stage are proposals ({type='propose', about='credits'|'mission'|'stage', choice=}).
+--   (Deprecated: IARebel.stage(cards, {record=, own=, declined=}, choices, settings), which copies them the same way.)
 -- IARebel.question(s, tracker, view, ask) / IARebel.answer(q, letter): a mission's choice that falls to the Rebels, as
 --   a lettered question (the first option is the scripted answer).
 -- IARebel.DEFAULTS are its weights by name, like IAImperial.DEFAULTS; IARebel.settings(t) merges and checks them.
@@ -504,9 +509,20 @@ local function partnerFirst(c, own)
   return nil
 end
 
-function R.choose(s, tracker, view, settings)
+-- The redacted view to decide from: given one, or (the deprecated call) built from a state, tracker and view.
+local function redacted(a, b, c, d)
+  if type(a)=='table' and a.redacted then return a, b end
+  local opts = {}
+  for k,v in pairs(c or {}) do opts[k] = v end
+  return IAView.rebel(a, b, opts), d
+end
+R.redacted = redacted
+
+function R.choose(a, b, c, d)
+  local view, settings = redacted(a, b, c, d)
+  E.use('rebel')
   local set = settings or R.DEFAULTS
-  view = view or IAView.bare(s, 'rebel')
+  local s = view.state
   local legal = view.legal or T.legal(s)
   if view.declined then
     local kept = {}
@@ -574,8 +590,22 @@ local function itemValue(cards, hero, id, cost)
 end
 local function heroName(id) return T.UNITS[id] and T.UNITS[id].name or tostring(id) end
 
-function R.stage(cards, view, choices, settings)
-  view = view or {}
+function R.stage(cards, sv, a, b)
+  local choices, settings = nil, nil
+  if type(sv)=='table' and sv.redacted then choices, settings = sv.choices, a
+  else
+    -- the deprecated call: copy what it was given, keeping the same fields IAView.stage keeps
+    sv = sv or {}
+    local copy = IAView.deepCopy
+    local rec = {}
+    for _,k in ipairs({'stage', 'part', 'step', 'heroes', 'credits', 'allies', 'current', 'played', 'activeSide'}) do
+      rec[k] = sv.record and copy(sv.record[k]) or nil
+    end
+    sv = {redacted=true, record=rec, own=copy(sv.own or {}), declined=copy(sv.declined or {}), choices=copy(a or {})}
+    choices, settings = sv.choices, b
+  end
+  E.use('rebel')
+  local view = sv
   local own, declined = {}, view.declined or {}
   for _,id in ipairs(view.own or {}) do own[id] = true end
   local best, bestV, buy, buyV, mission, done = nil, nil, nil, nil, nil, nil
@@ -614,13 +644,13 @@ end
 -- The scripted Rebel player: the same play with no teammate manners, for tests and benchmarks.
 IARebelBot = IARebelBot or {}
 IARebelBot.DEFAULTS = R.DEFAULTS
-function IARebelBot.choose(s, tracker, view, settings)
-  view = view or IAView.bare(s, 'rebel')
+function IARebelBot.choose(a, b, c, d)
+  local view, settings = redacted(a, b, c, d)
   local was = view.script
   view.script = true
-  local choice = R.choose(s, tracker, view, settings)
+  local choice = R.choose(view, settings)
   view.script = was
-  if choice and choice.type=='wait' then return (view.legal or T.legal(s))[1] end
+  if choice and choice.type=='wait' then return (view.legal or T.legal(view.state))[1] end
   return choice
 end
 IARebelBot.question = R.question

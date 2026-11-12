@@ -87,7 +87,7 @@ IAMissions.captured = {
       effects={{kind='addCounter', counter='itemsFaceDown', by=-1}}},
     {id='escape', when={state={counter='itemsFaceDown', atMost=0}},
       text='Every hero has their items back: their rescuer urges them to hack the system and open the passages.',
-      effects={{kind='enableRule', rule='terminals'}, {kind='enableRule', rule='teleport'}, {kind='enableRule', rule='depart'}}},
+      effects={{kind='enableRule', rule='terminals'}, {kind='enableRule', rule='teleport'}, {kind='enableRule', rule='depart'}, {kind='revealEnding', ending='departed'}}},
     {id='red-passages', when={on='interacted', match={target='terminal-red', result='pass'}, ['if']={fired='escape'}},
       text='The red terminal is hacked: the red passageways open.',
       effects={{kind='flipTokens', colour='red', side='imperial', to='rebel'}}},
@@ -100,7 +100,7 @@ IAMissions.captured = {
   },
 
   endings = {
-    {id='departed', winner='rebel',
+    {id='departed', hidden=true, winner='rebel',
       when={on='heroesAt', match={kind='passage', colour='yellow'}, ['if']={all={{fired='escape'}, {tokenSide='yellow-1', side='rebel'}}}},
       text='Every hero is on or next to a yellow Rebel token: they depart and the Rebels win.',
       effects={}},

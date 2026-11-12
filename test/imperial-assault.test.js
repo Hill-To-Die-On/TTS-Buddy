@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { loadCampaign } from '../src/ia-campaign.js';
 import {
-  campaignKeeper, chooseImperial, chooseRebelScripted, chooseSuggested, describeImperialAssaultPublic, imperialAssaultAdapter, imperialQuestion,
+  campaignKeeper, chooseImperial, chooseRebelScripted, chooseSuggested, describeImperialAssaultAction, describeImperialAssaultPublic, imperialAssaultAdapter, imperialQuestion,
   missionSource, parseFact, validateImperialAssaultPublic, validateImperialAssaultSeatView,
 } from '../src/imperial-assault.js';
 import { MultiSeatSession } from '../src/multi-seat.js';
@@ -96,6 +96,11 @@ test('Black plays its player\'s pick, and puts a bigger choice to a stronger mod
   assert.equal(await chooseImperial(asked, async () => { throw Error('busy'); }), '5:2');
   assert.equal(await chooseImperial(asked, null), '5:2', 'with no model, the suggestion');
   assert.deepEqual(parseFact('destroyed terminal-2'), { on: 'destroyed', object: 'terminal-2' });
+  // Between missions the class cards of the Empire are named (open information); an agenda card is not.
+  const black = { seat: 'Black' };
+  assert.equal(describeImperialAssaultAction(black, { type: 'campaign', kind: 'classCard', label: 'Take the class card Imperial Discipline (1 XP)' }),
+    'chooses: take the class card Imperial Discipline (1 XP)');
+  assert.equal(describeImperialAssaultAction(black, { type: 'campaign', kind: 'agenda', label: 'Buy the agenda card Old Wounds (2 influence)' }), 'makes its choice between missions');
 });
 
 test('a person plays Rebels on the table while Buddy runs the Empire, and the Buddy window gives nothing away', async () => {
@@ -126,7 +131,7 @@ test('a Rebel Buddy plays its own hero from its own view, and asks the person be
   real.place('fenn', 3, 2);
   // Fenn has had its turn, so it is Gideon's; and a Rebel teammate that commands a friend whenever it can.
   real.run(`local p = TTSBuddy.imperialAssault.play; p.s.groups.fenn.used = p.s.groups.fenn.activations
-    IARebel = {choose=function(s, t, v) for _,c in ipairs(v.legal) do if c.type=='special' and c.target=='fenn' then return c end end return IARebelBot.choose(s, t, v) end}`);
+    IARebel = {choose=function(rv) for _,c in ipairs(rv.legal) do if c.type=='special' and c.target=='fenn' then return c end end return IARebelBot.choose(rv) end}`);
   const seenRed = [];
   for (let i = 0; i < 40 && !lines.some(l => l.includes('to agree')); i++) {
     seenRed.push(JSON.stringify(real.view('Red')));
@@ -161,8 +166,8 @@ test('nothing Black\'s view keeps back reaches the Buddy window, the history or 
   run.real.run(`local function deep(v) if type(v)~='table' then return v end local out = {} for k,x in pairs(v) do out[k] = deep(x) end return out end
     local m = deep(IAMissions.aftermath)
     m.rules[#m.rules+1] = {id='held-rule', active=false, text='Held rule: Imperial figures recover 2 damage at the start of each round.'}
-    m.events[#m.events+1] = {id='held-event', when={on='endOfRound', round=99}, text='Held event: the hangar doors grind open.', effects={}}
-    m.endings[#m.endings+1] = {id='held-end', winner='imperial', revealedBy='held-event', when={on='endOfRound', round=98}, text='Held ending: the Empire wins while the hangar holds.', effects={}}
+    m.events[#m.events+1] = {id='held-event', when={on='endOfRound', round=99}, text='Held event: the hangar doors grind open.', effects={{kind='revealEnding', ending='held-end'}}}
+    m.endings[#m.endings+1] = {id='held-end', winner='imperial', hidden=true, when={on='endOfRound', round=98}, text='Held ending: the Empire wins while the hangar holds.', effects={}}
     IAMissions.aftermath = m`);
   await run.session.tick();
   run.session.command('start');

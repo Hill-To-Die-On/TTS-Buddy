@@ -52,9 +52,9 @@ IAMissions['sorry-about-the-mess'] = {
     {id='han-ally', kind='ally', figure='han', cost=0,
       text='The heroes control Han Solo as an ally. He costs no threat and gives the Imperial player no optional deployment.'},
     -- allow lets the tactics state open the door to Han alone.
-    {id='garage-door-locked', kind='locked', to='all', doors={'garage-door'}, except='han', allow={['garage-door']='han'},
+    {id='garage-door-locked', kind='locked', to='all', doors={'garage-door'}, except='han', allow={['garage-door']={figures={han=true}}},
       text='The Garage door is locked to every figure but Han Solo, who may open it as usual.'},
-    {id='no-wounded-ending', text='Wounding every hero does not end this mission: it ends only when Gerrin or Han is defeated.'},
+    {id='no-wounded-ending', text='Wounding every hero does not end this mission: it ends only when Han is defeated.'},
   },
 
   events = {
@@ -80,11 +80,11 @@ IAMissions['sorry-about-the-mess'] = {
           {id='eweb', text='The reserved E-Web Engineer deploys at the red point.',
             effects={{kind='deploy', group='eweb', to={point='red'}}}},
         }},
-      }},
+        {kind='revealEnding', ending='gerrin-defeated'}}},
   },
 
   endings = {
-    {id='gerrin-defeated', winner='rebel', when={on='defeated', match={named='gerrin'}},
+    {id='gerrin-defeated', hidden=true, winner='rebel', when={on='defeated', match={named='gerrin'}},
       text='Gerrin is defeated: the Rebels win and earn Han Solo as an ally.',
       effects={{kind='ally', ally='han'}}},
     {id='han-defeated', winner='imperial', when={on='defeated', match={named='han'}},

@@ -186,19 +186,20 @@ eq(holders, 1, 'one hero holds the second token')
 print('Imperial Assault play status phase tests passed')
 
 -- What the mission keeps back: rules switched off, endings an event reveals, points not yet open --------------------------
--- A copy of Aftermath with one of each, and the Fortified event switching the rule on, revealing the ending and closing a
--- yellow point.
+-- A copy of Aftermath with one of each (the ending hidden=true, as the format marks one), and the Fortified event
+-- switching the rule on, revealing the ending (revealEnding) and closing a yellow point.
 local function deep(v) if type(v)~='table' then return v end local out = {} for k,x in pairs(v) do out[k] = deep(x) end return out end
 local function secretive()
   local m = deep(IAMissions.aftermath)
   m.id = 'secretive'
   m.rules[#m.rules+1] = {id='hidden-rule', active=false, text='SECRET-RULE: the reserves fight twice as hard.'}
   m.map.points[#m.map.points+1] = {id='hidden-point', kind='deployment', colour='blue', at='11,7', active=false}
-  m.endings[#m.endings+1] = {id='secret-win', winner='imperial', revealedBy='fortified', when={on='endOfRound', round=99},
+  m.endings[#m.endings+1] = {id='secret-win', winner='imperial', hidden=true, when={on='endOfRound', round=99},
     text='SECRET-ENDING: the Empire also wins if the base stands at round 99.', effects={}}
   local fortified = m.events[1]
   fortified.effects[#fortified.effects+1] = {kind='enableRule', rule='hidden-rule'}
   fortified.effects[#fortified.effects+1] = {kind='deactivatePoint', point='yellow-1'}
+  fortified.effects[#fortified.effects+1] = {kind='revealEnding', ending='secret-win'}
   fortified.effects[#fortified.effects+1] = {kind='setFlag', flag='alarm', value=true}
   return m
 end

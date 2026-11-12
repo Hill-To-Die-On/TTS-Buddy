@@ -87,14 +87,14 @@ IAMissions['fly-solo'] = {
           {id='ig88-moves', text='IG-88 performs a move.', effects={{kind='interrupt', figure='ig88', actions={'move'}}}},
           {id='threat', text='Gain 4 threat.', effects={{kind='threat', amount=4}}},
         }},
-      }},
+        {kind='revealEnding', ending='han-escapes'}, {kind='revealEnding', ending='han-defeated'}}},
   },
 
   endings = {
-    {id='han-escapes', winner='rebel', when={on='escaped', match={named='han'}},
+    {id='han-escapes', hidden=true, winner='rebel', when={on='escaped', match={named='han'}},
       text='Han Solo escapes through the entrance: the Rebels win.',
       effects={{kind='missionCard', card='Incoming'}, {kind='xp', heroes=1}}},
-    {id='han-defeated', winner='imperial', when={on='defeated', match={named='han'}},
+    {id='han-defeated', hidden=true, winner='imperial', when={on='defeated', match={named='han'}},
       text='Han Solo is defeated: the Empire wins.',
       effects={{kind='missionCard', card='Drawn In'}, {kind='xp', imperial=1}}},
   },

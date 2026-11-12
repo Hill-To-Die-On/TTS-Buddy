@@ -10,7 +10,7 @@ Buddy's Imperial player, the Rebel Buddy (Buddy playing one hero beside people),
 | `rebel.lua` | `IARebel`: the Rebel Buddy, a teammate for people; `IARebelBot`: the same play with no teammate manners, the scripted stand-in for tests and benchmarks |
 | `match.lua` | `IAMatch`: a mission played to its end, both players choosing, the tracker deciding what fires |
 
-Tests: `test/ia-player.lua` (marker `Imperial Assault player tests passed`, about 90 seconds) and `test/ia-rebel.lua` (`Imperial Assault Rebel Buddy tests passed`). Benchmark: `test/bench/ia-bench.mjs` (outside `npm test`).
+Tests: `test/ia-player.lua` (marker `Imperial Assault player tests passed`, about 90 seconds), `test/ia-rebel.lua` (`Imperial Assault Rebel Buddy tests passed`) and `test/ia-separation.lua` (`Imperial Assault player separation tests passed`). Benchmark: `test/bench/ia-bench.mjs` (outside `npm test`).
 
 ## The contract
 
@@ -52,7 +52,7 @@ The weights are `IAImperial.DEFAULTS`, by name, like Horrified's Buddy. `IAImper
 
 Buddy playing one hero (or more) beside people, while another Buddy seat runs the Empire. The API is stable for the table agent's Rebel Buddy seat.
 
-**`IARebel.choose(s, tracker, view, settings)` returns `result, reason`.** `view` is the Rebel side's (`IAView.of(match, 'rebel')`, or the agent's own of the same shape) plus:
+**`IARebel.choose(rv, settings)` returns `result, reason`.** `rv` is the redacted Rebel view, `IAView.rebel(state, tracker, opts)`: a copy holding only what the Rebels may know (see "Keeping the two sides apart" below). The player is never handed the live state or the tracker. `opts`:
 
 | Field | Meaning |
 |---|---|
@@ -60,7 +60,10 @@ Buddy playing one hero (or more) beside people, while another Buddy seat runs th
 | `partners` | the heroes people play (every other Rebel hero when left out) |
 | `declined` | `{[key]=true}`: proposals the person said no to, so they aren't proposed again |
 | `mustAct` | at the choice of which hero activates, don't wait for the others |
-| `legal` | the legal choices (`IATactics.legal(s)` when left out) |
+| `legal` | the legal choices from the live state (copied; `IATactics.legal` of the copy when left out) |
+| `revealed` | the events revealed so far, `{id=, text=}` |
+
+The old call, `IARebel.choose(s, tracker, view, settings)`, still works for now. It builds the redacted view from what it's given and decides from that alone. It goes once the table agent has switched.
 
 `result` is one of three things, and `reason` is always one line in plain words:
 
@@ -78,14 +81,36 @@ Buddy playing one hero (or more) beside people, while another Buddy seat runs th
 - `friendlyFire`: Blast damage to a person's hero counts against a surge.
 - `heal` and `protect`: healing a person's hero and guarding it. These value abilities that heal or add block to a neighbour; no Core hero ability heals another hero in the tactics yet.
 
-**`IARebel.stage(cards, view, choices, settings)` handles the stage between missions.** `choices` are the campaign layer's legal Rebel choices (`IACampaign.rebelChoices` or `missionChoices`). `view = {record=IACampaign.rebelView(r), own={...}, declined={}}`.
+**`IARebel.stage(cards, sv, settings)` handles the stage between missions.** `sv = IAView.stage(campaign, cards, record, {own=, declined=, choices=})`. It holds the campaign's Rebel view (`IACampaign.rebelView`) copied again with only the Rebels' side, and the legal Rebel choices, copied. The old call, `IARebel.stage(cards, {record=, own=, declined=}, choices, settings)`, still works; it copies what it's given the same way.
 - Class cards for its own heroes it takes itself, with a reason.
 - Buying items spends the shared credits, so it is a proposal (`about='credits'`), for a weapon of its hero's kind first, then armour.
 - The next mission (`about='mission'`) and ending the stage (`about='stage'`) are proposals too.
 
 It never reads the Imperial part of a record. `IACampaign.rebelView` already leaves it out.
 
-**Hidden information.** It reads only the Rebel view: never the Empire's reserves, unrevealed events, agenda or class cards in hand. `test/ia-rebel.lua` checks this with paired states that differ only in those.
+**Hidden information.** It reads only the redacted Rebel view: never the Empire's reserves, unrevealed events, agenda or class cards in hand. See the next section.
+
+## Keeping the two sides apart
+
+The two players are kept apart by construction, not by good behaviour.
+- **The Rebel view is a copy** (`IAView.rebel`). It holds:
+  - a copy of the tactics state: the fields the rules use, taken by name, with an empty log; only the map and the unit cards are shared, both public and unchanging;
+  - the legal choices, copied;
+  - the mission's id, name and endings;
+  - the events revealed so far (`opts.revealed`).
+
+  From the tracker it reads only the mission's id, name and endings. It never reads the mission's events (revealed or not), its setup, reserves or history. It takes nothing from the match, so the reserves, the Imperial hand, the Imperial settings and the Imperial secrets never reach it.
+- **The stage view is a copy** (`IAView.stage`): the campaign layer's Rebel view with no Imperial part, no side deck, no random state and no influence, and the legal choices.
+- **Each player has its own memo.** What `IAEval` works out once and keeps (dice outcomes, attack odds, die averages) is kept in a separate table for each player (`IAEval.use('imperial')` or `'rebel'` as a decision starts). The two never share a table one writes and the other reads. Everything else at module level is a constant.
+- **No player draws a random number.** The rules roll the dice from the match's (or the agent's) own stream.
+- **The tactics' own geometry cache** (`IATactics.prepared`) is shared by every state, but it holds only the map's steps and sight data for each door state, keyed by state, with nothing from either player.
+
+`test/ia-separation.lua` checks all of this:
+- **No shared tables:** no table of the live state or the tracker is reachable from a Rebel view.
+- **Trapped secrets:** whole games of Aftermath, Brushfire and Homecoming run with every Imperial secret wrapped in a table that raises on any read, write, length or traversal while the Rebels decide. That covers the mission's events and setup, the reserves, the agenda and class cards in hand, the Imperial settings, the hand, a planted Imperial plan in the state, and the Imperial player's memo.
+- **Separate memos, no dice:** the two players' memos share no table, and `math.random` raises during every player decision.
+- **Interleaving:** a game played while each player, before every decision of the other, thinks about another game and then forgets everything gives the same choices as one played straight.
+- **The stage:** the stage view shares no table with the record, and the Rebel stage choice is made with the record's Imperial part, side deck and random state trapped.
 
 **`IARebelBot`** is the same player in script mode (`view.script`). It plays whatever heroes it is given, never proposes and never waits. It stands in for the person in team benchmarks and plays every hero in the older ones. Its aims: go for the objective, open the doors in the way, kill door blockers and terminal guards, weigh Imperial fire, rest and strain, and take orders and interrupts (Command, Quick Draw, Return Fire) when they pay. With three heroes it gives the extra activation token to the healthiest hero that didn't hold it.
 

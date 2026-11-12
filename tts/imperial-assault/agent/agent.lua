@@ -207,7 +207,9 @@ local function rebelResult(st, colour, actions)
     local choices = {}
     for i,a in ipairs(actions) do choices[i] = a.stage end
     if IARebel and IARebel.stage then
-      ok, r, why = pcall(IARebel.stage, IACampaignCards.core, {record=S.publicRecord(st.campaign), own={s0.hero}, declined=declinedNow(st)}, choices)
+      -- The redacted stage view (IAView.stage): the Rebels' side of the record and copies of the choices, nothing else.
+      ok, r, why = pcall(IARebel.stage, IACampaignCards.core,
+        IAView.stage(IACampaigns.core, IACampaignCards.core, st.campaign.record, {own={s0.hero}, declined=declinedNow(st), choices=choices}))
     else
       ok, r, why = pcall(S.buddyPick, st.campaign, choices, s0.hero)
     end
@@ -215,11 +217,12 @@ local function rebelResult(st, colour, actions)
     local p = st.play
     local raw = {}
     for i,a in ipairs(actions) do raw[i] = a.rules end
-    local view = IAView.of(p, 'rebel')
-    view.legal, view.own, view.partners, view.declined = raw, {s0.hero}, others(st, colour), declinedNow(st)
+    -- The redacted Rebel view (IAView.rebel): copies of what the Rebels may know, never the live state or tracker.
     local ready = P.readySeats(p)
-    view.mustAct = not (#ready>1 or (#ready==1 and ready[1]~=colour))
-    ok, r, why = pcall(IARebel and IARebel.choose or IARebelBot.choose, p.s, P.publicTracker(p), view)
+    local pub = P.publicTracker(p)
+    local rv = IAView.rebel(p.s, pub, {legal=raw, own={s0.hero}, partners=others(st, colour), declined=declinedNow(st),
+      mustAct=not (#ready>1 or (#ready==1 and ready[1]~=colour)), revealed=pub.mission.events})
+    ok, r, why = pcall(IARebel and IARebel.choose or IARebelBot.choose, rv)
   end
   if not ok or type(r)~='table' then
     -- No pick (or a player error): its own choices go to the first legal one; it never waits forever.
@@ -318,7 +321,7 @@ local function missionView(st)
     for i,t in ipairs(P.publicEndings(p)) do goals[i] = t end
   else
     for _,r in ipairs(m.rules or {}) do if r.active~=false then rules[#rules+1] = r.text end end
-    for _,e in ipairs(m.endings or {}) do if not (e.hidden or e.reveal or e.revealedBy) then goals[#goals+1] = e.text end end
+    for _,e in ipairs(m.endings or {}) do if e.hidden~=true then goals[#goals+1] = e.text end end
   end
   local fired = J.array({})
   if p then for _,id in ipairs(p.fired) do for _,e in ipairs(m.events) do if e.id==id then fired[#fired+1] = e.text end end end end
@@ -374,7 +377,10 @@ local function campaignView(st)
   local played = J.array({})
   for i,x in ipairs(r.played) do played[i] = {mission=x.mission, winner=x.winner} end
   local active = J.array({}) for i,id in ipairs(r.activeSide or {}) do active[i] = id end
-  return {group=cs.group or J.null, stage=r.stage, step=r.step, credits=r.credits, influence=r.influence, heroes=heroes, played=played,
+  -- Open information about the Empire: its class, XP, class cards and rewards (never its agenda cards or decks).
+  local im = r.imperial or {}
+  local imperial = {class=im.class or J.null, xp=im.xp or 0, classCards=arr(im.classCards), rewards=arr(im.rewards)}
+  return {group=cs.group or J.null, imperial=imperial, stage=r.stage, step=r.step, credits=r.credits, influence=r.influence, heroes=heroes, played=played,
     activeSide=active, current=r.current and r.current.mission or J.null, need=cs.need or J.null, needGrid=cs.needGrid or J.null,
     winner=r.winner or J.null, summary=S.summary(cs)}
 end
@@ -708,8 +714,14 @@ local function applyStage(st, T, colour, a)
   -- A Rebel Buddy says what it chose for its own hero, and why: IARebel's reason is a sentence of its own.
   if a.reason and string.find(a.reason, '^%u') then line = seatLabel(st, colour)..': '..a.reason
   elseif a.reason then line = seatLabel(st, colour)..': '..a.label..', because '..a.reason..'.' end
-  -- The Imperial player's purchases stay secret: the Rebels hear only that it chose.
-  if seat(st, colour).side=='imperial' then line = (a.stage.kind=='done') and 'The Empire is done with its upgrades.' or 'The Empire makes an upgrade.' end
+  -- Imperial class cards are open information (Rules Reference Guide: faceup in the play area), so they are said; an
+  -- agenda card stays secret until it is played, so the Rebels hear only that the Empire chose, and its last step reads
+  -- the same whether or not it had anything to buy.
+  if seat(st, colour).side=='imperial' then
+    if a.stage.kind=='classCard' then line = 'The Empire: '..a.label..'.'
+    elseif a.stage.kind=='done' then line = 'The Empire is done with its upgrades.'
+    else line = 'The Empire makes an upgrade.' end
+  end
   say(st, T, line)
   st.declined = {}
   bump(st)

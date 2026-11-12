@@ -177,7 +177,7 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
 - **Card data** in our own words and numbers (`campaign/cards.lua`): the three Item decks with tiers and costs, the Supply deck, the Reward cards, the six heroes' and three Imperial class decks with XP costs, the six Core agenda sets, and the side mission cards. They were read from the mod's cached card sheets and, for the heroes' class decks, from cards.boardwars.eu. The crops are in the library. Two findings:
   - Impounded and Wanted are forced missions bought as agenda cards, not active side missions.
   - The mod files Lord Vader's Command with the Core agenda sets, but it belongs to the Darth Vader pack.
-- **Game memory:** `src/ia-campaign.js` keeps one record per play group in `campaigns/` under Imperial Assault's game folder. A damaged file, or one from a newer Buddy, is moved aside, never overwritten.
+- **Game memory:** `src/ia-campaign.js` keeps one record per play group in `campaigns/` under Imperial Assault's game folder. A damaged file, or one from a newer Buddy, is moved aside, never overwritten. The file holds the Empire's secrets (the agenda hand and deck, the side mission deck) in plain text on the player's PC, so it works on trust.
 - **Tests:** the rules on a made-up card set, the card data, saving in game memory, and 60 seeded whole campaigns. Each campaign uses stubbed mission results and checks the record after every step. Between them they reach every story mission, both finales, Captured and the agenda missions.
 - **Still open:**
   - Card effects in play belong to the tactics engine.
@@ -239,6 +239,21 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
     - Two heroes are wounded by round 2 or 3. Aftermath's E-Web comes in focused and fires twice an activation, and the Legendary reward cards a two-hero party starts with aren't modelled.
   - **Three heroes, rerun on the full roster** (seeds 101 to 160): **the Empire won 51 of 60, 85.0% (73.9 to 91.9%); the Rebels 15.0%.**
   - **Both numbers should drop** once the heroes' class cards come from the tactics session. Rerun them then.
+
+**Keeping the Empire's and the Rebels' players apart, 12 November 2026.** The separation is now structural, not just behavioural.
+- **The Rebel Buddy decides from a copy.** `IARebel.choose(rv)` takes `IAView.rebel(state, tracker, opts)` and is never handed the live state or the tracker.
+  - The copy holds the board, the legal choices, the endings and the revealed events.
+  - From the tracker it reads only the mission's id, name and endings.
+  - Nothing comes from the reserves, the unrevealed events, the hand, the Imperial settings or the Imperial secrets.
+  - Between missions it decides from `IAView.stage`: the campaign layer's Rebel view, with no Imperial part, side deck, random state or influence.
+- **The two players share no caches.** Each keeps its own memo of worked-out dice odds. Neither draws a random number.
+- **`test/ia-separation.lua` checks it:**
+  - no live table reaches a Rebel view;
+  - whole games of Aftermath, Brushfire and Homecoming run with every Imperial secret raising on any read while the Rebels decide;
+  - a game interleaved with each player thinking about another game, then forgetting, gives the same choices as one played straight;
+  - paired states vary the real secrets in the real structures (events, reserves, agenda hand, class cards, settings) and get the same whole output, reasons included;
+  - a real campaign record, through the campaign layer's Rebel view, gives the same stage output whatever its Imperial side holds.
+- **Found on the way:** the offline match plays only some of the 30 missions to the end (Aftermath, Brushfire, Homecoming, Incoming, Indebted, Loose Cannon). It carries out only the mission-format features those need; most others fail at setup or stall.
 
 ## Done means
 

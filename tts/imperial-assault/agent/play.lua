@@ -249,12 +249,8 @@ end
 -- that have fired. Everything else (rules switched off, endings an event reveals, closed points, the reserves, tokens
 -- dealt in secret, events to come) stays out.
 local function ruleOn(p, r) local on = p.tracker.rules and p.tracker.rules[r.id]; if on==nil then return r.active~=false end return on end
-local function endingShown(p, e)
-  local by = e.revealedBy or e.reveal
-  if by==true or e.hidden then return p.revealed and p.revealed[e.id] or false end
-  if type(by)=='string' then return (p.tracker.fired[by] or 0)~=0 end
-  return true
-end
+-- An ending is known unless the mission marks it hidden (an event reveals it, with revealEnding): IAMission.endings.
+local function endingShown(p, e) return e.hidden~=true or (p.tracker.revealed or {})[e.id]==true end
 P.endingShown = endingShown
 function P.publicRules(p)
   local out = {}
@@ -557,9 +553,10 @@ local function process(p, out, news, fact)
     p.fired[#p.fired+1] = ev.id
     if ev.text then news[#news+1] = ev.text end
     apply(p, ev.effects, news)
-    for _,en in ipairs(p.mission.endings or {}) do
-      if (en.revealedBy==ev.id or en.reveal==ev.id) and en.text then news[#news+1] = 'A new way to end the mission: '..en.text end
-    end
+  end
+  -- Endings an event revealed (revealEnding): said as they become known.
+  for _,en in ipairs(out.revealed or {}) do
+    if en.text then news[#news+1] = 'A new way to end the mission: '..en.text end
   end
   for _,c in ipairs(out.choices or {}) do
     local effect = {kind='choose', by=c.by, text=c.text, options=c.options}
