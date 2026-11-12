@@ -8,7 +8,8 @@ The User can start the Core campaign in Tabletop Simulator on the Imperial Assau
 - play Aftermath to its end, with every event and ending firing as the mission says;
 - go through the stage between missions: rewards, experience, credits, buying items, hero and Imperial upgrades, agenda cards and the side mission deck;
 - go on to the next mission the campaign log names, with the campaign record carried over and kept in game memory;
-- find every Core campaign mission drafted and tested, so play isn't blocked wherever the campaign goes.
+- find every Core campaign mission drafted and tested, so play isn't blocked wherever the campaign goes;
+- choose to have Buddy play a Rebel hero beside them as well, so at least two heroes are in play. The Rebel Buddy is a separate seat with only the Rebels' view, and it asks before shared choices (added at The User's request, 12 November 2026).
 
 Before that, offline: a whole campaign played through in the rules logic with Buddy's Imperial player against a scripted Rebel player, every mission reached on some seed, every state checked.
 
@@ -64,3 +65,22 @@ Functions start a campaign, apply a mission's result, list the legal choices of 
 Started 12 November 2026.
 
 - **ia-player, 12 November 2026:** Buddy's Imperial player, the lettered questions for bigger choices, the scripted Rebel player, the offline games master `IAMatch` and the Aftermath benchmark are in `tts/imperial-assault/player/` (README there). The Empire wins 80.0% (68.2 to 88.2%) against the scripted Rebels. Three tactics gaps are worked around in the match and recorded in Project Memory's contradictions page for ia-tactics: object attacks, a door lock that stops the heroes too, and the state check refusing the Self-Destruct pause.
+
+**ia-agent: the table agent and Node side, built and tested offline (12 November 2026).**
+- **Agent:** `tts/imperial-assault/agent/` (`play.lua`, `table.lua`, `agent.lua`, `main.lua`) and `agent-files.json`, tested by `test/ia-agent-play.lua` and `test/ia-agent.lua` on a fake table. It sets up a mission from `missions/<id>.lua` and its grid, runs the tactics, reports facts to the mission tracker and carries out what fires, and keeps the Empire's secrets in Black's view alone.
+- **Node:** `src/imperial-assault.js`, with Imperial Assault's entries in `src/app.js`, `src/attach.js` and `src/multi-seat.js`. Tested by `test/imperial-assault.test.js` and `test/imperial-assault-app.test.js` against the real agent in Fengari.
+- **The map: either answer works, and the live check decides.** The mod's 3D Aftermath doesn't fit the Campaign Guide's layout under any turn, mirror or shift in the cached save, so Buddy's own grid is the default. Buddy draws the guide's grid with vector lines where the mod's map table puts Aftermath, and puts its own pawns and blocks on it.
+  - If the mod's mission-load button lays out a map that does line up, the `layout` control (or an entry in `IATable.LAYOUTS`) takes its origin, square size and quarter turn. With `lines=false` and `markers=false`, Buddy then draws nothing of its own over the mod's tiles and places only its pawns. Tested on the fake table.
+  - The live look is still owed. Host TTS was closed. The test VM was tried on 12 November: it froze outright 47 seconds after boot, under Hyper-V's platform API, even with the host at 40%. It was shut down cleanly through ACPI. No TTS work happened in it.
+- **For ia-player:** the agent calls `IAPlayer.choose(state, tracker, view)` when it is defined. `view.legal` lists the agent's choices: the tactics' own, plus `attackObject` and `decide` (the mission's decisions). The pick is offered as `suggested` in Black's view, and Node plays it. Add the player's files to `agent-files.json` before `agent.lua`.
+- **For ia-campaign:** Node imports `src/ia-campaign.js` if it exists and calls `createCampaign({memory, log})`. That returns `afterMission(result)`, giving Rebel-facing choices `{id, prompt, choices: [{id, label}]}` or null, and `answered({stage, choice, label})`. The result holds the mission, the winner, the ending, the round, the effects (mission card, credits, influence, xp), the heroes and the crates taken.
+- **For ia-tactics:**
+  - Attacking objects (terminals, a resealed door) is done in `play.lua` with surges spent automatically. It belongs in the tactics.
+  - `IATactics.check` refuses the tactics' own Self-Destruct pause (a pending end-of-round choice with no figure active).
+  - `s.allow[id]=false` locks a door to both sides, where Aftermath locks it to the Empire only (Project Memory contradictions).
+- **Still to do, live:**
+  - look at the mod's mission-load map and choose the layout;
+  - set up Aftermath and play one Imperial activation;
+  - check that the mod's tracker functions answer when called as Black.
+
+  This needs host TTS with Imperial Assault 3D loaded, as the test VM can't run it. The driver for it is ready (outside Git): it installs the agent, sends requests and runs read-only probes through the editor port.

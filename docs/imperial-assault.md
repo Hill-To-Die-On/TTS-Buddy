@@ -211,6 +211,21 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
   - **That is above the 40 to 60% the game intends, and the Rebel side is the gap.** The scripted heroes have no class cards, items or the three-hero Heroic reward cards. Before the three-hero token rule was added, the Empire won every game. With two tokens for every hero, it won 25%. So the built-in weights stay, and the live game should settle where they land against people. `guard` is the strongest lever.
   - **Time per choice in Fengari, with 4 workers:** 71 ms on average for the Empire (slowest 1.3 s, about 150 choices a game) and 145 ms for the Rebels. Running 16 workers at once made single choices take up to 30 s.
 - **Tests:** `test/ia-player.lua` checks that every choice is legal and that games finish. It checks that the Empire never reads a Rebel secret and that each view holds only its own side's secrets. It also has hand-built positions with a clearly best move: shoot the nearly wounded hero; damage or accuracy surges by range; Self-Destruct or not; step into the doorway; reseal the door or harden the terminals; reinforce at the threatened terminal. It covers the lettered questions and the token rule too.
+**The table agent and the Node side, 12 November 2026.** Built and tested offline. The live check is still to do: host TTS was closed, and the test VM froze before TTS could start. The split of the work is in [the Core campaign plan](imperial-assault-campaign.md).
+- **Seats:** Black is Buddy, the Empire and games master, and can't be taken over. The Rebel seats are people, each with a hero: Fenn, Gaarkhan or Diala, the heroes the rules have so far.
+- **The map is Buddy's own grid, unless the live check finds the mod's matches.** The grid is drawn on the table where the mod puts Aftermath, with numbered columns and rows. Buddy puts its own pawns on it, and blocks for the terminals and crates. The mod's own 3D Aftermath, as cached, doesn't match the Campaign Guide's layout. If the mod's mission-load map turns out to line up, a layout setting puts Buddy's pawns on the mod's tiles instead.
+- **Playing:**
+  - People move their hero's pawn, and Buddy reads where it was put down. Every choice is also a button on Buddy's board beside the map, and Done ends an activation.
+  - Dice are rolled in the rules logic and shown in chat and on the board.
+  - Threat, threat level and round follow on the mod's own trackers, through its Black-only controls.
+- **As games master** Buddy reports every fact to the mission tracker and carries out what fires:
+  - the reserves at Fortified, with the Empire choosing the E-Web's point;
+  - Lockdown's choice;
+  - the reinforcements in each status phase;
+  - the endings, said in our own short words.
+- **Secrets:** the Rebels never see the reserved groups, the mission's events before they fire, or the Empire's choices. Those are only in Black's view.
+- **The Imperial player** plays the first legal choice until ia-player's is in.
+- **After a mission** the result goes to the campaign stage, whose choices for the Rebels show on the board.
 
 ## Done means
 

@@ -12,6 +12,7 @@ import { asciiJson, luaString } from './lua.js';
 export const repositoryRoot = fileURLToPath(new URL('..', import.meta.url));
 export const flammeRougeManifest = 'tts/flamme-rouge/agent-files.json';
 export const horrifiedManifest = 'tts/horrified/agent-files.json';
+export const imperialAssaultManifest = 'tts/imperial-assault/agent-files.json';
 
 function replyCallId(value) {
   if (typeof value !== 'string') return undefined;
@@ -95,6 +96,12 @@ function safePath(path) {
     !normalize(path).split(/[\\/]/).includes('..');
 }
 
+// The chunk sent to the table: the files in order. A scoped manifest ({scoped: true, files: [...]}) puts each file in a
+// do block of its own, so each keeps its own 200 locals (Lua's limit for one function); files share only globals.
+export function agentBundle(sources, scoped = false) {
+  return scoped ? sources.map(source => `do\n${source}\nend`).join('\n') : sources.join('\n');
+}
+
 export async function loadAgentSource({ root = repositoryRoot, manifest = flammeRougeManifest } = {}) {
   let text;
   try {
@@ -122,5 +129,5 @@ export async function loadAgentSource({ root = repositoryRoot, manifest = flamme
       throw Error(`Buddy's table agent is incomplete: ${file} was not found. Extract the whole TTS Buddy folder again.`);
     }
   }
-  return sources.join('\n').replace(/\r\n/g, '\n');
+  return agentBundle(sources, listed?.scoped === true).replace(/\r\n/g, '\n');
 }
