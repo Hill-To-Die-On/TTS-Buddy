@@ -1552,7 +1552,14 @@ function T.act(s, choice, opts)
   if not chosen then return false, 'not a legal choice now: '..k end
   currentOpts = opts or {}
   APPLY[chosen.type](s, chosen, currentOpts.random or math.random)
-  popInterrupt(s)
+  -- Interrupts resolve in turn; then a figure defeated during its own activation (by an interrupt, Sentinel, a
+  -- reaction or its own costs) has that activation end at once (Rules Reference, Defeated).
+  while true do
+    popInterrupt(s)
+    if s.pending then break end
+    local a = s.active
+    if a and a.figure and not s.figures[a.figure].alive then endFigure(s) else break end
+  end
   currentOpts = {}
   return true
 end
@@ -1770,7 +1777,8 @@ function T.check(s)
     if g.side~=s.turn then return 'group '..a.group..' is active on the wrong side' end
     if a.figure then
       local f = s.figures[a.figure]
-      if not f or not f.alive then return 'the active figure is not on the map' end
+      -- While an interrupt is still resolving, a defeated active figure waits for it to finish before its activation ends.
+      if not f or (not f.alive and not s.pending) then return 'the active figure is not on the map' end
       if f.group~=a.group then return 'the active figure is not in the active group' end
       if a.actions<0 or a.actions>ACTIONS then return 'impossible actions left '..a.actions end
       if a.mp<0 then return 'negative movement points' end
