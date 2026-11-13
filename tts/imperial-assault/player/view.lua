@@ -91,8 +91,8 @@ end
 --   rv.revealed  the events revealed so far, {id=, text=} (opts.revealed, else tracker.revealed)
 --   rv.mission   its id and name
 --   rv.own, rv.partners, rv.declined, rv.mustAct, rv.script, rv.secret   from opts (the Rebels' own)
--- From the tracker it reads only the mission's id, name and endings, and tracker.revealed: never its events (revealed or
--- not), setup, reserves or history. Nothing of the match is read at all: the reserves, the hand, the Imperial settings
+-- From the tracker it reads only the mission's id, name, endings and standing rules (the public briefing), which rules
+-- apply now, and tracker.revealed: never its events (revealed or not), setup, reserves or history. Nothing of the match is read at all: the reserves, the hand, the Imperial settings
 -- and the Imperial secrets are not passed in.
 local STATE_FIELDS = {'map', 'round', 'mode', 'initiative', 'turn', 'phase', 'threat', 'threatLevel', 'stalled',
   'figures', 'order', 'groups', 'groupOrder', 'doors', 'tokens', 'tokenOrder', 'objects', 'objectOrder', 'allow',
@@ -151,6 +151,11 @@ function V.rebel(s, tracker, opts)
   if mission then
     rv.mission = {id=mission.id, name=mission.name}
     for i,e in ipairs(mission.endings or {}) do rv.endings[i] = {id=e.id, winner=e.winner, text=e.text, when=deep(e.when)} end
+    -- The mission's standing rules are its public briefing (what may be interacted with, carried, escaped by,
+    -- controlled), and which apply now is on the table for all to see.
+    rv.rules = {}
+    for i,r in ipairs(mission.rules or {}) do rv.rules[i] = deep(r) end
+    rv.ruleOn = deep(tracker.rules or {})
   end
   rv.goals.destroy = rebelTargets(rv.endings, rs)
   for _,e in ipairs(rv.endings) do
@@ -175,6 +180,7 @@ function V.rebel(s, tracker, opts)
   rv.partners = opts.partners and deep(opts.partners) or nil
   rv.declined = deep(opts.declined or {})
   rv.mustAct, rv.script = opts.mustAct, opts.script
+  rv.done = deep(opts.done or {}) -- targets already used to effect at the table (public)
   rv.secret = opts.secret
   return rv
 end
