@@ -676,7 +676,7 @@ function R.choose(a, b, c, d)
   if #legal==0 then return nil end
   local c = contextFor(s, view, set)
   local who = R.concerns(s)
-  if who==nil then
+  if who==nil and not s.pending then
     -- Which hero activates: only its own, and perhaps a person's first.
     local own = {}
     for _,o in ipairs(legal) do if o.type~='activate' or c.isOwn[o.figure] then own[#own+1] = o end end

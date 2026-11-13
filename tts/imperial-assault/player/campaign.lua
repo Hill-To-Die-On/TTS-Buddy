@@ -91,6 +91,10 @@ function CP.effectsOf(cp, m, mission, res)
     if kinds[e.kind] then
       local x = {}
       for kk,v in pairs(e) do x[kk] = v end
+      -- A reward the Rebels give to a hero of their choosing: the Rebel Buddy's hero takes it (else the first hero).
+      if x.choice=='rebel' and not x.hero and x.to~='imperial' then
+        x.hero = cp.buddy or (cp.record and cp.record.heroes[1] and cp.record.heroes[1].id)
+      end
       effects[#effects+1] = x
     end
   end

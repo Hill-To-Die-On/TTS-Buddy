@@ -48,4 +48,10 @@ do -- a mission's campaign effects go on as the mission format writes them (the 
   eq(table.concat(kinds, ','), 'forcedMission,rewardCard,xp', 'campaign effects only, unchanged')
 end
 
+do -- a reward the Rebels choose a hero for goes to the Rebel Buddy's hero
+  local cp = {failures={}, buddy='jyn', record={heroes={{id='gaarkhan'}, {id='jyn'}}}}
+  local fx = CP.effectsOf(cp, {rewards={{kind='rewardCard', card='Rebel Recon', to='rebel', choice='rebel'}}}, IAMissions.aftermath, {ending='x'})
+  eq(fx[1].hero, 'jyn', 'the Rebels give it to a hero')
+end
+
 print('Imperial Assault offline campaign tests passed')

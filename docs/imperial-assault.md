@@ -308,6 +308,36 @@ The record is checked after every step. `test/ia-campaign-play.lua` runs one cam
   - The tactics keep a figure that an interrupt defeats as its activation starts (Jyn's Quick Draw) as the active figure, and their own state check then refuses the state. The match works round it (above) until ia-tactics fixes it.
 - **Each workaround is marked `WORKAROUND` in the code** and listed in `player/README.md`, to come out when its fix merges.
 
+**Sensible Rebels, and the balance against them, 13 November 2026.**
+- **The four campaign workarounds are gone:** Quick Draw, Captured forced twice, Generous Donations' winner and reward-card names are fixed at their source.
+- **Heroes claim the party's reward card.** Two heroes take Legendary. Three take Heroic: one starts with the second activation token, and the tactics pass it on.
+- **The offline games master carries out the rules that make a Rebel objective,** as a person at the table would: interact (with its attribute test and the doors it opens), carry, escape, control, heroes at a target, and the mission's own tokens on the table.
+- **The Rebel player pursues every kind of objective** from the public briefing: interactions, tokens to take, the way out with what it carries, targets to control, places to reach, figures to hunt, holding out. The scripted heroes share it, so the benchmarks test the Empire against Rebels that go for the mission. In A Simple Task, for example, the Rebels now steal the formula in about half the games, where before they never did.
+- **Aftermath** (60 games each, 4 workers):
+
+| Rebels | Empire wins | 95% interval |
+|---|---|---|
+| Three scripted heroes (seeds 101 to 160) | 16 of 60, 26.7% | 17.1 to 39.0% |
+| Two scripted heroes (pairs from the six) | 33 of 60, 55.0% | 42.5 to 66.9% |
+| A scripted person and the Rebel Buddy (same pairs) | 37 of 60, 61.7% | 49.0 to 72.9% |
+
+  - Two heroes are now in or near the game's intended band.
+  - Three heroes beat the Empire, and no weight fixes it. On 40 games each: `guard=2` 27.5%, `guard=8` 12.5%, `wound=22,lastHero=30` 25.0%, both of the first and third together 25.0%. The built-in weights stay.
+- **Campaigns** (seeds 1 to 12; all 24 finished, every record check passing):
+
+| Party | Empire won campaigns | Missions ended by their own rules: Empire won (95%) | Stalled |
+|---|---|---|---|
+| 3 heroes | 12 of 12 (75.7 to 100%) | 89 of 113, 78.8% (70.3 to 85.3%) | 33 of 147 |
+| 2 heroes | 12 of 12 (75.7 to 100%) | 88 of 113, 77.9% (69.4 to 84.5%) | 34 of 147 |
+
+  - **Missions that stand out:**
+    - The Empire won every one of Captured, Drawn In, The Source and Desperate Hour, 48 plays combined; the story's later missions and the finale decide the campaign. Their Rebel objectives need what the offline games master doesn't carry out yet: a door locked to everyone opened by a test, incapacitated heroes, and figures that act after others.
+    - The Rebels won every Under Siege (holding out) and Breaking Point. Generous Donations is scored, with no winner.
+    - Aftermath went 15 of 24 to the Empire, A Simple Task 10 of 10.
+  - **Stalls:** about a quarter of missions stalled (no ending within the choice limit), most of them missions whose Rebel ending needs one of those mechanics.
+- **Fixed on the way:** the Rebel Buddy waited at an end-of-round card window, which counted as the choice of who activates (one mission stopped). A reward the Rebels give to a hero of their choosing (Viper's Den's Rebel Recon) now goes to the Rebel Buddy's hero (three results had been refused).
+- **What would make the campaign numbers a fair measure:** the games master carrying out the remaining rule kinds, starting with the story missions above. The Empire's weights aren't the lever: on Aftermath they barely move the result.
+
 ## Done means
 
 - The first mission played to its end with Buddy as the Empire and games master and a person as the Rebels, with every trigger firing at the right moment and the right side declared the winner.
