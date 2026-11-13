@@ -3,6 +3,8 @@
 TTSBuddy = TTSBuddy or {}
 TTSBuddy.agent = FlammeRougeAgent.VERSION
 TTSBuddy.state = TTSBuddy.state or FlammeRougeAgent.newState()
+-- Buddy in the table chat (docs/table-chat.md): hook onChat, keeping the mod's own.
+Workshop.chat.attach()
 
 function TTSBuddy.context() return TTSBuddy.state, Workshop.tts(), FlammeRougeProfile end
 
@@ -14,6 +16,7 @@ local function dispatch(requestJson)
     view=function() A.tick(st, T, P); return A.view(st, T, P) end,
     act=function(req) return A.act(st, T, P, req) end,
     control=function(req) return A.control(st, T, P, req) end,
+    chat=Workshop.chat.handler,
   }, requestJson)
 end
 

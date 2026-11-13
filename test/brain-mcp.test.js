@@ -44,7 +44,7 @@ test('the helper speaks the protocol: initialize, ping, tools/list, notification
   assert.deepEqual(client.unsolicited, [], 'a notification gets no reply');
 
   const listed = (await client.request('tools/list')).result.tools;
-  assert.deepEqual(listed.map(tool => tool.name), ['wait_for_decision', 'choose_move', 'get_status']);
+  assert.deepEqual(listed.map(tool => tool.name), ['wait_for_decision', 'choose_move', 'say_in_chat', 'get_status']);
   for (const tool of listed) {
     assert.equal(tool.inputSchema.type, 'object');
     assert.doesNotMatch(tool.description, /\u2014/);

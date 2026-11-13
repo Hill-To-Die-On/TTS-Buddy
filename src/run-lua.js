@@ -27,6 +27,7 @@ const suites = [
   ['test/tutorial.lua', 'Flamme Rouge tutorial tests passed'],
   ['test/flamme-rouge.lua', '20 seeded Flamme Rouge races passed'],
   ['test/workshop.lua', 'Workshop geometry tests passed'],
+  ['test/workshop-chat.lua', 'Workshop chat tests passed'],
   ['test/flamme-rouge-table.lua', 'Workshop seat and spot tests passed'],
   ['test/flamme-rouge-agent.lua', 'Table agent control tests passed', [bundle]],
   ['test/horrified.lua', 'Horrified drafted profile tests passed'],
@@ -83,6 +84,10 @@ const suites = [
   ['test/ia-campaign-play.lua', 'Imperial Assault offline campaign tests passed'],
   ['test/ia-agent-play.lua', 'Imperial Assault play tests passed'],
   ['test/ia-agent.lua', 'Imperial Assault agent tests passed', [iaBundle]],
+  // Buddy in the table chat (docs/table-chat.md): each game's agent answers chat and hooks onChat.
+  ['test/workshop-chat-agent.lua', 'Agent chat op tests passed', [bundle, '1']],
+  ['test/workshop-chat-agent.lua', 'Agent chat op tests passed', [horrifiedBundle, '2']],
+  ['test/workshop-chat-agent.lua', 'Agent chat op tests passed', [iaBundle, '2']],
 ];
 let failed = false;
 for (const [file, marker, args = []] of suites) {

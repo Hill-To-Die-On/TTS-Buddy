@@ -37,6 +37,8 @@ export function createHandover({
     pick: question => current.pick(question),
     choose: snapshot => current.choose(snapshot),
     explain: step => current.explain?.(step),
+    // The table chat's voice follows whoever plays now (src/table-chat.js decides where an assistant may speak).
+    get talk() { return current.talk; },
   };
 
   async function lookForNewModel() {

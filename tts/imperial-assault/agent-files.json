@@ -4,6 +4,7 @@
     "tts/workshop/json.lua",
     "tts/workshop/protocol.lua",
     "tts/workshop/tts.lua",
+    "tts/workshop/chat.lua",
     "tts/imperial-assault/profile.lua",
     "tts/imperial-assault/maps/map.lua",
     "tts/imperial-assault/tactics/dice.lua",

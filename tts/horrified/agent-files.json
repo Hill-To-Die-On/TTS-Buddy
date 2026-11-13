@@ -2,6 +2,7 @@
   "tts/workshop/json.lua",
   "tts/workshop/protocol.lua",
   "tts/workshop/tts.lua",
+  "tts/workshop/chat.lua",
   "tts/horrified/data.lua",
   "tts/horrified/profile.lua",
   "tts/horrified/rules.lua",

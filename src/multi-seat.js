@@ -75,9 +75,11 @@ export function parseMonsters(text, known) {
 export class MultiSeatSession {
   constructor(client, adapter, {
     playerFor, log = () => {}, record = () => {}, strain, assign = {}, options = {}, remembered = {}, onLearned = () => {}, onView = () => {},
-    explain = null, readingMs = defaultReadingMs, now = () => Date.now(), maxResends = 3, maxRejections = 3, maxPollFailures = 5,
+    explain = null, readingMs = defaultReadingMs, now = () => Date.now(), maxResends = 3, maxRejections = 3, maxPollFailures = 5, chat = null,
   }) {
     this.client = client;
+    // Buddy in the table chat (src/table-chat.js, docs/table-chat.md): read and answered once a tick, after the poll.
+    this.chat = chat;
     this.explain = explain;
     this.readingMs = readingMs;
     this.now = now;
@@ -177,6 +179,7 @@ export class MultiSeatSession {
 
   // Commands from the Buddy window. Table commands are queued so there is still only one request in flight.
   command(input) {
+    if (this.chat?.command(input)) return;
     const words = String(input).trim().split(/\s+/);
     const name = (words[0] ?? '').toLowerCase();
     const colour = words[1] ? capitalise(words[1]) : null;
@@ -528,6 +531,7 @@ export class MultiSeatSession {
     }
     const view = await this.poll();
     if (!view) return;
+    await this.chat?.tick(this, view);
     await this.sendSeats();
     await this.explainLesson(view);
     if (this.lost) return;
@@ -614,7 +618,8 @@ export class MultiSeatSession {
         const agrees = await this.player(colour).agree(view, { text: view.decision.prompt });
         actionId = view.decision.options.find(option => option.answer === (agrees === true ? 'yes' : 'no'))?.id;
       } else {
-        actionId = await this.player(colour).choose({ ...view, legalActions: offered }, { optional });
+        // A move a person suggested in the chat and Buddy agreed to goes first, if it is still on offer.
+        actionId = this.chat?.preferred(colour, view, offered) ?? await this.player(colour).choose({ ...view, legalActions: offered }, { optional });
       }
     } catch (error) {
       this.pause();
