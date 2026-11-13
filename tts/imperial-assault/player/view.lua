@@ -42,6 +42,25 @@ local function goalsFor(match, side)
     if not f or f.alive then alive[#alive+1] = id end
   end
   if side=='rebel' then g.destroy = alive else g.protect = alive end
+  -- The Empire's own objectives to destroy (Breaking Point's supply caches): objects on the table its endings name.
+  if side=='imperial' and match.s then
+    local mine = {}
+    for _,e in ipairs(m.endings) do
+      if e.winner=='imperial' and e.when then
+        walk(e.when, function(c)
+          if c.on=='destroyed' then
+            local kind = c.all or (c.match and c.match.kind)
+            local object = c.object or (c.match and c.match.object)
+            for _,oid in ipairs(match.s.objectOrder or {}) do
+              local o = match.s.objects[oid]
+              if o and o.alive and ((kind and o.kind==kind) or (object and oid==object)) then mine[#mine+1] = oid end
+            end
+          end
+        end)
+      end
+    end
+    g.destroy = mine
+  end
   return g
 end
 
@@ -96,7 +115,7 @@ end
 -- and the Imperial secrets are not passed in.
 local STATE_FIELDS = {'map', 'round', 'mode', 'initiative', 'turn', 'phase', 'threat', 'threatLevel', 'stalled',
   'figures', 'order', 'groups', 'groupOrder', 'doors', 'tokens', 'tokenOrder', 'objects', 'objectOrder', 'allow',
-  'active', 'pending', 'queue', 'bonuses', 'uses', 'testTokens'}
+  'active', 'pending', 'queue', 'bonuses', 'uses', 'testTokens', 'tests', 'incapacitation', 'actsAfter', 'doorNoBlock'}
 local function deep(v, k)
   if type(v)~='table' or k=='map' or k=='unit' then return v end
   local out = {}
@@ -181,6 +200,8 @@ function V.rebel(s, tracker, opts)
   rv.declined = deep(opts.declined or {})
   rv.mustAct, rv.script = opts.mustAct, opts.script
   rv.done = deep(opts.done or {}) -- targets already used to effect at the table (public)
+  rv.doneBy = deep(opts.doneBy or {}) -- 'figure|target': interactions each figure has made (public)
+  rv.hints = opts.hints and deep(opts.hints) or nil -- tests only: objectives from the mission's hidden events (IAMatch hints=true)
   rv.secret = opts.secret
   return rv
 end

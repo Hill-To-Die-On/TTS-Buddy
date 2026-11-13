@@ -42,8 +42,8 @@ IAMissions['a-new-threat'] = {
       nexuElite = {'4,16'},        -- its large token covers 4,16 to 5,17
     },
     -- Special setup: one red, one blue and one green terminal token go face down, one on each terminal space, in an
-    -- order the placing player chooses.
-    terminalTokens = {'terminal-red', 'terminal-blue', 'terminal-green'},
+    -- order the placing player chooses (dealt here as hidden colours on the three terminals, shuffled).
+    deal = {{tokens={'terminal-1', 'terminal-2', 'terminal-3'}, colours={'red', 'blue', 'green'}, random=true}},
   },
 
   counters = {investigated = 0},

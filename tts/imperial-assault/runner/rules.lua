@@ -310,7 +310,7 @@ function R.syncTests(r)
       local targets = {}
       if on then
         for id in pairs(s.map.doors) do if not s.doors[id].open and listHas(rule.target, id) or (listHas(rule.target, 'door') and s.doors[id] and not s.doors[id].open) then targets[#targets+1] = id end end
-        for tid,t in pairs(s.tokens) do if t.active and tokenMatches(r, rule.target, tid) then targets[#targets+1] = tid end end
+        for tid,t in pairs(s.tokens) do if t.active and tokenMatches(r, rule.target, tid) and not r.everCarried[tid] then targets[#targets+1] = tid end end
       end
       local want = {}
       for _,id in ipairs(targets) do
@@ -360,6 +360,7 @@ RULES.interact = {
     local first = nil
     for _,x in ipairs(all) do if ruleTargets(r, x, c.target) then first = x break end end
     if first~=rule then return nil end
+    if r.everCarried[c.target] and not c.option then return true end
     for _,x in ipairs(all) do
       if ruleTargets(r, x, c.target) and permits(r, x, f, c.target) then
         if c.option then return nativeTests(x) and true or nil end
@@ -457,12 +458,22 @@ function R.missionAction(r, c)
           break
         end
       end
-      r.doneBy[f.id..'|'..c.target] = true
+      if not rule.options then r.doneBy[f.id..'|'..c.target] = true end
     end
     table.insert(r.pendingFacts, 1, fact)
+    R.offerOptions(r, rule, f, fact)
   end
   R.flushFacts(r)
   return true
+end
+-- An interact rule's options (The Source's captured officer): once the interaction is done, the interacting side picks
+-- one; its effects name the interacting figure as 'self'.
+function R.offerOptions(r, rule, f, fact)
+  if not rule or not rule.options or (fact and fact.result=='fail') then return end
+  local options = {}
+  for _,o in ipairs(rule.options) do options[#options+1] = {id=o.id, text=o.text, effects=o.effects} end
+  R.queue(r, {by=f.side, kind='choose', ask={kind='choose', effect={text=rule.text, options=options}},
+    pick=function(rr, id, o) R.applyNested(rr, o.effects, {fact=fact, self=f.id}, 'rule:'..rule.id) end})
 end
 function R.flushFacts(r)
   while #r.pendingFacts>0 and not r.over do R.report(r, table.remove(r.pendingFacts, 1)) end
@@ -477,9 +488,10 @@ function R.interacted(r, f, tid, kind, round, given)
     colour=token.colour or (r.hidden[tid] and r.hidden[tid].colour), round=round})
   if r.neutral[tid] then fact.kind = 'figure' end
   local took, tested, revealed = false, false, false
+  local optionRule, spent, effectRule = nil, false, nil
   for _,rule in ipairs(r.mission.rules or {}) do
     if r.ruleApplied[rule.id] and matches(r, f, rule.by) then
-      if rule.kind=='interact' and tokenMatches(r, rule.target, tid) and carrying(f, rule.carrying)
+      if rule.kind=='interact' and tokenMatches(r, rule.target, tid) and carrying(f, rule.carrying) and not r.everCarried[tid]
         and not (rule.unless and IAMission.holds(r.tracker, rule.unless, {figure=f.id, target=tid})) then
         if rule.test and not tested then
           tested = true
@@ -503,22 +515,63 @@ function R.interacted(r, f, tid, kind, round, given)
           end
           local unlocks = rule.unlocks
           for _,d in ipairs(type(unlocks)=='table' and unlocks or {unlocks}) do if s.doors[d] then R.unlockDoor(r, d) end end
+          if rule.destroys then R.destroyTarget(r, tid, round) end
+          if rule.options then optionRule = rule end
+          if rule.effects then effectRule = rule end
+          if rule.test or rule.opens or rule.unlocks or rule.reveal or rule.destroys then spent = true end
           if (rule.reveal or r.hidden[tid]) and not revealed then revealed = true; R.revealToken(r, tid, f.side, round) end
         end
-      elseif rule.kind=='carry' and tokenMatches(r, rule.tokens, tid) and not took and not r.carried[tid] then
+      end
+    end
+  end
+  -- Then a carry rule's token is taken, once a test on it (if any) has passed. keepIf is read as it is taken: a figure it
+  -- doesn't allow discards the token instead (Brushfire's disarmed explosives away from Fenn). A token carried before
+  -- and dropped is simply picked up.
+  for _,rule in ipairs(r.mission.rules or {}) do
+    if r.ruleApplied[rule.id] and matches(r, f, rule.by) and rule.kind=='carry' and tokenMatches(r, rule.tokens, tid)
+      and not took and not r.carried[tid] and fact.result~='fail' then
+      took = true
+      if rule.keepIf and not r.everCarried[tid] and not IAMission.holds(r.tracker, rule.keepIf, {figure=f.id}) then
+        if s.tokens[tid] then s.tokens[tid].active = false end
+        R.emit(r, {kind='tokenRemoved', token=tid, why='discarded'})
+      else
         T.carry(s, f.id, tid)
         if s.tokens[tid] then s.tokens[tid].active = false end
-        took = true
         r.carried[tid] = {rule=rule.id, figure=f.id}
+        r.everCarried[tid] = true
         R.carryPenalty(r, f, rule, 1)
         r.pendingFacts[#r.pendingFacts+1] = {on='tokenTaken', token=tid, kind=(r.hidden[tid] and r.hidden[tid].kind) or kind,
           colour=token.colour, figure=f.id, side=f.side, round=round}
       end
     end
   end
-  if fact.result~='fail' then r.done[tid] = true; r.doneBy[f.id..'|'..tid] = true end
+  -- done for everyone once spent (a test passed, a door opened, a token taken or gone); else done by this figure only (each
+  -- hero turning their own items face up)
+  if fact.result~='fail' and not optionRule then
+    r.doneBy[f.id..'|'..tid] = true
+    if spent or took or (s.tokens[tid] and s.tokens[tid].active==false) then r.done[tid] = true end
+  end
   table.insert(r.pendingFacts, 1, fact)
+  R.offerOptions(r, optionRule, f, fact)
+  if effectRule and fact.result~='fail' then R.applyNested(r, effectRule.effects, {fact=fact, self=f.id}, 'rule:'..effectRule.id) end
   R.flushFacts(r)
+end
+
+-- A target an interaction destroys (destroys=true): its attackable object destroyed as an attack would, or the token
+-- taken off the map and reported destroyed.
+function R.destroyTarget(r, tid, round)
+  local s = r.s
+  local o = s.objects[tid]
+  if o and o.alive then T.harm(s, o, o.unit.health-o.damage, 'mission') return end
+  for id,ob in pairs(r.objects) do
+    local so = s.objects[id]
+    local t = s.tokens[tid]
+    if so and so.alive and t and so.x==t.x and so.y==t.y and ob.kind~='door' then T.harm(s, so, so.unit.health-so.damage, 'mission') return end
+  end
+  local t = s.tokens[tid]
+  if t then t.active = false end
+  R.emit(r, {kind='removed', object=tid, why='destroyed'})
+  r.pendingFacts[#r.pendingFacts+1] = {on='destroyed', object=tid, kind=t and t.kind, round=round}
 end
 
 -- A face-down token turned up: its kind and colour shown, and the tokenRevealed fact.
@@ -556,18 +609,6 @@ end
 RULES.carry = {
   apply = function(r, rule) end,
   remove = function(r, rule) end,
-  -- keepIf: a carrier for whom it no longer holds drops the token where it stands.
-  afterChoice = function(r, rule)
-    if not rule.keepIf then return end
-    for tid,c in pairs(r.carried) do
-      local f = c.figure and r.s.figures[c.figure]
-      if c.rule==rule.id and f and f.alive and f.carrying and f.carrying[tid] and not IAMission.holds(r.tracker, rule.keepIf, {figure=f.id}) then
-        T.drop(r.s, f.id, tid)
-        R.carryPenalty(r, f, rule, -1)
-        r.carried[tid] = nil
-      end
-    end
-  end,
 }
 -- A token dropped (on defeat, or by keepIf) can be taken again; its carrier loses the penalty.
 local baseDropped = R.DIGEST.dropped

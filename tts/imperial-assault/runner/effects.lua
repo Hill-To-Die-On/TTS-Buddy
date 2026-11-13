@@ -236,7 +236,49 @@ local function closeDoor(r, id, e)
     R.hook(r, 'doorClosed', id)
   end
 end
-EFFECTS.openDoor = function(r, e) openDoor(r, e.door) end
+-- Doors next to a figure or token (door={near=id}).
+local function doorsNear(r, target)
+  local out = {}
+  local fid = R.figureOf(r, target)
+  local f = fid and r.s.figures[fid]
+  for id,door in pairs(r.s.map.doors) do
+    if not r.s.doors[id].open and not r.removedDoors[id] then
+      local near = false
+      if f then near = R.besideDoor(r, f, id)
+      else
+        for k in pairs(door.squares) do
+          local x, y = T.parsePos(k)
+          for _,sq in ipairs(R.squaresOf(r, target)) do if math.max(math.abs(sq[1]-x), math.abs(sq[2]-y))<=1 then near = true end end
+        end
+      end
+      if near then out[#out+1] = id end
+    end
+  end
+  table.sort(out)
+  return out
+end
+EFFECTS.openDoor = function(r, e, ctx)
+  if type(e.door)~='table' then openDoor(r, e.door) return end
+  local list = doorsNear(r, e.door.near)
+  if #list==0 then return end
+  if #list==1 then openDoor(r, list[1]) return end
+  local options = {}
+  for _,id in ipairs(list) do options[#options+1] = {id=id, text='Open '..id} end
+  R.queue(r, {by=e.by or (ctx and ctx.fact and ctx.fact.side) or 'rebel', kind='choose', ask={kind='choose', effect={text='Which door opens?', options=options}},
+    pick=function(rr, id) openDoor(rr, id) end})
+end
+-- secure: objectives next to a figure (or every one the target names) secured at once.
+EFFECTS.secure = function(r, e, ctx)
+  local s = r.s
+  local fid = e.near and R.figureOf(r, e.near)
+  local f = fid and s.figures[fid]
+  for tid,t in pairs(s.tokens) do
+    if t.active~=false and R.tokenMatches(r, e.target, tid) and (not e.near or (f and R.near(f, {{t.x, t.y}})) or (not f and R.near({x=t.x, y=t.y, w=1, h=1}, R.squaresOf(r, e.near)))) then
+      r.pendingFacts[#r.pendingFacts+1] = {on='secured', target=tid, kind=t.kind, colour=t.colour, side=e.side or (ctx and ctx.fact and ctx.fact.side) or 'rebel', round=s.round}
+    end
+  end
+  R.flushFacts(r)
+end
 EFFECTS.openAllDoors = function(r, e) for _,id in ipairs(R.doorsNamed(r, 'all')) do if not r.removedDoors[id] then openDoor(r, id) end end end
 EFFECTS.closeDoor = function(r, e) closeDoor(r, e.door, e) end
 EFFECTS.closeAllDoors = function(r, e) for _,id in ipairs(R.doorsNamed(r, 'all')) do closeDoor(r, id, e) end end
@@ -500,7 +542,13 @@ EFFECTS.place = function(r, e, ctx)
   local near = to.nextTo or to.near
   local squares = {}
   local occ = T.occupancy(s)
-  for _,b in ipairs(R.squaresOf(r, near)) do
+  if to.area then
+    for _,at in ipairs((r.grid.areas or {})[to.area] or {}) do
+      local sq = s.map.squares[at]
+      if sq and not occ[at] and sq.terrain~='blocking' and sq.terrain~='impassable' then squares[#squares+1] = at end
+    end
+  end
+  for _,b in ipairs(near and R.squaresOf(r, near) or {}) do
     for dx=-1,1 do for dy=-1,1 do
       local k = key(b[1]+dx, b[2]+dy)
       local sq = s.map.squares[k]
@@ -510,7 +558,7 @@ EFFECTS.place = function(r, e, ctx)
   table.sort(squares)
   if #squares==0 then r.stats.unresolved.place = (r.stats.unresolved.place or 0)+1; return end
   if e.figure then
-    local fid = R.figureOf(r, e.figure)
+    local fid = (e.figure=='self' and (ctx.self or (ctx.fact and ctx.fact.figure))) or R.figureOf(r, e.figure)
     local f = fid and s.figures[fid]
     if not f or not f.alive then return end
     R.queue(r, {by=to.choice or f.side, kind='square', ask={kind='square', squares=squares, text=e.text or 'Where is it placed?'}, pick=function(rr, at)
@@ -537,7 +585,9 @@ EFFECTS.switchSide = function(r, e, ctx)
   for _,id in ipairs(type(spec)=='table' and spec or {spec}) do
     local tok = s.tokens[id]
     local mf = R.missionFigure(r, id)
-    if tok and r.neutral[id] and mf then
+    local onMap = R.figureOf(r, id) and s.figures[R.figureOf(r, id)] and s.figures[R.figureOf(r, id)].alive
+    -- a token standing for a mission figure not on the map yet (Imperial Hospitality's captive): the figure takes its place
+    if tok and mf and tok.active~=false and not onMap then
       tok.active = false
       R.emit(r, {kind='tokenRemoved', token=id, why='figure'})
       local at = R.freeSquareNear(r, tok.x, tok.y)

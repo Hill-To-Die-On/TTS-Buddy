@@ -48,6 +48,7 @@ P.DEFAULTS = {
   holdThreat = 0,      -- threat kept back each status phase (none: threat buys nothing else in a mission yet)
   doorDelay = 1.5,     -- a locked door's health counts this much while heroes are outside it
   objectHealth = 1,    -- each point of health added to a threatened terminal
+  destroy = 2,         -- each point of damage to an object the Empire's own ending needs destroyed, per point a hero's is worth
   newPoint = 1,        -- a deployment point opened
   candidates = 10,     -- squares looked at closely for each move (the rest are ranked by a quick score)
 }
@@ -82,6 +83,22 @@ local function contextFor(s, view, set)
   c.imps = E.living(s, 'imperial', false)
   c.unwounded = 0
   for _,h in ipairs(c.heroes) do if T.isHero(h) and not h.wounded then c.unwounded = c.unwounded+1 end end
+  c.destroy = {}
+  for _,id in ipairs((c.view.goals or {}).destroy or {}) do c.destroy[id] = true end
+  -- Heroes no Imperial figure can walk to (behind doors only the Empire's attacks open): its doors are worth breaking.
+  c.heroesShut = false
+  if #c.heroes>0 and #c.imps>0 then
+    local starts = {}
+    for _,f in ipairs(c.imps) do for _,sq in ipairs(T.squaresOf(f)) do starts[#starts+1] = sq end end
+    local ok, walk = pcall(E.walk, s, starts, false)
+    if ok and walk then
+      local reached = false
+      for _,h in ipairs(c.heroes) do
+        for _,sq in ipairs(T.squaresOf(h)) do for _,d in ipairs(T.DIRECTIONS) do if walk[key(sq[1]+d[1], sq[2]+d[2])] then reached = true end end end
+      end
+      c.heroesShut = not reached
+    end
+  end
   c.protect = {}
   for _,id in ipairs((c.view.goals or {}).protect or {}) do
     local o = T.thing(s, id)
@@ -125,7 +142,15 @@ end
 -- What an attack is worth --------------------------------------------------------------------------------------
 local function attackValue(c, f, t, distance, o)
   local set = c.set
-  if t.side==f.side or E.isObject(t) then return -1 end
+  if E.isObject(t) then
+    -- an object the Empire's ending needs destroyed; or a door in its way it may break down
+    if c.destroy and c.destroy[t.id] then return E.expected(E.dealt(c.s, f, t, distance, o), E.left(t), set.damage*(set.destroy or 2), set.wound) end
+    if t.door and (t.by=='imperial' or t.by=='any') and (c.heroesShut or next(c.destroy or {})) then
+      return E.expected(E.dealt(c.s, f, t, distance, o), E.left(t), set.damage*0.5*math.max(1, (set.destroy or 2)/2), set.wound*0.5)
+    end
+    return -1
+  end
+  if t.side==f.side then return -1 end
   local d = E.dealt(c.s, f, t, distance, o)
   local left = E.left(t)
   if T.isHero(t) then

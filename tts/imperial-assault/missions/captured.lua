@@ -76,6 +76,7 @@ IAMissions.captured = {
       test={attributes={'insight', 'tech'}, choose=true, successes=1},
       text='A hero may interact with a terminal (Insight or Tech test) to turn every Imperial mission token of that terminal\'s colour to its Rebel side.'},
     {id='teleport', kind='interact', target='red open passageway', by='any', active=false,
+      effects={{kind='place', figure='self', to={area='trash-compactor'}}},
       text='Any figure may interact with a red Rebel mission token to place itself in any empty space of the Trash Compactor.'},
     {id='depart', active=false,
       text='When every hero is on or next to a yellow Rebel mission token, they depart and the mission ends.'},

@@ -796,7 +796,7 @@ function R.new(o)
     secret={rebel={}, imperial={}}, hidden={}, done={}, doneBy={}, named={}, figureOfNamed={}, neutral={}, escaped={},
     carried={}, lastArea={}, ruleApplied={}, deployAnywhere={}, incap={}, incapUsed={}, emulated={}, pendingFacts={},
     atReported={}, modded={}, allies={}, actsAfter={}, ordersDue={}, quietOpen={}, removedDoors={}, destroyedDoors={},
-    replaced={}, controller={}, pendingMods={}, testsAdded={}, testRule={},
+    replaced={}, controller={}, pendingMods={}, testsAdded={}, testRule={}, everCarried={},
     stats={unsupported={}, unresolved={}, refused=0, threatSpent=0}, over=false}
   for _,h in ipairs(mission.setup.requiredHeroes or {}) do
     local has = false
@@ -943,14 +943,26 @@ function R.setup(r, o)
   for _,n in ipairs(neutralAt) do R.placeMissionFigure(r, n.mf, n.at) end
   -- The mission's own tokens, as tactics tokens a figure may interact with. A face-down token shows neither its kind
   -- nor its colour: those stay with the runner (r.hidden) until it is revealed.
+  -- A face-down token shows its back: its kind is public when every face-down token of the mission shares it (Friends
+  -- of Old's mission tokens), secret when they differ (The Spice Job's decoys and keycard).
+  local backs, oneBack = nil, true
+  for _,t in ipairs(mission.tokens or {}) do
+    if t.facedown then if backs==nil then backs = t.kind elseif backs~=t.kind then oneBack = false end end
+  end
   for _,t in ipairs(mission.tokens or {}) do
     local x, y = xy(t.at)
-    if not s.tokens[t.id] then
-      s.tokens[t.id] = {id=t.id, kind=t.facedown and 'token' or (t.kind or 'token'), colour=(not t.facedown) and t.colour or nil,
+    local here = s.tokens[t.id]
+    if not here then
+      s.tokens[t.id] = {id=t.id, kind=(t.facedown and not oneBack) and 'token' or (t.kind or 'token'), colour=(not t.facedown) and t.colour or nil,
         side=t.side, x=x or 0, y=y or 0, active=x~=nil and s.map.squares[key(x, y)]~=nil}
       s.tokenOrder[#s.tokenOrder+1] = t.id
-      if t.facedown then r.hidden[t.id] = {kind=t.kind, colour=t.colour} end
+    else
+      -- the grid already has it as a point: the mission says what it is
+      here.kind = (t.facedown and not oneBack) and 'token' or (t.kind or here.kind)
+      here.colour = (not t.facedown) and (t.colour or here.colour) or nil
+      here.side = t.side
     end
+    if t.facedown then r.hidden[t.id] = {kind=t.kind, colour=t.colour} end
   end
   for _,q in ipairs(mission.map.points or {}) do if q.kind=='deployment' then r.activePoints[q.id] = q.active~=false end end
   for i,g in ipairs(setup.reserved or {}) do r.reserve[i] = g end

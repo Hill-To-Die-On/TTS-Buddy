@@ -33,8 +33,10 @@ function M.new(o)
   local m = R.new{mission=mission, heroes=o.heroes or {'fenn', 'gaarkhan', 'diala'}, activations=o.activations, seed=o.seed,
     random=o.random, threatLevel=o.threatLevel, heroCards=o.heroCards, imperialCards=o.imperialCards,
     attachments=o.attachments, partyRewards=o.partyRewards, open=o.open, allowMissing=o.allowMissing}
+  -- (hints=true, tests only: M.hints)
   m.settings, m.rebelSettings, m.askHook, m.check = o.settings, o.rebelSettings, o.ask, o.check
   m.accept = o.accept~=false
+  m.useHints = o.hints
   m.questions = {}
   local st = m.stats
   st.choices, st.time, st.slowest = {imperial=0, rebel=0}, {imperial=0, rebel=0}, {imperial=0, rebel=0}
@@ -81,18 +83,36 @@ end
 
 -- A runner ask the players' question builders don't know, as a list of choices: squares (where a hero starts, where
 -- a token or figure goes), sorted so the first is a sensible scripted answer.
-local function adapt(m, ask)
+local function adapt(m, ask, d)
   if ask.kind=='placeHero' or ask.kind=='square' or ask.kind=='deployArea' and ask.side=='rebel' then
     local cx, cy = nil, nil
     local at = m.grid.reachFrom
     for _,q in ipairs(m.grid.points or {}) do if q.kind=='entrance' then at = q.at end end
     if at then cx, cy = R.xy(at) end
     if not cx then cx, cy = math.floor((m.s.map.width or 10)/2), math.floor((m.s.map.height or 10)/2) end
+    -- Where a Rebel ending's objective is (The Source's terminal): squares nearer it first, for a figure or token the
+    -- Rebels move.
+    local goals = {}
+    if ask.kind=='square' and d.by=='rebel' then
+      local function walk(c)
+        if type(c)~='table' then return end
+        if c.any then for _,x in ipairs(c.any) do walk(x) end return end
+        local mt = c.match or {}
+        for _,t in ipairs({mt.target, c.object, c.all, mt.kind}) do for _,sq in ipairs(R.squaresOf(m, t)) do goals[#goals+1] = sq end end
+      end
+      for _,e in ipairs(m.mission.endings or {}) do if e.winner=='rebel' then walk(e.when) end end
+    end
+    local function dist(x, y)
+      if #goals==0 then return math.abs(x-cx)+math.abs(y-cy) end
+      local best = 999
+      for _,g in ipairs(goals) do best = math.min(best, math.max(math.abs(x-g[1]), math.abs(y-g[2]))) end
+      return best
+    end
     local squares = {}
     for i,sq in ipairs(ask.squares or {}) do squares[i] = sq end
     table.sort(squares, function(a, b)
       local ax, ay = R.xy(a); local bx, by = R.xy(b)
-      local da, db = math.abs(ax-cx)+math.abs(ay-cy), math.abs(bx-cx)+math.abs(by-cy)
+      local da, db = dist(ax, ay), dist(bx, by)
       if da~=db then return da<db end
       return a<b
     end)
@@ -121,7 +141,7 @@ end
 function M.answer(m)
   local d = R.decision(m)
   if not d then return false end
-  local ask, squares = adapt(m, d.ask)
+  local ask, squares = adapt(m, d.ask, d)
   local option = M.ask(m, d.by, ask)
   local answer = option or {}
   if squares and option then answer = {square=option.square or option.id} end
@@ -143,11 +163,39 @@ end
 -- A fact reported as the host would report it.
 function M.notify(m, fact) return R.fact(m, fact) end
 
+-- Hints for a Rebel player in tests (hints=true): what the mission's events and hidden endings wait for that the
+-- Rebels can bring about, read from data a player at the table doesn't see. Areas a Rebel figure must enter, and the
+-- Imperial figures whose defeat moves the mission on. Used to check an ending can be reached; never in benchmarks.
+function M.hints(m)
+  if m.hintList then return m.hintList end
+  local out = {}
+  local function walk(c)
+    if type(c)~='table' then return end
+    if c.any then for _,x in ipairs(c.any) do walk(x) end return end
+    if c.sameRoundAs then walk(c.sameRoundAs) end
+    local mt = c.match or {}
+    if c.on=='entered' and mt.area and (mt.side==nil or mt.side=='rebel') then
+      local squares = {}
+      for _,at in ipairs((m.grid.areas or {})[mt.area] or {}) do local x, y = R.xy(at); squares[#squares+1] = {x, y, id=mt.area} end
+      out[#out+1] = {squares=squares}
+    end
+    if c.on=='defeated' then
+      local u = mt.unit and T.UNITS[mt.unit]
+      local mf = mt.named and R.missionFigure(m, mt.named)
+      if (u and u.side=='imperial') or (mf and mf.side=='imperial') then out[#out+1] = {hunt=mt.unit or mt.named} end
+    end
+  end
+  for _,e in ipairs(m.mission.events or {}) do walk(e.when) end
+  for _,e in ipairs(m.mission.endings or {}) do if e.winner=='rebel' then walk(e.when) end end
+  m.hintList = out
+  return out
+end
+
 -- A Rebel player's view: the redacted copy (IAView.rebel), with which heroes are its own and which belong to the other
 -- players. Built from the state and the tracker only, never from the Empire's reserves, hand or secrets.
 local function rebelView(m, ctrl, legal, extra)
   local opts = {legal=legal, own={}, partners={}, script=ctrl.kind~='buddy', declined={}, revealed=m.revealed,
-    secret=m.secret.rebel, done=m.done}
+    secret=m.secret.rebel, done=m.done, doneBy=m.doneBy, hints=m.useHints and M.hints(m) or nil}
   for _,h in ipairs(ctrl.heroes) do opts.own[#opts.own+1] = h end
   for _,h in ipairs(m.heroes) do if m.controllerOf[h]~=ctrl then opts.partners[#opts.partners+1] = h end end
   -- allies the Rebels control are played by the first Rebel player

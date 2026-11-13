@@ -58,7 +58,11 @@ local function makePassive(m, side)
 end
 
 local function play(id, seed, passiveSide)
-  local m = M.new{mission=IAMissions[id], heroes=party(IAMissions[id]), seed=seed, check=true}
+  -- Against a passive Empire, the Rebels are told what the mission's hidden events wait for (M.hints): this checks the
+  -- ending can be reached through the rules, not that the Rebels would find it.
+  -- Against passive Rebels, the Empire goes all out for its own objectives (destroy=20).
+  local m = M.new{mission=IAMissions[id], heroes=party(IAMissions[id]), seed=seed, check=true, hints=passiveSide=='imperial',
+    settings=passiveSide=='rebel' and IAImperial.settings and IAImperial.settings({destroy=20}) or nil}
   if passiveSide then makePassive(m, passiveSide) end
   local r = M.play(m, LIMIT)
   return r, m

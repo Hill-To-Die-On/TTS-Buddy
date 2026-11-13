@@ -73,6 +73,7 @@ M.EFFECTS = {
   threat = {fields={'amount'}}, stopThreatGain = {fields={}},
   damage = {fields={'amount'}}, heal = {fields={'amount'}}, condition = {fields={'condition'}},
   interrupt = {fields={'actions'}}, move = {fields={}}, place = {fields={'to'}},
+  secure = {fields={'target'}},  -- objectives next to a figure secured at once (reported as secured): target, near, side
   replaceToken = {fields={'token', 'with'}}, switchSide = {fields={'to'}}, modify = {fields={'figure'}},
   roll = {fields={'dice'}}, test = {fields={'attributes'}}, choose = {fields={'by', 'options'}},
   instruction = {fields={'text'}},
@@ -86,7 +87,7 @@ M.EFFECTS = {
 M.RULES = {
   attackable = {'target', 'health'},          -- an object Rebel (or other) figures may attack: target, by, health, defence, block, blockNextTo, defencePer
   locked = {'to'},                            -- doors locked: doors ('all' or a list), to ('rebel', 'imperial', 'all'), except (a figure, or {carrier=token})
-  interact = {'target'},                      -- what a figure may interact with: target, by, test={attributes, successes, modifier}, actions, carrying, opens, unless
+  interact = {'target'},                      -- what a figure may interact with: target, by, test={attributes, successes, modifier}, actions, carrying, opens, unlocks, destroys, reveal, unless, effects, options
   carry = {'tokens'},                         -- tokens a figure may pick up: tokens (ids, kind or colour), by, dropOnDefeat, penalty
   escape = {'via'},                           -- figures that may leave the map: via (a point id or 'entrance'), by, carrying, unless
   incapacitate = {'who'},                     -- withdrawing (or defeat) leaves the figure incapacitated: who, actions
@@ -200,7 +201,8 @@ local function checkEffects(m, n, list, where, deployed)
     if e.kind=='setFlag' and not n.flags[e.flag] then return at..': no flag '..e.flag end
     if (e.kind=='revealToken' or e.kind=='removeToken' or e.kind=='placeToken' or e.kind=='replaceToken') and not n.tokens[e.token] then return at..': no token '..e.token end
     if (e.kind=='activatePoint' or e.kind=='deactivatePoint') and not n.points[e.point] then return at..': no point '..e.point end
-    if (e.kind=='openDoor' or e.kind=='closeDoor' or e.kind=='lockDoor' or e.kind=='unlockDoor' or e.kind=='removeDoor') and not n.doors[e.door] then return at..': no door '..e.door end
+    if (e.kind=='openDoor' or e.kind=='closeDoor' or e.kind=='lockDoor' or e.kind=='unlockDoor' or e.kind=='removeDoor') and not n.doors[e.door]
+      and not (e.kind=='openDoor' and type(e.door)=='table' and e.door.near~=nil) then return at..': no door '..tostring(e.door) end
     if (e.kind=='enableRule' or e.kind=='disableRule') and not n.rules[e.rule] then return at..': no rule '..e.rule end
     if e.kind=='trigger' and not n.events[e.event] then return at..': no event '..e.event end
     if e.kind=='endMission' and not n.endings[e.ending] then return at..': no ending '..e.ending end
@@ -366,6 +368,21 @@ function M.validate(m, units, grid)
       local need = M.RULES[r.kind]
       if not need then return 'rule '..r.id..': unknown kind '..tostring(r.kind) end
       for _,f in ipairs(need) do if r[f]==nil then return 'rule '..r.id..': '..r.kind..' needs '..f end end
+    end
+    -- An interact rule's effects: what the interaction does once it is done (Captured's teleport).
+    if r.effects then
+      if r.kind~='interact' then return 'rule '..r.id..': effects are for an interact rule' end
+      local why = checkEffects(m, n, r.effects, 'rule '..r.id, {})
+      if why then return why end
+    end
+    -- An interact rule's options: what the interacting side may then do, one of them (The Source's captured officer).
+    if r.options then
+      if r.kind~='interact' or #r.options<2 then return 'rule '..r.id..': options are for an interact rule, two at least' end
+      local why = each(r.options, function(o, j)
+        if not o.id or not o.text then return 'rule '..r.id..' option '..j..': needs an id and a text' end
+        return checkEffects(m, n, o.effects, 'rule '..r.id..' option '..o.id, {})
+      end)
+      if why then return why end
     end
     if seen[r.id] then return 'two rules called '..r.id end
     seen[r.id] = true
@@ -690,7 +707,9 @@ local function apply(ms, list, out, where, fact, given)
       elseif k=='placeToken' then ms.tokens[e.token].removed = nil; ms.tokens[e.token].at = e.at or ms.tokens[e.token].at
       elseif k=='activatePoint' then ms.points[e.point] = true
       elseif k=='deactivatePoint' then ms.points[e.point] = false
-      elseif k=='openDoor' or k=='removeDoor' then ms.doors[e.door].open = true
+      elseif k=='openDoor' or k=='removeDoor' then
+        -- a door named by where it is (door={near=}) is the table's to find; the doorOpened fact keeps the state
+        if ms.doors[e.door] then ms.doors[e.door].open = true end
       elseif k=='openAllDoors' then for _,d in pairs(ms.doors) do d.open = true end
       elseif k=='closeDoor' then closeOne(ms.doors[e.door], e)
       elseif k=='closeAllDoors' then for _,d in pairs(ms.doors) do closeOne(d, e) end
