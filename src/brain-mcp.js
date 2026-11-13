@@ -15,7 +15,8 @@ const notRunning = "Buddy isn't running, or isn't ready for a desktop assistant.
 
 const instructions = 'You can play a board game in Tabletop Simulator as Buddy. Call wait_for_decision, read the question, ' +
   'then call choose_move with its question_id and one of the offered letters. Repeat until the player says the game is over. ' +
-  "You only choose among the letters Buddy offers; Buddy's rules engine checks each move and its table agent moves the pieces.";
+  "You only choose among the letters Buddy offers; Buddy's rules engine checks each move and its table agent moves the pieces. " +
+  'Sometimes, in a cooperative game, wait_for_decision gives you a chat message instead: answer it with say_in_chat.';
 
 export const tools = [
   {
@@ -49,6 +50,23 @@ export const tools = [
         reason: { type: 'string', maxLength: 200, description: "Optional. One short public line, without Buddy's cards." },
       },
       required: ['question_id', 'letter'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: 'say_in_chat',
+    title: 'Say a line in the table chat',
+    description: "Answers a chat question from wait_for_decision (docs/table-chat.md): Buddy's reply to a person at the table, in one " +
+      'or two short sentences of plain British English, at most 200 characters, with no em dashes. Buddy sends it to the table chat. ' +
+      "Chat questions only come in a cooperative game, where everything you know may be shared. Never claim to be a person.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        question_id: { type: 'string', description: 'The question_id of the chat question from wait_for_decision.' },
+        text: { type: 'string', minLength: 1, maxLength: 200, description: "Buddy's reply." },
+      },
+      required: ['question_id', 'text'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -96,6 +114,16 @@ export function createHelper({ file = brainFilePath(), fetchImpl = globalThis.fe
       if (!asked.waiting) {
         return textResult('Buddy has no decision waiting yet. Call wait_for_decision again to keep playing.', { structured: { waiting: false } });
       }
+      if (asked.kind === 'chat') {
+        return textResult([
+          `A person at the table said something to Buddy${asked.game ? ' in ' + asked.game : ''}.`,
+          `Question ID: ${asked.id}`,
+          '',
+          asked.prompt,
+          '',
+          `Answer by calling say_in_chat with question_id "${asked.id}" and Buddy's reply, then call wait_for_decision again.`,
+        ].join('\n'), { structured: { waiting: true, kind: 'chat', questionId: asked.id, prompt: asked.prompt, game: asked.game ?? null } });
+      }
       return textResult([
         `Buddy is waiting for a decision${asked.game ? ' in ' + asked.game : ''}.`,
         `Question ID: ${asked.id}`,
@@ -117,6 +145,16 @@ export function createHelper({ file = brainFilePath(), fetchImpl = globalThis.fe
       if (!reply) return textResult(notRunning, { isError: true });
       if (reply.status === 200) return textResult(`Buddy took ${reply.body.letter}. Call wait_for_decision for the next decision.`);
       return textResult(reply.body?.error ?? 'Buddy did not accept that answer.', { isError: true });
+    },
+
+    async say_in_chat(args) {
+      if (typeof args.question_id !== 'string' || typeof args.text !== 'string') {
+        return textResult('Give the question_id of the chat question and the text to say.', { isError: true });
+      }
+      const reply = await brain('/api/chat', { method: 'POST', body: { id: args.question_id, text: args.text } });
+      if (!reply) return textResult(notRunning, { isError: true });
+      if (reply.status === 200) return textResult('Buddy will say it in the table chat. Call wait_for_decision to carry on.');
+      return textResult(reply.body?.error ?? 'Buddy did not take that line.', { isError: true });
     },
 
     async get_status() {

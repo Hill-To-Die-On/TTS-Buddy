@@ -28,6 +28,8 @@ import { Strain, defaultResources, measureHardware, startTableWatch } from './re
 import { Session, signalRunResources } from './session.js';
 import { readSettings, saveSetting, settingsPath } from './settings.js';
 import { startLoadingBar } from './startup-progress.js';
+import { chatModes, TableChat, talkOllama } from './table-chat.js';
+import { chatProfiles } from './table-chat-games.js';
 import { explainOllama } from './tutor.js';
 
 // The launcher: recognise the loaded table first, then choose a player, then run that game's loop.
@@ -109,7 +111,15 @@ export async function runBuddy({
   // assistant's reasons nor the question page's address (its key opens Black's questions). Known from the table, or
   // earlier from --campaign or --heroes.
   let secret = argv.includes('--campaign') || argv.includes('--heroes');
+  // Buddy in the table chat (docs/table-chat.md): --chat on|quiet|off and --no-taunts. Without --chat, chat is on, and
+  // quiet in a guided or teaching game.
+  const chatOptions = { mode: null, taunts: !argv.includes('--no-taunts') };
   try {
+    const chatAt = argv.indexOf('--chat');
+    if (chatAt >= 0) {
+      chatOptions.mode = String(argv[chatAt + 1] ?? '').toLowerCase();
+      if (!chatModes.includes(chatOptions.mode)) throw Error('Say how much Buddy talks in the table chat: --chat on, --chat quiet or --chat off.');
+    }
     const seatsAt = argv.indexOf('--seats');
     if (seatsAt >= 0) seats = parseSeats(argv[seatsAt + 1], seatColours);
     const monstersAt = argv.indexOf('--monsters');
@@ -213,7 +223,7 @@ export async function runBuddy({
     handover?.stop();
     void releaseModel(own, log);
   };
-  const context = { bridge, log, error, appendHistory, setLine, isStopped, stop, sleep, pollMs, switchToRules, showMemory };
+  const context = { bridge, log, error, appendHistory, setLine, isStopped, stop, sleep, pollMs, switchToRules, showMemory, chatOptions };
   // The back-off watcher for each session. The graphics memory check only runs for a model on this PC.
   // With a local model and the brain port open, the hand-over decides what a low reading means.
   const watch = () => {
@@ -428,6 +438,7 @@ async function preparePlayer({
       choose: snapshot => chooseOllama(snapshot, { model, baseUrl }),
       explain: step => explainOllama(step, { model, baseUrl }),
       pick: question => pickOllama(question, { model, baseUrl }),
+      talk: prompt => talkOllama(prompt, { model, baseUrl }),
       usesGraphics: onThisPc(baseUrl),
       // Unloaded when Buddy stops only if Buddy's own requests loaded it.
       release: await pinnedRelease({ model, baseUrl }),
@@ -576,7 +587,7 @@ const durationText = ms => (ms >= 60_000 && ms % 60_000 === 0
 
 const modelFrom = selected => ({
   label: selected.label, kind: 'model', provider: selected.provider, name: selected.name,
-  choose: selected.choose, explain: selected.explain, pick: selected.pick,
+  choose: selected.choose, explain: selected.explain, pick: selected.pick, talk: selected.talk,
   release: selected.release, restore: selected.restore, borrowed: selected.borrowed, usesGraphics: true,
 });
 
@@ -683,13 +694,21 @@ async function runSignalRun({ bridge, player, strain, log, appendHistory, setLin
 // Flamme Rouge on its Workshop table. With a model or a desktop assistant, Buddy picks its cards through the
 // pick seam; with --baseline (or no model), the rules-based Buddy plays. Returns the session, which says
 // whether it ended because the table agent was lost.
+// Buddy in the table chat (docs/table-chat.md): one per game session. It talks with the player Buddy chose, read each
+// time so a mid-game hand-over is followed; TableChat decides where a desktop assistant may speak.
+export const chatHelp = 'Table chat: chat on|quiet|off, chat <colour> on|quiet|off, taunts on|off.';
+function tableChat(game, player, { log, chatOptions = {} }) {
+  const voice = () => (typeof player?.talk === 'function' ? { kind: player.kind === 'assistant' ? 'assistant' : 'local', talk: player.talk } : null);
+  return new TableChat({ profile: chatProfiles[game], voice, log, mode: chatOptions.mode ?? null, taunts: chatOptions.taunts !== false });
+}
+
 async function runFlammeRouge({
-  client, hello, player, previous, strain, log, appendHistory, setLine, stop, sleep, pollMs, switchToRules, showMemory, settings,
+  client, hello, player, previous, strain, log, appendHistory, setLine, stop, sleep, pollMs, switchToRules, showMemory, settings, chatOptions,
 }) {
   const rules = async view => chooseRulesBased(view, settings);
   const choose = player.pick ? view => chooseFlammeRougeModel(view, player.pick, settings) : rules;
   const session = new FlammeRougeSession(client, choose, {
-    log, record: appendHistory, strain,
+    log, record: appendHistory, strain, chat: tableChat('flamme-rouge', player, { log, chatOptions }),
     ...(player.kind !== 'rules' && { fallback: rules, onFallback: switchToRules }),
   });
   setLine(line => {
@@ -697,7 +716,7 @@ async function runFlammeRouge({
     if (/^memory$/i.test(line.trim())) showMemory('flamme-rouge');
     else session.command(line);
   });
-  log(`Buddy joined Flamme Rouge (${player.label}, table agent ${hello.agent}). Commands: ${flammeRougeCommands.join(', ')}.`);
+  log(`Buddy joined Flamme Rouge (${player.label}, table agent ${hello.agent}). Commands: ${flammeRougeCommands.join(', ')}. ${chatHelp}`);
   if (previous) session.carryOver(previous);
   await session.run({ pollMs, sleep });
   return session;
@@ -708,7 +727,7 @@ async function runFlammeRouge({
 // now). With a desktop assistant, typing baseline moves every seat to the rules-based player.
 async function runHorrified({
   client, hello, player, strain, seats, monsters, guided = false, memory, settings = defaultHorrifiedSettings, log, appendHistory, setLine, stop, sleep, pollMs,
-  switchToRules, showMemory,
+  switchToRules, showMemory, chatOptions,
 }) {
   let everyoneRules = player.kind === 'rules' || !player.pick;
   const rules = () => ({
@@ -736,7 +755,7 @@ async function runHorrified({
   };
   const session = new MultiSeatSession(client, horrifiedAdapter, {
     playerFor, log, record: appendHistory, strain, assign: seats.assign, options: { ...(monsters && { monsters }), ...(guided && { guided: true }) },
-    remembered: rememberedItems(memory), onLearned,
+    remembered: rememberedItems(memory), onLearned, chat: tableChat('horrified', player, { log, chatOptions }),
     // A local model explains the tutorial's steps and a guided game's pauses (src/tutor.js); the baseline has none.
     explain: player.explain ?? null,
   });
@@ -754,7 +773,7 @@ async function runHorrified({
       log('Every Buddy seat will use the rules-based player for the rest of this game.');
     } else session.command(text);
   });
-  log(`Buddy joined Horrified (${player.label}, table agent ${hello.agent}). Commands: ${multiSeatCommands.join(', ')}.`);
+  log(`Buddy joined Horrified (${player.label}, table agent ${hello.agent}). Commands: ${multiSeatCommands.join(', ')}. ${chatHelp}`);
   await session.run({ pollMs, sleep });
   return session;
 }
@@ -768,7 +787,7 @@ async function runHorrified({
 // carries on that play group's campaign: the record is loaded from game memory, sent with start, and saved again by
 // the campaign keeper whenever the campaign moves on; the keeper also sends each mission's files to the table.
 async function runImperialAssault({
-  client, hello, strain, seats, heroes, player, campaignGroup, memoryHome, log, appendHistory, setLine, stop, sleep, pollMs, showMemory,
+  client, hello, strain, seats, heroes, player, campaignGroup, memoryHome, log, appendHistory, setLine, stop, sleep, pollMs, showMemory, chatOptions,
 }) {
   const pick = player?.pick && player.kind !== 'rules' ? player.pick : null;
   const imperial = {
@@ -785,7 +804,7 @@ async function runImperialAssault({
   const keeper = campaignKeeper({ client, group: campaignGroup, home: memoryHome, log });
   const session = new MultiSeatSession(client, imperialAssaultAdapter, {
     playerFor: colour => colour === 'Black' ? imperial : rebel, log, record: appendHistory, strain, assign: seats.assign,
-    options, onView: view => keeper.view(view),
+    options, onView: view => keeper.view(view), chat: tableChat('imperial-assault', player, { log, chatOptions }),
   });
   keeper.attach(session);
   setLine(line => {
@@ -805,7 +824,7 @@ async function runImperialAssault({
     } else session.command(text);
   });
   log(`Buddy joined Imperial Assault (table agent ${hello.agent}). Black is Buddy, the Empire and games master, using ${imperial.label}. ` +
-    `Commands: ${[...multiSeatCommands, 'fact <destroyed|doorOpened> <id>', 'continue'].join(', ')}.`);
+    `Commands: ${[...multiSeatCommands, 'fact <destroyed|doorOpened> <id>', 'continue'].join(', ')}. ${chatHelp}`);
   await session.run({ pollMs, sleep });
   return session;
 }

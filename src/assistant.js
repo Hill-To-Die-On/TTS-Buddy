@@ -15,5 +15,7 @@ export const brainLine = brain =>
 
 export function assistantPlayer({ brain, timeoutMs = 60_000 }) {
   const pick = question => brain.ask(question, { timeoutMs });
-  return { label: assistantLabel, kind: 'assistant', pick, choose: snapshot => chooseWithPick(snapshot, pick) };
+  // Chat questions go beside the move question and never replace it (docs/table-chat.md, Voices).
+  const talk = typeof brain.askChat === 'function' ? prompt => brain.askChat({ prompt }) : undefined;
+  return { label: assistantLabel, kind: 'assistant', pick, choose: snapshot => chooseWithPick(snapshot, pick), ...(talk && { talk }) };
 }

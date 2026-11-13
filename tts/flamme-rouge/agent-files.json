@@ -3,6 +3,7 @@
   "tts/workshop/geometry.lua",
   "tts/workshop/protocol.lua",
   "tts/workshop/tts.lua",
+  "tts/workshop/chat.lua",
   "tts/flamme-rouge/rules.lua",
   "tts/flamme-rouge/profile.lua",
   "tts/flamme-rouge/workshop-table.lua",

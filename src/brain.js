@@ -119,6 +119,8 @@ export class BrainPort {
     this.pageWaitMs = pageWaitMs;
     this.token = randomBytes(32).toString('base64url');
     this.current = null;
+    // A chat question for the table chat (docs/table-chat.md, Voices): beside the move question, never replacing it.
+    this.chat = null;
     this.answered = new Set();
     this.waiters = new Set();
     this.lastSeen = 0;
@@ -211,6 +213,40 @@ export class BrainPort {
     });
   }
 
+  // A chat question: resolves to the assistant's line of text. It never touches the move question, the move question
+  // is always handed out first, and an unanswered or replaced chat question is dropped without a pause.
+  askChat({ prompt }, { timeoutMs = 20_000 } = {}) {
+    if (this.closed) return Promise.reject(Object.assign(Error('Chat closed'), { code: 'CHAT_CLOSED' }));
+    this.endChat('CHAT_REPLACED');
+    return new Promise((resolve, reject) => {
+      const id = randomUUID();
+      const timer = setTimeout(() => this.endChat('CHAT_TIMEOUT'), timeoutMs);
+      this.chat = { id, prompt: String(prompt), resolve, reject, timer };
+      this.wake();
+    });
+  }
+  endChat(code) {
+    const open = this.chat;
+    if (!open) return;
+    clearTimeout(open.timer);
+    this.chat = null;
+    this.remember(open.id);
+    open.reject(Object.assign(Error('Chat question dropped'), { code }));
+    this.wake();
+  }
+  answerChat({ id, text }) {
+    const open = this.chat;
+    if (typeof id !== 'string' || !open || open.id !== id) return [409, 'That chat question is not the one Buddy is waiting for.'];
+    const line = plainLine(text, 400);
+    if (!line || line.length > 200) return [400, 'Say one or two short sentences, at most 200 characters.'];
+    clearTimeout(open.timer);
+    this.chat = null;
+    this.remember(id);
+    open.resolve(line);
+    this.wake();
+    return [200, null];
+  }
+
   // Ends the open question, if any, with an error (or quietly with none).
   end(error) {
     const open = this.current;
@@ -232,8 +268,9 @@ export class BrainPort {
   }
 
   // Waits until the question differs from the one given, until ms have passed, or until the asker goes away.
-  changed(fromId, ms, response) {
-    if ((this.current?.id ?? 'none') !== fromId || ms <= 0) return Promise.resolve();
+  // With chat, a chat question arriving also ends the wait (the tool helper's long poll; the page shows moves only).
+  changed(fromId, ms, response, { chat = false } = {}) {
+    if ((this.current?.id ?? 'none') !== fromId || ms <= 0 || (chat && this.chat)) return Promise.resolve();
     return new Promise(resolve => {
       const finish = () => {
         clearTimeout(timer);
@@ -241,7 +278,7 @@ export class BrainPort {
         resolve();
       };
       const check = () => {
-        if ((this.current?.id ?? 'none') !== fromId || this.closed) finish();
+        if ((this.current?.id ?? 'none') !== fromId || this.closed || (chat && this.chat)) finish();
       };
       const timer = setTimeout(finish, ms);
       this.waiters.add(check);
@@ -348,11 +385,12 @@ export class BrainPort {
 
     if (route === 'GET /api/question') {
       const wait = Math.min(Math.max(Number(url.searchParams.get('wait') ?? defaultWaitMs) || 0, 0), maxWaitMs);
-      if (!this.current && wait > 0) {
-        await this.changed('none', wait, response);
+      if (!this.current && !this.chat && wait > 0) {
+        await this.changed('none', wait, response, { chat: true });
         if (response.destroyed) return undefined;
       }
       const open = this.current;
+      if (!open && this.chat) return this.send(response, 200, { waiting: true, kind: 'chat', id: this.chat.id, prompt: this.chat.prompt, game: this.game });
       return this.send(response, 200, open
         ? { waiting: true, id: open.id, prompt: open.prompt, letters: open.letters, name: open.name, game: this.game }
         : { waiting: false });
@@ -371,6 +409,16 @@ export class BrainPort {
         : this.send(response, status, { ok: false, error: message });
     }
 
+    if (route === 'POST /api/chat') {
+      let body;
+      try {
+        body = JSON.parse(await this.readBody(request));
+      } catch (error) {
+        return this.send(response, error.status ?? 400, { ok: false, error: 'Send JSON with id and text.' });
+      }
+      const [status, message] = this.answerChat({ id: body?.id, text: body?.text });
+      return status === 200 ? this.send(response, 200, { ok: true }) : this.send(response, status, { ok: false, error: message });
+    }
     return this.send(response, 404, { ok: false, error: 'Not found.' });
   }
 
@@ -379,6 +427,7 @@ export class BrainPort {
     if (this.closed) return Promise.resolve();
     this.closed = true;
     this.end(assistantError('ASSISTANT_CLOSED', 'Buddy paused because its connection for the desktop assistant has closed.'));
+    this.endChat('CHAT_CLOSED');
     this.wake();
     if (readConnection(this.file)?.token === this.token) rmSync(this.file, { force: true });
     return new Promise(resolve => {
