@@ -145,6 +145,26 @@ rule is switched on, remove by its `id` when it is switched off).
   without dice has 1 success, a regular one none), and a failed test leaves its successes on the target for the next try.
   A pass opens the door tested, or the door `opens` names (logged `doorOpened`, cause `test`); every test is logged
   (`test`, with `rule`, `subject` and `passed`) for the mission. A door's lock stops a plain interact.
+- **The runner's names:** `IATactics.incapacitate(s, id, {actions=, only=})`, `IATactics.actsAfter(s, {figure=, after=,
+  actions=})` (the same as `addActsAfter`) and `IATactics.openWithTest(s, rule)` (the same as `addTest`). A door or token
+  whose `s.allow` entry is `{test={attributes=, successes=}, by=}` is locked to a plain interact and opened by that test.
+- **doorNoBlock:** `s.doorNoBlock[side] = true`: a closed door next to a figure of that side blocks neither that figure's
+  movement nor its line of sight (Breaking Point, Captured, Generous Donations, Under Siege). The door stays closed for
+  everyone else, and figures of the other side do not see back through it.
+- **Terrain set during play:** `IATactics.setTerrain(s, 'x,y', kind)`, kind `'blocking'`, `'impassable'`, `'difficult'` or
+  nil for clear (barricades in Breaking Point and Wanted, rubble in Incoming). The state takes its own copy of the
+  squares; the built map and copied states are untouched.
+- **Immune:** `f.immune = true`: the figure holds no conditions (Last Stand's Vader); any it would gain are gone once the
+  choice resolves. An incapacitated figure likewise.
+- **A bonus to one target's defence:** `addBonus(s, {id, target=, block=, evade=})` adds to the defence results of
+  attacks on that target (spendThreat's +2 or +3 block on Vader or Weiss), beside the attack bonuses; `removeBonus` when it
+  lapses.
+- **Neutral figures:** a group or figure with `side='neutral'` (the captive, the saboteurs, the captured officer) stands
+  on its square and blocks as figures do, but is hostile to neither side, never activates, and costs no extra to move
+  through. `IATactics.setSide(s, id, side)` moves a figure's group to a side (logged `sideChanged`). `IATactics.hostile(a,
+  b)` says whether two figures are hostile.
+- **When an activation ends:** `opts.activationEnd(s, group)` passed to `act` runs once a group's activation is over,
+  before any figure that acts after it and before the turn passes (an extra acts-after activation does not call it).
 - **Doors the mission changes:** `openDoor(s, id, cause)`, `openAllDoors(s, cause)` (every closed door, each logged
   `doorOpened`) and `closeDoor(s, id, locked)` act on the real door state.
 

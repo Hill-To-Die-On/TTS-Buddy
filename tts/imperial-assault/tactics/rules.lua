@@ -104,7 +104,7 @@ end
 function T.addGroup(s, g)
   local u = type(g.unit)=='table' and g.unit or T.UNITS[g.unit]
   assert(u, 'unknown unit '..tostring(g.unit))
-  assert(g.side=='imperial' or g.side=='rebel', 'a group is on the imperial or the rebel side')
+  assert(g.side=='imperial' or g.side=='rebel' or g.side=='neutral', 'a group is on the imperial or the rebel side, or neutral')
   assert(g.id and not s.groups[g.id], 'each group needs its own id')
   -- Legendary (each hero of a two-hero game): a second activation token every mission.
   local legendary = false
@@ -373,7 +373,7 @@ function T.attackChoices(s, id, weapon)
   if not w then return out end
   for _,tid in ipairs(s.order) do
     local t = s.figures[tid]
-    if t.alive and t.side~=f.side and not t.incapacitated then
+    if t.alive and T.hostile(t, f) and not t.incapacitated then
       local spaces = {false}
       if t.w>1 or t.h>1 then
         spaces = {}
@@ -555,6 +555,7 @@ local function modifiers(s, p)
     if (b.target==nil or b.target==t.id) and (b.side==nil or b.side==f.side) and (b.attacker==nil or b.attacker==f.id) then
       r.damage = r.damage+(b.damage or 0); r.accuracy = r.accuracy+(b.accuracy or 0)
       r.surge = r.surge+(b.surge or 0); r.pierce = r.pierce+(b.pierce or 0)
+      r.block = r.block+(b.block or 0); r.evade = r.evade+(b.evade or 0)
     end
   end
   if t.blockBeside then
@@ -887,6 +888,8 @@ endFigureFinish = function(s)
     local queue = a.extra and a.chain or T.actsAfterQueue(s, s.groups[a.group])
     local resume = a.extra and a.resumeTurn or s.turn
     s.active = nil
+    -- opts.activationEnd(s, group): the runner's hook, once a group's activation is over and before anything follows it.
+    if not a.extra and currentOpts.activationEnd then currentOpts.activationEnd(s, a.group) end
     while queue and #queue>0 do
       local nx = table.remove(queue, 1)
       local g = s.figures[nx.figure]
@@ -930,7 +933,7 @@ local function startFigure(s, gid, fid)
   local mover = s.figures[fid]
   for _,id in ipairs(s.order) do
     local j = s.figures[id]
-    local ab = j.alive and j.side~=mover.side and ability(j, 'quick-draw')
+    local ab = j.alive and T.hostile(j, mover) and ability(j, 'quick-draw')
     if ab then
       local limit = (s.groups[j.group].activations or 1)>=2 and 2 or 1
       if strainRoom(j)>=(ab.strain or 2) and hasWeaponTrait(j, 'pistol') and T.usedThisRound(s, id, 'quick-draw')<limit and mayAttackNow(s, j, fid) then
@@ -986,6 +989,7 @@ local function mayInteract(s, f, id, kind)
   if ability(f, 'non-sentient') then return false end
   local rule = s.allow[id]
   if type(rule)=='table' then
+    if rule.test then return false end
     if rule.figures or rule.carrier then
       rule = (rule.figures and rule.figures[f.id]==true) or (rule.carrier~=nil and f.carrying~=nil and f.carrying[rule.carrier]==true)
     else
@@ -1269,12 +1273,12 @@ function T.options(s, want)
           elseif ab.effect=='force-choke' then
             for _,id in ipairs(s.order) do
               local o = s.figures[id]
-              if o.alive and o.side~=f.side and not o.incapacitated and T.sight(s, f.id, id) then add({type='special', ability=ab.id, target=id}) end
+              if o.alive and T.hostile(o, f) and not o.incapacitated and T.sight(s, f.id, id) then add({type='special', ability=ab.id, target=id}) end
             end
           elseif ab.effect=='slam' then
             for _,id in ipairs(s.order) do
               local o = s.figures[id]
-              if o.alive and o.side~=f.side and not o.incapacitated and T.adjacent(s, f.id, id) then add({type='special', ability=ab.id, target=id}) end
+              if o.alive and T.hostile(o, f) and not o.incapacitated and T.adjacent(s, f.id, id) then add({type='special', ability=ab.id, target=id}) end
             end
           elseif ab.effect=='generals-orders' then
             local others = {}
@@ -1590,6 +1594,10 @@ function T.act(s, choice, opts)
   APPLY[chosen.type](s, chosen, currentOpts.random or math.random)
   -- Interrupts resolve in turn; then a figure defeated during its own activation (by an interrupt, Sentinel, a
   -- reaction or its own costs) has that activation end at once (Rules Reference, Defeated).
+  for _,id in ipairs(s.order) do
+    local f = s.figures[id]
+    if (f.immune or f.incapacitated) and next(f.conditions) then f.conditions = {} end
+  end
   while true do
     popInterrupt(s)
     if s.pending then break end
@@ -2012,7 +2020,7 @@ function T.attackCards(s, p, side)
       if T.holds(f, 'snapKick') and T.cardReady(s, f.id, 'snapKick') and w.type=='melee' then
         for _,id in ipairs(s.order) do
           local o = s.figures[id]
-          if o.alive and o.side~=f.side and T.adjacent(s, f.id, id) then add({card='snapKick', figure=f.id, target=id}) end
+          if o.alive and T.hostile(o, f) and T.adjacent(s, f.id, id) then add({card='snapKick', figure=f.id, target=id}) end
         end
       end
       if T.holds(f, 'brutalCleave') and T.cardReady(s, f.id, 'brutalCleave') and strainRoom(f)>=1 and w.type=='melee' and next(brutalTargets(s, f, t)) then add({card='brutalCleave', figure=f.id}) end
@@ -2123,7 +2131,7 @@ function T.cardsAfterAttack(s, p, f, t)
   end
   for _,id in ipairs(s.order) do
     local g = s.figures[id]
-    if g.alive and g.side~=f.side and T.holds(g, 'jeswandiTraining') and T.cardReady(s, id, 'jeswandiTraining') and not g.conditions.focused then
+    if g.alive and T.hostile(g, f) and T.holds(g, 'jeswandiTraining') and T.cardReady(s, id, 'jeswandiTraining') and not g.conditions.focused then
       local d = T.distance(s, id, f.id)
       if d and d<=3 then g.conditions.focused = true; T.spendCard(s, id, 'jeswandiTraining') end
     end
@@ -2140,7 +2148,7 @@ end
 function T.rampage(s, f)
   if not (f.alive and T.holds(f, 'rampage')) then return end
   local near = {}
-  for _,id in ipairs(s.order) do local o = s.figures[id]; if o.alive and o.side~=f.side and T.adjacent(s, f.id, id) then near[#near+1] = o end end
+  for _,id in ipairs(s.order) do local o = s.figures[id]; if o.alive and T.hostile(o, f) and T.adjacent(s, f.id, id) then near[#near+1] = o end end
   for _,o in ipairs(near) do T.harm(s, o, 1, 'rampage') end
 end
 
@@ -2149,7 +2157,7 @@ function T.disengageWatch(s, f)
   local out = {}
   for _,id in ipairs(s.order) do
     local g = s.figures[id]
-    if g.alive and g.side~=f.side and T.holds(g, 'disengage') and T.cardReady(s, id, 'disengage') and strainRoom(g)>=1 then
+    if g.alive and T.hostile(g, f) and T.holds(g, 'disengage') and T.cardReady(s, id, 'disengage') and strainRoom(g)>=1 then
       local d = T.distance(s, id, f.id)
       out[#out+1] = {id=id, near=d~=nil and d<=3}
     end
@@ -2273,7 +2281,7 @@ function T.activationCards(s, a, f, mayMove, mayAttack)
     if special('dancingWeapon') and strainRoom(f)>=1 and mayAttack and f.unit.attack.type=='melee' then add({card='dancingWeapon', figure=f.id}) end
     if special('wayOfTheSarlacc') and strainRoom(f)>=2 and mayAttack and f.unit.attack.type=='melee' then
       local any = false
-      for _,id in ipairs(s.order) do local o = s.figures[id]; if o.alive and o.side~=f.side and T.adjacent(s, f.id, id) then any = true end end
+      for _,id in ipairs(s.order) do local o = s.figures[id]; if o.alive and T.hostile(o, f) and T.adjacent(s, f.id, id) then any = true end end
       if any then add({card='wayOfTheSarlacc', figure=f.id}) end
     end
     if special('hammerAndAnvil') and strainRoom(f)>=2 and mayAttack then
@@ -2323,7 +2331,7 @@ local function activationCardEffect(s, o, random)
     strain(2); spend()
     local g = s.figures[o.target]
     if T.test(s, f.id, 'insight', 1, random) then
-      local hurt = g.side~=f.side and 1 or nil
+      local hurt = T.hostile(g, f) and 1 or nil
       if #T.pushSquares(s, g, 3)>0 then s.pending = {kind='push', by=f.id, figure=g.id, spaces=3, hurtAfter=hurt, card=card}
       elseif hurt then T.harm(s, g, 1, card) end
     end
@@ -2358,7 +2366,7 @@ local function activationCardEffect(s, o, random)
   elseif card=='wayOfTheSarlacc' then
     action(); strain(2); log(s, {event='card', card=card, owner=f.id})
     local allowed, n = {}, 0
-    for _,id in ipairs(s.order) do local g = s.figures[id]; if g.alive and g.side~=f.side and T.adjacent(s, f.id, id) then allowed[id] = true; n = n+1 end end
+    for _,id in ipairs(s.order) do local g = s.figures[id]; if g.alive and T.hostile(g, f) and T.adjacent(s, f.id, id) then allowed[id] = true; n = n+1 end end
     s.pending = {kind='followAttack', by=f.id, figure=f.id, left=n, allowed=allowed, melee=true}
   elseif card=='hammerAndAnvil' then
     action(); strain(2); log(s, {event='card', card=card, owner=f.id})
@@ -2654,15 +2662,28 @@ local function testSpec(s, r, target)
   end
   return r
 end
+-- A door or token whose s.allow entry is {test={attributes, successes}, by=} works as a test rule for it.
+local function allowTests(s)
+  local out = {}
+  for _,r in ipairs(s.tests or {}) do out[#out+1] = r end
+  local ids = {}
+  for id,v in pairs(s.allow or {}) do if type(v)=='table' and v.test then ids[#ids+1] = id end end
+  table.sort(ids)
+  for _,id in ipairs(ids) do
+    local v = s.allow[id]
+    out[#out+1] = {id='allow:'..id, target=id, by=v.by or v.test.by or 'any', attributes=v.test.attributes, successes=v.test.successes, opens=v.test.opens}
+  end
+  return out
+end
 function T.testFor(s, f, target)
-  for _,r in ipairs(s.tests or {}) do
+  for _,r in ipairs(allowTests(s)) do
     if r.target==target and testerFits(r, f) and testSpec(s, r, target) then return r end
   end
   return nil
 end
 function T.testChoices(s, f)
   local out = {}
-  for _,r in ipairs(s.tests or {}) do
+  for _,r in ipairs(allowTests(s)) do
     local id = r.target
     local ok = false
     local door = s.map.doors[id]
@@ -2715,4 +2736,18 @@ function T.closeDoor(s, id, locked)
   s.doors[id].open = false
   if locked~=nil then s.allow[id] = locked==true and false or locked end
   log(s, {event='doorClosed', door=id})
+end
+
+-- The names the shared mission runner calls (13 November 2026).
+T.actsAfter = T.addActsAfter
+T.openWithTest = T.addTest
+
+-- A figure or group changes side (a neutral captive freed, a saboteur joining): its group and every figure in it.
+function T.setSide(s, id, side)
+  local gid = s.groups[id] and id or (s.figures[id] and s.figures[id].group)
+  local g = s.groups[gid]
+  assert(g, 'no figure or group '..tostring(id))
+  g.side = side
+  for _,fid in ipairs(g.figures) do s.figures[fid].side = side end
+  log(s, {event='sideChanged', group=gid, side=side})
 end

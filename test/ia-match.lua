@@ -89,7 +89,8 @@ do -- WORKAROUND check (remove with it): Jyn's Quick Draw defeats a Stormtrooper
     rebels={{id='fenn', kind='person', heroes={'fenn'}}, {id='jyn', kind='person', heroes={'jyn'}}, {id='gaarkhan', kind='buddy', heroes={'gaarkhan'}}}}
   local r = M.play(m, 4000)
   yes(r.winner, 'the mission ends with a winner')
-  yes(r.deadActive>=1, 'the activation of the defeated figure was ended')
+  -- The tactics now end a defeated figure's activation themselves (ia-tactics 17311bb), so the workaround stays idle.
+  eq(r.deadActive or 0, 0, 'the tactics ended the activation of the defeated figure')
 end
 
 print('Imperial Assault offline match tests passed')

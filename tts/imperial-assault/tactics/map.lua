@@ -421,7 +421,7 @@ local function steps(s, f, x, y, w, h, occ, free, prep)
           local cost = 1
           if not plain then
             if target.terrain=='difficult' then cost = cost+1 end
-            if who and who~=f.id and s.figures[who].side~=f.side and not s.figures[who].incapacitated then cost = cost+1 end
+            if who and who~=f.id and T.hostile(s.figures[who], f) and not s.figures[who].incapacitated then cost = cost+1 end
           end
           out[#out+1] = {x=nx, y=ny, w=1, h=1, cost=cost}
         end
@@ -441,7 +441,7 @@ local function steps(s, f, x, y, w, h, occ, free, prep)
         if not check(sq[1], sq[2]) then return end
         if target.terrain=='difficult' then extraTerrain = true end
         local who = occ[k]
-        if who and who~=f.id and s.figures[who].side~=f.side and not s.figures[who].incapacitated then extraHostile = true end
+        if who and who~=f.id and T.hostile(s.figures[who], f) and not s.figures[who].incapacitated then extraHostile = true end
       end
     end
     if not plain then cost = cost+(extraTerrain and 1 or 0)+(extraHostile and 1 or 0) end
@@ -491,11 +491,41 @@ local function canEnd(s, f, x, y, w, h, occ)
   return true
 end
 
+-- Hostile: figures of the two sides; a neutral figure (side 'neutral', a captive, say) is hostile to neither.
+function T.hostile(a, b) return a.side~=b.side and a.side~='neutral' and b.side~='neutral' end
+
+-- Terrain a mission sets during play (barricades, rubble): kind is 'blocking', 'impassable', 'difficult', or nil for
+-- clear. The state takes its own copy of the map's squares, so the built map and other states are untouched.
+function T.setTerrain(s, at, kind)
+  local m = {}
+  for k,v in pairs(s.map) do m[k] = v end
+  m.squares = {}
+  for k,sq in pairs(s.map.squares) do m.squares[k] = sq end
+  m.blocking = nil
+  local sq = m.squares[at]
+  assert(sq, 'no square '..tostring(at))
+  m.squares[at] = {x=sq.x, y=sq.y, terrain=kind or 'clear', object=sq.object}
+  s.map = m
+end
+
 -- Every position figure id can reach and stop on with mp movement points: {[posKey]={x=, y=, w=, h=, cost=}}.
 -- A figure may pass through friendly and hostile figures but not stop on any figure (a Massive one may, pushing them),
 -- and never enters blocking or impassable terrain unless it is Mobile or Massive. Its own position is left out.
 function T.reach(s, id, mp)
   local f = s.figures[id]
+  -- doorNoBlock (a mission's rule): a closed door does not block the movement of a figure of that side next to it; a
+  -- figure crossing a door is next to it, so for that side's figures closed doors stand open while moving.
+  if s.doorNoBlock and s.doorNoBlock[f.side] then
+    local shut = {}
+    for did,d in pairs(s.doors) do if not d.open then shut[#shut+1] = did; d.open = true end end
+    if #shut>0 then
+      s.doorNoBlock[f.side] = nil
+      local out = T.reach(s, id, mp)
+      s.doorNoBlock[f.side] = true
+      for _,did in ipairs(shut) do s.doors[did].open = false end
+      return out
+    end
+  end
   local occ = T.occupancy(s)
   local free = freeMover(f)
   local prep = T.prepared(s)

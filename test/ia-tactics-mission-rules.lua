@@ -135,4 +135,79 @@ do -- openAllDoors acts on the real doors
   yes(T.reach(s, 'fenn', 3)['4,1'] or T.reach(s, 'fenn', 3)['3,1'], 'and passable')
 end
 
+-- The runner's hook names (13 November 2026) -------------------------------------------------------------------------------
+do -- IATactics.incapacitate(s, id, {actions=, only=}), IATactics.actsAfter(s, {figure=, after=, actions=}), IATactics.openWithTest
+  yes(T.incapacitate and T.actsAfter and T.openWithTest, 'the names the runner calls')
+  local s = game(line(6), {fig('fenn','rebel',1,1,'fenn'), fig('e','imperial',6,1)})
+  T.incapacitate(s, 'fenn', {actions=1, only='move'}); eq(s.figures.fenn.incapacitated.only, 'move')
+end
+do -- a door whose s.allow entry is {test=...}: locked to a plain interact, opened by the test
+  local map = {rows={'...', '...'}, doors={{id='door', at='2,1 E'}}}
+  local s = game(map, {fig('fenn','rebel',2,1,'fenn'), fig('e','imperial',3,2)}, {allow={door={test={attributes={'strength'}, successes=1}}}})
+  activate(s, 'fenn')
+  eq(find(T.legal(s), 'interact', 'option', nil), nil, 'no plain interact'); yes(find(T.legal(s), 'interact', 'option', 'strength'))
+  must(T.act(s, {type='interact', target='door', option='strength'}, {random=script({2, 6})})); eq(s.doors.door.open, true)
+end
+
+-- doorNoBlock: a closed door next to a figure of that side blocks neither its movement nor its sight -------------------------
+do
+  local map = {rows={'....', '....'}, doors={{id='door', at='2,1 E'}}, walls={'2,2 E'}}
+  local s = game(map, {fig('r','rebel',2,1), fig('t','imperial',4,1), fig('i','imperial',1,2)})
+  eq(T.reach(s, 'r', 1)['3,1'], nil, 'normally the door stops it'); eq(T.sight(s, 'r', 't'), false)
+  s.doorNoBlock = {rebel=true}
+  eq(T.reach(s, 'r', 1)['3,1'].cost, 1, 'through the door'); eq(T.sight(s, 'r', 't'), true, 'and sees through it')
+  eq(T.sight(s, 't', 'r'), false, 'but the Imperial figure does not see back'); eq(s.doors.door.open, false, 'the door stays closed')
+  local i = game(map, {fig('r','rebel',4,2), fig('a','imperial',2,1)}, {initiative='imperial'})
+  i.doorNoBlock = {rebel=true}; eq(T.reach(i, 'a', 1)['3,1'], nil, 'only for that side')
+end
+
+-- Terrain set by tokens during play (barricades, rubble), per state ------------------------------------------------------------
+do
+  local s = game(line(5), {fig('r','rebel',1,1), fig('e','imperial',5,1)})
+  local before = s.map
+  local t = T.copy(s)
+  T.setTerrain(s, '3,1', 'impassable')
+  eq(T.reach(s, 'r', 4)['4,1'], nil, 'impassable: no way past in a corridor'); eq(T.sight(s, 'r', 'e'), true, 'but sight passes')
+  eq(before.squares['3,1'].terrain, 'clear', 'the built map is untouched'); yes(T.reach(t, 'r', 4)['4,1'], 'and so is a copy')
+  T.setTerrain(s, '3,1', 'blocking'); eq(T.sight(s, 'r', 'e'), false, 'blocking stops sight')
+  T.setTerrain(s, '3,1', 'difficult'); eq(T.reach(s, 'r', 3)['3,1'].cost, 3, 'difficult costs 1 more')
+  T.setTerrain(s, '3,1', nil); eq(T.reach(s, 'r', 2)['3,1'].cost, 2, 'and back to clear')
+end
+
+-- Immune: a figure that cannot receive conditions (Last Stand's Vader) -------------------------------------------------------
+do
+  local s = game(line(5), {fig('h','rebel',1,1,unit{attack={type='melee', dice={'red'}, surges={{cost=1, stun=true}}}}), fig('v','imperial',2,1,U.vader)})
+  s.figures.v.immune = true
+  activate(s, 'h'); must(T.act(s, {type='attack', target='v'}, {random=script({5, 6, 6})})) -- red 5: d2 s1; black 6, black 6
+  if s.pending and s.pending.stage=='surges' then must(T.act(s, {type='surges', spend={1}})) end
+  settle(s); eq(next(s.figures.v.conditions), nil, 'no Stun')
+end
+
+-- A bonus to the defence against one target (spendThreat: +3 block on General Weiss) -----------------------------------------
+do
+  local s = game(line(6, 2), {fig('h','rebel',1,1,unit{attack={type='ranged', dice={'blue','blue'}, surges={}}}), fig('w','imperial',4,1,U.weiss)})
+  T.addBonus(s, {id='weiss-armour', target='w', block=3})
+  activate(s, 'h'); must(T.act(s, {type='attack', target='w', space='4,1'}, {random=script({3, 3, 3, 3})})); settle(s) -- black 3s: b1 each
+  eq(last(s, 'attack').block, 5, 'two rolled, three more')
+end
+
+-- Neutral figures: on a square, no side; they block as figures do, are hostile to neither side, and may change side ------------
+do
+  local s = game(line(5), {fig('h','rebel',1,1), fig('c','neutral',3,1,unit{health=8, speed=2}), fig('e','imperial',5,1)})
+  eq(T.check(s), nil)
+  activate(s, 'h')
+  eq(find(T.legal(s), 'attack', 'target', 'c'), nil, 'not a target for the Rebels'); eq(T.sight(s, 'h', 'e'), false, 'it blocks sight')
+  eq(T.reach(s, 'h', 2)['3,1'], nil); eq(T.reach(s, 'h', 3)['4,1'].cost, 3, 'and costs no extra to pass')
+  eq(find(T.legal(s), 'activate', 'figure', 'c'), nil, 'it never activates')
+  T.setSide(s, 'c', 'rebel'); eq(s.figures.c.side, 'rebel'); eq(s.groups[s.figures.c.group].side, 'rebel'); eq(T.check(s), nil)
+end
+
+-- A hook when an activation ends, before the turn passes -------------------------------------------------------------------------
+do
+  local s = game(line(5), {fig('h','rebel',1,1), fig('e','imperial',5,1)})
+  local seen = nil
+  activate(s, 'h'); must(T.act(s, {type='end'}, {activationEnd=function(st, gid) seen = gid..':'..tostring(st.active==nil) end}))
+  eq(seen, 'h:true', 'called with the group that finished, before the next turn'); eq(T.chooser(s), 'imperial')
+end
+
 print('Imperial Assault mission rules tests passed')
