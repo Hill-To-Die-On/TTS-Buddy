@@ -1,0 +1,111 @@
+# Imperial Assault mission runner
+
+One mission runner for the live table (`agent/play.lua`) and the offline match (`player/match.lua`). It carries out a mission written in Buddy's mission format (`../missions/FORMAT.md`) on the tactics state (`../tactics`): the setup, every standing rule, every effect, and every fact the tracker (`IAMission`) listens for. Pure Lua 5.2 with no Tabletop Simulator calls.
+
+The runner owns the rules and produces **presentation events**; the table renders them and the offline match ignores them. Players only ever answer the runner's **decisions** or pick from its **legal choices**.
+
+## Files
+
+Load after the map loader, the tactics, the tracker and the missions, in this order (also in `files.json`):
+
+| File | What it holds |
+|---|---|
+| `runner.lua` | `IARunner`: setup, decisions, legal choices, acting, reading the tactics log into facts and events, the status phase, the result |
+| `rules.lua` | Every rule kind (`IARunner.RULES`): what it does to the tactics state, the choices it forbids or adds, and its hooks |
+| `effects.lua` | Every effect (`IARunner.EFFECTS`), and `IARunner.targets`, which reads who an effect names |
+
+Tests: `test/ia-runner.test.js` reads `FORMAT.md` and runs `test/ia-runner.lua`, which fails on any rule kind, effect, deploy destination or fact that the format defines, or a Core mission uses, and the runner does not handle; it also sets up every Core mission. `test/ia-runner-missions.lua` plays every Core mission to an ending of its own (see below).
+
+## API
+
+```lua
+local r = IARunner.new{mission=IAMissions['the-source'], heroes={'fenn', 'gaarkhan', 'diala'}, seed=7,
+  threatLevel=3, heroCards={fenn={...}}, imperialCards={...}, attachments={...}, open={'stormtrooper', 'probeDroid'}}
+while not r.over do
+  local d = IARunner.decision(r)
+  if d then IARunner.decide(r, answerFor(d))                 -- a decision comes first
+  else IARunner.act(r, pick(IARunner.legal(r), IARunner.chooser(r))) end
+  for _,ev in ipairs(IARunner.drain(r)) do render(ev) end    -- the table draws these; the offline match drops them
+end
+local result = IARunner.result(r)                            -- as IACampaign.applyResult takes it
+```
+
+| Call | Returns |
+|---|---|
+| `IARunner.new(opts)` | A runner, set up. `opts`: `mission` (required), `heroes` (hero unit ids), `activations`, `threatLevel`, `seed` or `random` (`random(n)` gives 1 to n), `heroCards`, `imperialCards`, `attachments`, `partyRewards=false` (no Legendary or Heroic), `open` (the Empire's open groups; left out, each is an `openGroup` decision), `allowMissing=true` (play without a hero the mission requires; refused otherwise). |
+| `IARunner.decision(r)` | The decision waiting, or nil. `{by='rebel'\|'imperial', kind=, ask=}`. |
+| `IARunner.decide(r, answer)` | `true`, or `false` and why. The answer to the decision: see the table below. |
+| `IARunner.legal(r)` | The legal choices now (empty while a decision waits or once the mission is over): the tactics' choices (`IATactics.legal`) less those the mission's rules forbid, plus the mission's own actions (`mission=` set: a door opened with a test, interacting with a figure). |
+| `IARunner.chooser(r)` | Whose choice it is: the decision's side, else `IATactics.chooser`. |
+| `IARunner.act(r, choice)` | `true`, or `false` and why. Makes a choice from `IARunner.legal` (matched by its `key`), then reads what happened, reports the facts and carries out what fires. |
+| `IARunner.fact(r, fact)` | A fact the table can't read for itself, reported by the host (`{on='destroyed', object=}`, `{on='doorOpened', door=}`, or any fact the tracker knows). |
+| `IARunner.drain(r)` | The presentation events since the last drain, in order. |
+| `IARunner.result(r)` | `{mission, winner, ending, round, effects, counters, facts, heroes, over}`: the campaign effects of the ending and the mission's rewards. |
+| `IARunner.hand(r)` | The Empire's hand: `{card=, unit=}` for each group with no figure on the map and each open group not yet deployed. |
+| `IARunner.activePoints(r)` | The deployment points open to the Empire now. |
+
+The runner is shaped like the old offline match, so the players' views read it unchanged: `r.s` (the tactics state), `r.mission`, `r.tracker`, `r.objects`, `r.activePoints`, `r.lockedToImperial`, `r.lockedToRebel`, `r.reserve`, `r.secret`, `r.hand()`, `r.revealed`, `r.done`, `r.heroes`, `r.over`, `r.winner`, `r.ending`.
+
+### Decisions
+
+| `kind` | `ask` | Answer |
+|---|---|---|
+| `choose` | `{kind='choose', effect={text=, options={{id=, text=, effects=}...}}}`: a mission choice (through the tracker), a figure an effect names one of, a threat the Empire may spend | `{id=}` |
+| `ending` | the same shape: two endings held at once and the tie-breaker picks | `{id=}` |
+| `token` | `{kind='token', choices={{id=hero, text=, value=}...}}`: Heroic's second activation token at the start | `{id=}` |
+| `openGroup` | `{kind='openGroup', choices={{id=unit, text=, cost=}...}, count=, picked=}`: one of the Empire's open groups (dearest first) | `{id=}` |
+| `deployPoint` | `{kind='deployPoint', points={...}, unit=}` | `{point=}` |
+| `deployArea` | `{kind='deployArea', squares={'x,y'...}, unit=, area=}` (also `near`, `anywhere`) | `{square=}` |
+| `placeHero` | `{kind='placeHero', hero=, squares={...}}` (Rebels; heroes start anywhere or in the interior) | `{square=}` |
+| `square` | `{kind='square', squares={...}, text=}`: where a token or figure goes (a neutral figure moved, a token placed) | `{square=}` |
+| `threat` | `{kind='threat', points=, hand=, anywhere=, reinforce=false, groups=n, optional=true}`: the status phase's deploy and reinforce, or an optional deployment | `{actions={{kind='reinforce', group=, point= or at=}, {kind='deploy', unit=, card=, point= or at=}}}` |
+
+A decision with only one answer is made by the runner at once. An action in a threat plan the runner can't make (unaffordable, no room, a point not offered) is refused and counted in `r.stats.refused`; the rest go ahead. In the status phase the threat plan comes first, then the mission's end of round (control, then the `endOfRound` fact), as the Rules Reference orders them.
+
+### Presentation events
+
+Each is a table with `kind`:
+
+| `kind` | Fields |
+|---|---|
+| `placed` | `figure`, `group`, `unit`, `side`, `at` (a position key `'x,y'` or `'x,y:wxh'`), `named` (a mission figure's id), `setup=true` at setup, `reinforced=true` |
+| `moved` | `figure`, `to`, `placed=true` (placed, not moved), `pushed=true` |
+| `removed` | `figure` or `object`, `why` (`defeated`, `withdrawn`, `escaped`, `destroyed`) |
+| `damaged`, `healed`, `wounded`, `condition`, `incapacitated` | `figure`, and `amount`, `damage`, `condition` |
+| `doorOpened`, `doorClosed`, `doorRemoved` | `door` |
+| `tokenPlaced`, `tokenMoved`, `tokenRemoved` | `token`, `at` or `carrier`, `why` |
+| `tokenRevealed`, `tokenFlipped` | `token`, `tokenKind`, `colour`, `side` |
+| `sideChanged` | `figure`, `side` |
+| `rolled` | `dice`, `roll`, `totals` (a mission roll) |
+| `said` | `text`, and `event`, `rule`, `ending` or `instruction=true`: event texts, rules coming into play, endings, instructions |
+
+The tactics log (`r.s.log`) still holds attacks, rolls and the rest for a table that describes them.
+
+## What the runner does with each part of the format
+
+- **Setup:** initial groups on their squares (a large figure turned or placed nearest), mission figures bound to an initial group's figure (their mission id is their figure id), figures with `start=true` placed, neutral figures as tokens until they change side, `heroStarts`, `requiredHeroes` (refused without them), heroes nearest the entrance or placed by the Rebels (`heroes='anywhere'` or `'interior'`), Legendary or Heroic, the class cards, the mission's tokens (face-down ones keep their kind and colour in `r.hidden`), `IAMission.start` (setup effects and token deals: onto spaces, under figures as carried tokens, hidden colours), `threatGain`, open groups and `openExclude`, `optionalDeployment`, then every active rule.
+- **Rules:** see `rules.lua`, one section per kind. `allow` goes to `s.allow` as it stands.
+- **Effects:** see `effects.lua`. State effects are the tracker's; the runner mirrors those the table shows (doors, tokens, points, rules). Effects inside a `test` or `roll` go through `IAMission.applyEffects`, so their state effects reach the tracker.
+- **Facts:** every fact in `IARunner.REPORTS`, from the tactics log or the runner's own rules.
+
+## Emulated until the tactics have them
+
+Each switches to the tactics primitive when it exists:
+
+| Rule | Hook the runner checks | Emulation meanwhile |
+|---|---|---|
+| `incapacitate` | `IATactics.incapacitate(s, id, {actions=, only=})` | The figure is put back at its last point of health; legal choices allow it one action (only a move where the rule says). |
+| `actsAfter` | `IATactics.actsAfter(s, {figure=, after=, actions=})` | Its group is exhausted each round; after each qualifying activation it gets an order (move with its speed, or attack). After the round's last activation, the order lands at the start of the next round. |
+| a locked door an `interact` rule opens with a test | `IATactics.openWithTest` | A mission action (`mission='doorTest'`) that spends an action, takes the test and opens the door on a pass. |
+| `doorNoBlock` | `IATactics.doorNoBlock` (`s.doorNoBlock[side]`) | While a figure of that side acts, the closed doors beside it stand open, quietly. |
+| `terrain` | `IATactics.setTerrain(s, 'x,y', kind)` | The runner's own copy of the built map, copied again on each change. |
+| `immune` | `f.immune` honoured by the tactics | Conditions cleared after each choice. |
+| `spendThreat` block | a block bonus | An attack bonus of minus that much damage while the Empire has the threat, paid when an attack on the figure resolves. |
+
+## Reading the format where it is loose
+
+- An `interact` rule's test with `modifier` adds it to the successes while a hostile figure is within 2 spaces of the tester (Incoming). `byColour` picks the test by the target's colour. A figure tests with the attribute it rolls best.
+- A face-down token is turned up when a figure passes an interaction with it. A figure doesn't repeat an interaction it has completed with the same target.
+- `interact` with a figure as its target (Brushfire's AT-ST, Chain of Command's Weiss) is a mission action next to that figure; a carried token handed over is reported as `tokenDelivered`.
+- `spendThreat` whose `for` names an event leaves it to that event; otherwise `block` (or `+n block` in its `for`) and `recovers n damage` are read.
+- Phrases in an effect's target, figure or who: `attacker`, `that hero`, `active-hero`, `the chosen ...`, `revealed-trooper`, `each X` (a unit by name), `hero carrying an X`, `one/an/any ... figure` (the side picks), and `within n spaces of the door / the chosen ...`. An effect whose target names nobody on the map does nothing; a phrase the runner can't read is counted in `r.stats.unresolved`.

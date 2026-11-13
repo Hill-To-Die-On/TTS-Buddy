@@ -12,6 +12,7 @@ for _,id in ipairs(MAPS) do dofile('tts/imperial-assault/maps/'..id..'.lua') end
 for _,f in ipairs({'dice', 'units', 'map', 'sight', 'rules'}) do dofile('tts/imperial-assault/tactics/'..f..'.lua') end
 dofile('tts/imperial-assault/missions/mission.lua')
 for _,id in ipairs(MISSIONS) do dofile('tts/imperial-assault/missions/'..id..'.lua') end
+for _,f in ipairs({'runner', 'rules', 'effects'}) do dofile('tts/imperial-assault/runner/'..f..'.lua') end
 for _,f in ipairs({'eval', 'view', 'imperial', 'rebel', 'match'}) do dofile('tts/imperial-assault/player/'..f..'.lua') end
 local T, M = IATactics, IAMatch
 
@@ -23,7 +24,15 @@ do -- every mission with a grid sets up, with a legal state and legal choices fo
   for _,id in ipairs(MISSIONS) do
     local mission = IAMissions[id]
     if mission and mission.map and mission.map.grid and IAMap.maps[mission.map.grid] then
-      local ok, m = pcall(M.new, {mission=mission, heroes={'fenn', 'gaarkhan', 'diala'}, seed=1})
+      -- a hero's own side mission needs that hero in the party
+      local heroes = {}
+      for _,h in ipairs(mission.setup.requiredHeroes or {}) do heroes[#heroes+1] = h end
+      for _,h in ipairs({'fenn', 'gaarkhan', 'diala', 'jyn'}) do
+        local has = false
+        for _,x in ipairs(heroes) do if x==h then has = true end end
+        if not has and #heroes<3 then heroes[#heroes+1] = h end
+      end
+      local ok, m = pcall(M.new, {mission=mission, heroes=heroes, seed=1})
       yes(ok, id..' sets up: '..tostring(m))
       eq(T.check(m.s), nil, id..': a legal starting state')
       yes(#M.legal(m)>0, id..': someone has a choice')

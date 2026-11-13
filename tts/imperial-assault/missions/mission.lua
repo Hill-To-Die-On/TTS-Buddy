@@ -12,6 +12,7 @@
 -- IAMission.notify(ms, fact)         -> {events={{id=, text=, effects=}...}, choices={...}, ending=, tie=}
 -- IAMission.choose(ms, ref, option)  -> the same shape, after the side that chooses picks an option of a choice.
 -- IAMission.endWith(ms, endingId)    -> the ending, when two endings held at once and the tie-breaker picked one.
+-- IAMission.applyEffects(ms, list, where, fact, ctx) -> the same shape as notify, for effects nested in a test or a roll.
 -- IAMission.endings(ms)              -> the endings the players know of: every one but a hidden ending not yet revealed.
 -- IAMission.amount(ms, v)            -> a number: v itself, or {threatLevel=k, plus=c} worked out for this play.
 -- IAMission.holds(ms, predicate)     -> whether a state predicate holds now.
@@ -671,9 +672,9 @@ local function closeOne(d, e)
   if e.locked then d.locked = e.locked end
 end
 
-local function apply(ms, list, out, where, fact)
+local function apply(ms, list, out, where, fact, given)
   local applied = {}
-  local ctx = {fact=fact}
+  local ctx = {fact=fact, rolled=given and given.rolled}
   for i,e in ipairs(list or {}) do
     if e['if']==nil or M.holds(ms, e['if'], fact) then
       local k = e.kind
@@ -827,6 +828,17 @@ function M.choose(ms, ref, optionId)
   ms.chosen[p.key] = ms.chosen[p.key] or {}
   ms.chosen[p.key][optionId] = true
   out.effects = apply(ms, option.effects, out, ref, p.fact)
+  if ms.over then return out end
+  return settle(ms, nil, out)
+end
+
+-- Effects nested in an effect the table carries out (a test's pass or fail, a roll's effects): their state effects
+-- applied as an event's would be, choices noted, then the state settled. ctx.rolled holds what the roll showed, for
+-- {rolled=} amounts. Returns the shape of notify, with effects= the effects that applied (for the table to carry out).
+function M.applyEffects(ms, list, where, fact, ctx)
+  local out = {events={}, choices={}}
+  if ms.over then out.effects = {} return out end
+  out.effects = apply(ms, list, out, where or 'nested', fact, ctx)
   if ms.over then return out end
   return settle(ms, nil, out)
 end
