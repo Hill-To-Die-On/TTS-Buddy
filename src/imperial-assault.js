@@ -95,7 +95,7 @@ function validateResult(result) {
   if (result === undefined || result === null) return null;
   if (typeof result !== 'object' || Array.isArray(result)) invalid();
   return {
-    mission: asKey(result.mission), winner: result.winner === 'rebels' || result.winner === 'empire' ? result.winner : invalid(),
+    mission: asKey(result.mission), winner: ['rebels', 'empire', 'none'].includes(result.winner) ? result.winner : invalid(),
     ending: asKey(result.ending), round: int(result.round, 1, 100) ? result.round : invalid(),
     effects: list(result.effects, 30).map(e => ({
       kind: asKey(e?.kind), ...(e.card != null && { card: line(e.card, 60) }),
@@ -119,7 +119,7 @@ function validateCampaign(c) {
       class: orNull(c.imperial.class, asKey), xp: count(c.imperial.xp, 1000),
       classCards: list(c.imperial.classCards, 40).map(asId), rewards: list(c.imperial.rewards, 40).map(asId),
     },
-    played: list(c.played, 60).map(x => ({ mission: asKey(x?.mission), winner: x.winner === 'rebel' || x.winner === 'imperial' ? x.winner : invalid() })),
+    played: list(c.played, 60).map(x => ({ mission: asKey(x?.mission), winner: ['rebel', 'imperial', 'none'].includes(x?.winner) ? x.winner : invalid() })),
     activeSide: list(c.activeSide, 20).map(asKey), current: orNull(c.current, asKey), need: orNull(c.need, asKey),
     winner: orNull(c.winner, value => value === 'rebel' || value === 'imperial' ? value : invalid()), summary: line(c.summary, 300),
   };
@@ -147,7 +147,7 @@ export function validateImperialAssaultPublic(view) {
     waitingFor: list(view.waitingFor, 8).map(wait => ({ seat: asColour(wait?.seat), kind: waitKinds.has(wait.kind) ? wait.kind : invalid() })),
     missionInfo: validateMission(view.missionInfo), state: validateState(view.state),
     announcements: list(view.announcements, 60).map(item => int(item?.seq) ? { seq: item.seq, text: line(item.text, 400) } : invalid()),
-    winner: view.winner === 'rebels' || view.winner === 'empire' ? view.winner : view.winner == null ? null : invalid(),
+    winner: ['rebels', 'empire', 'none'].includes(view.winner) ? view.winner : view.winner == null ? null : invalid(),
     result: validateResult(view.result), campaign: validateCampaign(view.campaign),
     // Read by the version 2 loop; Imperial Assault has no tutorial or guided pauses yet.
     guide: null, tutorial: null, guided: null,
@@ -316,7 +316,7 @@ export function describeImperialAssaultPublic(view) {
   const s = view.state;
   const terminals = s.objects.filter(o => o.kind === 'terminal');
   const left = terminals.filter(o => !o.destroyed).length;
-  const winner = view.winner === 'rebels' ? ' The Rebels won.' : view.winner === 'empire' ? ' The Empire won.' : '';
+  const winner = view.winner === 'rebels' ? ' The Rebels won.' : view.winner === 'empire' ? ' The Empire won.' : view.winner === 'none' ? ' It ended with no winner.' : '';
   const turn = view.turn?.seat ? ` Waiting for ${seatLabel(view, view.turn.seat)}${view.turn.figure ? ` (${view.turn.figure})` : ''}.` : '';
   return `${name}, round ${view.round}. Threat ${s.threat}, threat level ${s.threatLevel}.${terminals.length ? ` Terminals left: ${left} of ${terminals.length}.` : ''}${turn}${winner}`;
 }
@@ -337,7 +337,9 @@ export const imperialAssaultAdapter = {
   seatingLine: view => `${view.missionInfo?.name ?? 'The mission'} has not started yet. Choose the Rebel seats and heroes on the table or with seat <colour> <role>, then type start. Black is Buddy, the Empire and games master.`,
   finishLine: view => view.campaign?.winner
     ? `The campaign is over: the ${view.campaign.winner === 'rebel' ? 'Rebels' : 'Empire'} won.`
-    : view.winner === 'rebels' ? `${view.missionInfo?.name ?? 'The mission'} is over: the Rebels won.` : `${view.missionInfo?.name ?? 'The mission'} is over: the Empire won.`,
+    : view.winner === 'rebels' ? `${view.missionInfo?.name ?? 'The mission'} is over: the Rebels won.`
+      : view.winner === 'none' ? `${view.missionInfo?.name ?? 'The mission'} is over, scored, with no winner.`
+        : `${view.missionInfo?.name ?? 'The mission'} is over: the Empire won.`,
   // History holds only what the table showed everyone: the Empire's move once made (and between missions not even
   // that), never its view.
   actRecord: (view, seat, action, time = new Date().toISOString()) => ({

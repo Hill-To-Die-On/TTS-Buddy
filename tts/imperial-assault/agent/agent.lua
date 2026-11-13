@@ -596,7 +596,18 @@ local function beginMission(st, T, mission, threatLevel)
     end
   end
   if #heroes<2 or #heroes>4 then return false, 'A campaign mission needs two to four heroes; '..#heroes..' are chosen.' end
-  local ok, p = pcall(P.new, {mission=m, heroes=heroes, random=math.random, threatLevel=threatLevel})
+  -- In a campaign each hero brings its cards from the record: its class cards and rewards (Legendary or Heroic among them).
+  local heroCards = nil
+  if st.campaign then
+    heroCards = {}
+    for _,h in ipairs(st.campaign.record.heroes or {}) do
+      local cards = {}
+      for _,c in ipairs(h.classCards or {}) do cards[#cards+1] = c end
+      for _,c in ipairs(h.rewards or {}) do cards[#cards+1] = c end
+      heroCards[h.id] = cards
+    end
+  end
+  local ok, p = pcall(P.new, {mission=m, heroes=heroes, random=math.random, threatLevel=threatLevel, heroCards=heroCards})
   if not ok then return false, 'The mission could not be set up: '..tostring(p) end
   p.layout = st.layout
   if st.play then IT.clear(st, T) end
@@ -622,7 +633,8 @@ local function finishMission(st, T)
   local p = st.play
   if not (p and p.over) or st.phase~='playing' then return end
   local r = p.result
-  st.winner = r.winner=='rebel' and 'rebels' or 'empire'
+  -- A scored side mission (Generous Donations) may end with no winner.
+  st.winner = (r.winner=='rebel' and 'rebels') or (r.winner=='imperial' and 'empire') or 'none'
   local effects = J.array({})
   for _,e in ipairs(r.effects) do
     local v = {kind=e.kind}
@@ -632,7 +644,8 @@ local function finishMission(st, T)
   local heroes = J.array({}) for i,h in ipairs(r.heroes) do heroes[i] = {hero=h.unit, seat=h.seat} end
   st.result = {mission=r.mission, winner=st.winner, ending=r.ending, round=r.round, effects=effects, heroes=heroes, crates=r.crates}
   local m = IAMissions[r.mission]
-  st.resultText = (st.winner=='rebels' and 'The Rebels win ' or 'The Empire wins ')..(m and m.name or r.mission)..' in round '..r.round..'.'
+  if st.winner=='none' then st.resultText = (m and m.name or r.mission)..' ends in round '..r.round..', scored, with no winner.'
+  else st.resultText = (st.winner=='rebels' and 'The Rebels win ' or 'The Empire wins ')..(m and m.name or r.mission)..' in round '..r.round..'.' end
   say(st, T, st.resultText, true)
   local story = m and m.story and (st.winner=='rebels' and m.story.rebelWin or m.story.imperialWin)
   if story then say(st, T, story) end

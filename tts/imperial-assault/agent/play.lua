@@ -129,21 +129,30 @@ function P.new(o)
     end
   end
   for i,unit in ipairs(setup.reserved or {}) do p.reserve[i] = unit end
-  -- Heroes, on the free squares nearest the entrance. With two heroes each activates twice a round; with three the
-  -- Rebels pass a second activation token round the heroes (Status Phase step 4).
+  -- Heroes, on the free squares nearest the entrance, holding their cards (tactics/README.md, Fewer than four heroes):
+  -- each of two holds Legendary (+10 health, two activations a round); each of three holds Heroic (+3 health), one of
+  -- them starts with the second activation token (the Rebels choose, below), and the tactics' end-of-round window has the
+  -- holder give it on. A campaign's own hero cards (o.heroCards[hero]: the record's class cards and rewards) go on too.
   local ex, ey = nil, nil
   for _,pt in ipairs(grid.points) do if pt.kind=='entrance' then ex, ey = xy(pt.at) end end
   -- A mission whose heroes deploy anywhere (Under Siege) has no entrance: they start nearest the map's reachFrom.
   if not ex and grid.reachFrom then ex, ey = xy(grid.reachFrom) end
   assert(ex, 'the grid has no entrance')
+  local reward = (#o.heroes==2 and 'legendary') or (#o.heroes==3 and 'heroic') or nil
   for _,h in ipairs(o.heroes) do
     local u = assert(T.UNITS[h.unit], 'unknown hero '..tostring(h.unit))
     assert(u.hero, h.unit..' is not a hero')
-    assert(T.deploy(s, {id=h.unit, unit=h.unit, side='rebel', at={ex, ey}, figures={h.unit}, activations=#o.heroes==2 and 2 or 1}))
+    assert(T.deploy(s, {id=h.unit, unit=h.unit, side='rebel', at={ex, ey}, figures={h.unit}, activations=reward=='legendary' and 2 or 1}))
+    local f = s.figures[h.unit]
+    f.cards = {}
+    for _,c in ipairs((o.heroCards or {})[h.unit] or {}) do f.cards[c] = true end
+    if reward then f.cards[reward] = true end
+    T.cardSetup(s, f)
     p.seatOf[h.unit] = h.seat
     p.heroes[#p.heroes+1] = {unit=h.unit, seat=h.seat}
   end
-  p.extraToken = #o.heroes==3
+  -- Three heroes: which one starts with the second activation token, asked of the first Rebel seat.
+  if reward=='heroic' then p.decisions[#p.decisions+1] = {by='rebel', kind='token', token=true, start=true, seat=p.heroes[1].seat} end
   for _,rule in ipairs(m.rules or {}) do
     if rule.target and rule.health then
       for _,obj in ipairs(m.map.objects or {}) do
@@ -215,6 +224,13 @@ local function figureOfConcern(p)
   local pend = s.pending
   if pend then
     if pend.kind=='attack' then return pend.stage=='defenceRerolls' and pend.target or pend.attacker end
+    -- A card window: its figure, or on the Rebels' turn in it the hero a card choice is about (Heroic's holder).
+    if pend.kind=='window' and not pend.figure then
+      if pend.sides and pend.sides[pend.index]=='rebel' then
+        for _,c in ipairs(T.legal(s)) do if c.figure then return c.figure end end
+      end
+      return nil
+    end
     if pend.kind=='order' then return pend.figure end
     return pend.by or pend.figure
   end
@@ -302,6 +318,7 @@ local function decision(p, d) p.decisions[#p.decisions+1] = d end
 function P.question(p)
   local d = p.decisions[1]
   if not d then return nil end
+  if d.token and not d.ask then d.ask = P.tokenAsk(p, d.start) end
   if not d.q then d.q = ask(p, d) end
   return d.q, d
 end
@@ -405,6 +422,12 @@ function P.label(p, c)
   end
   if t=='cleave' then return c.target and ('Cleave into '..P.figureName(p, c.target)) or 'No cleave' end
   if t=='endOfRound' then return c.figure and (P.figureName(p, c.figure)..' self-destructs') or 'No self-destruct' end
+  if t=='card' then
+    if c.card=='heroic' then return P.figureName(p, c.figure)..' gives the second activation token to '..P.figureName(p, c.target) end
+    if not c.card then return 'Play no card now' end
+    local name = string.gsub(string.gsub(c.card, '(%u)', ' %1'), '^%l', string.upper)
+    return (c.figure and (P.figureName(p, c.figure)..': ') or '')..name..(c.target and (' on '..P.figureName(p, c.target)) or '')
+  end
   if t=='end' then
     if s.pending and s.pending.kind=='endOfRound' then return 'End the round' end
     return 'End '..who..'\'s activation'
@@ -466,7 +489,11 @@ end
 
 -- Mission effects -------------------------------------------------------------------------------------------------
 -- The effects the campaign applies after the mission (IACampaign.applyResult): the only ones a result carries.
-P.CAMPAIGN_EFFECTS = {xp=true, credits=true, influence=true, missionCard=true, reward=true, ally=true, villain=true, forced=true}
+P.CAMPAIGN_EFFECTS = setmetatable({}, {__index=function(_, k)
+  local kinds = IACampaign and IACampaign.CAMPAIGN_EFFECTS or {missionCard=true, forcedMission=true, credits=true,
+    influence=true, xp=true, rewardCard=true, ally=true, villain=true, winCampaign=true, reward=true, forced=true}
+  return kinds[k]
+end})
 local apply = nil
 local function unitName(unit) return T.UNITS[unit] and T.UNITS[unit].name or unit end
 local function deployGroup(p, e, spec, news)
@@ -589,8 +616,11 @@ local function process(p, out, news, fact)
     add(en.effects); add(en.rewards); add(p.rewards)
     local facts = {roundsPlayed=round, ending=en.id}
     for i,id in ipairs(p.chosen) do facts['chosen'..i] = id end
-    p.result = {mission=p.mission.id, winner=en.winner, ending=en.id, round=round, effects=effects,
-      heroes=p.heroes, crates=p.crates, facts=facts}
+    -- As IACampaign.applyResult takes it: the tracker's campaign effects and its counters (a counted amount needs them).
+    local counters = {}
+    for k,v in pairs(p.tracker.counters or {}) do counters[k] = v end
+    p.result = {mission=p.mission.id, winner=en.winner or 'none', ending=en.id, round=round, effects=effects,
+      heroes=p.heroes, crates=p.crates, facts=facts, counters=counters}
   end
 end
 
@@ -602,14 +632,14 @@ local function report(p, fact, news)
 end
 P.report = report
 
--- The end of a round: the mission's end-of-round facts, then the Empire's threat (a plan), then the token.
+-- The end of a round: the mission's end-of-round facts, then the Empire's threat (a plan). With three heroes the tactics'
+-- end-of-round window then has the token's holder give it on (Heroic).
 local function endOfRound(p, round, news)
   report(p, {on='endOfRound', round=round}, news)
   if p.over then return end
   local points = {}
   for _,pt in ipairs(p.mission.map.points or {}) do if pt.kind=='deployment' and p.activePoints[pt.id] then points[#points+1] = pt.id end end
   decision(p, {by='imperial', kind='threat', ask={kind='threat', points=points, hand=p.hand()}})
-  if p.extraToken then decision(p, {by='rebel', kind='token', token=true}) end
 end
 
 -- Every new tactics log entry: a line to announce, and the facts for the tracker.
@@ -638,7 +668,8 @@ local function digest(p, news)
 end
 
 -- The token question, built when it comes to the front: every living hero that didn't hold it this round.
-local function tokenAsk(p)
+-- start: at setup, which hero starts with it.
+local function tokenAsk(p, start)
   local s = p.s
   local held = nil
   for _,h in ipairs(p.heroes) do if s.groups[h.unit].activations>1 then held = h.unit end end
@@ -646,13 +677,14 @@ local function tokenAsk(p)
   for _,h in ipairs(p.heroes) do
     local f = s.figures[h.unit]
     if f.alive and h.unit~=held then
-      choices[#choices+1] = {id=h.unit, text='Give the second activation token to '..f.unit.name,
+      choices[#choices+1] = {id=h.unit, text=start and (f.unit.name..' starts with the second activation token') or ('Give the second activation token to '..f.unit.name),
         value=(f.wounded and 0 or 10)+(T.stat(f, 'health')-f.damage)}
     end
   end
   table.sort(choices, function(a, b) if a.value~=b.value then return a.value>b.value end return a.id<b.id end)
   return {kind='token', choices=choices}
 end
+P.tokenAsk = tokenAsk
 
 local function decide(p, option, news)
   local q, d = P.question(p)
@@ -701,7 +733,7 @@ local function settleDecisions(p, news)
   for _=1,20 do
     local d = p.decisions[1]
     if not d or p.over then return end
-    if d.token and not d.ask then d.ask = tokenAsk(p) end
+    if d.token and not d.ask then d.ask = tokenAsk(p, d.start) end
     local q = P.question(p)
     if q and #(q.options or {})>1 then return end
     if q and #(q.options or {})==1 then decide(p, 1, news) else table.remove(p.decisions, 1) end
