@@ -115,4 +115,22 @@ do -- the state check accepts the rules' own end-of-round pause for Self-Destruc
   eq(s.pending and s.pending.kind, 'endOfRound', 'the round waits for Self-Destruct'); eq(T.check(s), nil)
 end
 
+-- A figure defeated during its activation: its activation immediately ends (Rules Reference, Defeated) ---------------------
+do -- Quick Draw defeats a stormtrooper as its activation starts; the group's other figure activates next
+  local s = game({rows={'......', '......'}}, {fig('j','rebel',1,1,U.jyn), fig('a','imperial',4,1,unit{health=2}), fig('b','imperial',6,2,unit{health=2})},
+    {initiative='imperial'})
+  s.figures.b.group = 'g'; s.figures.a.group = 'g'
+  s.groups.g = {id='g', side='imperial', figures={'a', 'b'}, activations=1, used=0}
+  for i=#s.groupOrder,1,-1 do if s.groupOrder[i]=='a' or s.groupOrder[i]=='b' then table.remove(s.groupOrder, i) end end
+  s.groups.a, s.groups.b = nil, nil; s.groupOrder[#s.groupOrder+1] = 'g'
+  eq(T.check(s), nil, 'a two-figure group')
+  must(T.act(s, {type='activate', group='g', figure='a'}))
+  eq(s.pending.kind, 'order', 'Quick Draw'); must(T.act(s, {type='ordered', target='a'}, {random=script({1, 1, 6})})) -- green 1, green 1: 4
+  while s.pending and s.pending.kind=='attack' do settle(s) end
+  while s.pending and s.pending.kind=='order' do must(T.act(s, {type='ordered'})) end -- Opportunist's move, declined
+  eq(s.figures.a.alive, false); eq(T.check(s), nil, 'a legal state')
+  eq(s.active and s.active.figure, nil, 'its activation is over')
+  yes(find(T.legal(s), 'activate', 'figure', 'b'), 'the group\'s other figure activates next')
+end
+
 print('Imperial Assault mission support tests passed')

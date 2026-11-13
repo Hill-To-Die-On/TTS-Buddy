@@ -130,7 +130,15 @@ When they are used, as `card` choices (`{type='card', card=, figure=, target=, t
 - as attack variants: Target Acquired, Trick Shot, and Execute with Ambush (`with=`);
 - passively: the health, endurance and speed cards, Art of Movement's costs, Jetpacks, Superior Augments, Technical Support's speed, Combat Veterans, Cloaking Device, Savage Weaponry, Arc Blasters, Superior Positioning, Defensive Stance, Unstoppable, Rebel Elite, Ferocity, Cheap Shot, Rampage, Shock Troopers, No Quarter, Oppression, Endless Ranks.
 
-Exhausted cards are readied in the status phase (`s.exhausted`); depleted ones stay spent for the mission (`s.depleted`); Shock and Awe's tokens are `s.cardTokens`.
+A hero readies its class cards at the start of each of its activations (Rules Reference, Activation), so a hero with two activation tokens may use an exhaust card in each; the Empire's class cards are readied in the status phase (`s.exhausted`). Depleted cards stay spent for the mission (`s.depleted`); Shock and Awe's tokens are `s.cardTokens`.
+
+## Fewer than four heroes
+
+The Rules Reference (Campaign Setup, Reward Cards, Activation) and the Learn to Play balance a smaller party with reward cards, not by changing missions:
+- **Two heroes:** each claims **Legendary**: +10 health, and a second activation token at the start of every mission. A hero group whose `cards` include `'legendary'` gets both (activations 2 unless the group says otherwise).
+- **Three heroes:** each claims **Heroic**: +3 health; at the start of each mission one hero claims the second activation token (the group's `activations=2`, chosen at setup), and at the end of each round the hero holding it must give it to another hero if it can (a `heroic` card choice in the end-of-round window, the Rebels' turn after the Empire's).
+- A hero with two tokens takes its second activation only after every hero has had a first (built).
+- The Campaign Guide scales no mission by hero count except its rewards (credits and XP for each hero); missions scale by the threat level. The Learn to Play's tutorial alone drops the E-Web Engineer (fewer than four Rebel players) and the Probe Droid (fewer than three); the campaign's Aftermath keeps both.
 
 Simplified, for now: cards that cost nothing and only help are used as soon as they apply (Execute's strain, Defensive Stance, Jeswandi Training, Arc Blasters' tests, Failsafe when the threat is there, Force Adept's test die, Smuggler's Luck on a failing test); "move N spaces" is N movement points; Gunslinger's other pistols and the supply deck cards (Smuggler's Luck's swap, Supply Network) are logged for the campaign, as tactics knows no items or decks; Smuggler's Luck's extra Item card is the campaign's (`extraItemDraw`).
 

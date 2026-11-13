@@ -118,6 +118,10 @@ Heroes test strength, insight or tech by rolling the dice under that attribute o
   - agenda cards bought with influence, some secret until played, some starting side missions;
   - deployment cards for each unit.
 
+## Fewer than four heroes
+
+A two-hero campaign gives each hero the Legendary reward card: +10 health and a second activation token every mission. A three-hero campaign gives each the Heroic card: +3 health, and one hero holds a second activation token, passing it to another hero at the end of each round. A hero readies its class and item cards at the start of each of its activations. Missions themselves don't change with the number of heroes, beyond rewards counted per hero.
+
 ## Between missions
 
 After each mission:

@@ -105,7 +105,11 @@ function T.addGroup(s, g)
   assert(u, 'unknown unit '..tostring(g.unit))
   assert(g.side=='imperial' or g.side=='rebel', 'a group is on the imperial or the rebel side')
   assert(g.id and not s.groups[g.id], 'each group needs its own id')
-  local group = {id=g.id, side=g.side, figures={}, activations=g.activations or 1, used=g.used or 0}
+  -- Legendary (each hero of a two-hero game): a second activation token every mission.
+  local legendary = false
+  for _,c in ipairs(g.cards or {}) do if c=='legendary' then legendary = true end end
+  for _,fd in ipairs(g.figures) do for _,c in ipairs(fd.cards or {}) do if c=='legendary' then legendary = true end end end
+  local group = {id=g.id, side=g.side, figures={}, activations=g.activations or (legendary and 2) or 1, used=g.used or 0}
   local size = u.size or {1, 1}
   for _,fd in ipairs(g.figures) do
     assert(fd.id and not s.figures[fd.id], 'each figure needs its own id')
@@ -830,9 +834,10 @@ local function statusPhase(s)
   log(s, {event='roundEnd', round=s.round})
   if s.threatLevel and s.mode~='skirmish' then s.threat = math.min(20, (s.threat or 0)+s.threatLevel) end
   for _,gid in ipairs(s.groupOrder) do s.groups[gid].used = 0 end
-  s.exhausted = {}
+  -- The Empire's class cards are readied now; a hero readies its own at the start of each of its activations.
+  for k in pairs(s.exhausted or {}) do if k:sub(1, 9)=='imperial:' then s.exhausted[k] = nil end end
   if currentOpts.endOfRound then currentOpts.endOfRound(s, s.round) end
-  if T.openWindow(s, 'endOfRound', {sides={'imperial'}}) then return end
+  if T.openWindow(s, 'endOfRound', {sides={'imperial', 'rebel'}}) then return end
   endOfRoundAbilities(s)
 end
 
@@ -896,6 +901,9 @@ local function startFigure(s, gid, fid)
   for i,id in ipairs(a.remaining) do if id==fid then table.remove(a.remaining, i) break end end
   a.figure, a.actions, a.mp, a.did, a.strainMP = fid, ACTIONS, 0, {}, 0
   log(s, {event='activated', figure=fid})
+  -- A hero readies its Item and Class cards at the start of its activation (Activation).
+  local prefix = fid..':'
+  for k in pairs(s.exhausted or {}) do if k:sub(1, #prefix)==prefix then s.exhausted[k] = nil end end
   -- Quick Draw: as a hostile figure starts its activation, a figure with it may pay 2 strain to interrupt and attack it
   -- with a pistol; once a round, twice with two activations a round.
   local mover = s.figures[fid]
@@ -1544,7 +1552,14 @@ function T.act(s, choice, opts)
   if not chosen then return false, 'not a legal choice now: '..k end
   currentOpts = opts or {}
   APPLY[chosen.type](s, chosen, currentOpts.random or math.random)
-  popInterrupt(s)
+  -- Interrupts resolve in turn; then a figure defeated during its own activation (by an interrupt, Sentinel, a
+  -- reaction or its own costs) has that activation end at once (Rules Reference, Defeated).
+  while true do
+    popInterrupt(s)
+    if s.pending then break end
+    local a = s.active
+    if a and a.figure and not s.figures[a.figure].alive then endFigure(s) else break end
+  end
   currentOpts = {}
   return true
 end
@@ -1762,7 +1777,8 @@ function T.check(s)
     if g.side~=s.turn then return 'group '..a.group..' is active on the wrong side' end
     if a.figure then
       local f = s.figures[a.figure]
-      if not f or not f.alive then return 'the active figure is not on the map' end
+      -- While an interrupt is still resolving, a defeated active figure waits for it to finish before its activation ends.
+      if not f or (not f.alive and not s.pending) then return 'the active figure is not on the map' end
       if f.group~=a.group then return 'the active figure is not in the active group' end
       if a.actions<0 or a.actions>ACTIONS then return 'impossible actions left '..a.actions end
       if a.mp<0 then return 'negative movement points' end
@@ -1852,6 +1868,9 @@ function T.cardSetup(s, f)
   if has('airOfCommand') then m.health = m.health+2 end
   if has('jeswandiTraining') then m.health = m.health+2 end
   if has('assaultArmor') then m.health = m.health+2 end
+  -- Reward cards for fewer than four heroes (Campaign Setup): Legendary +10 health, Heroic +3.
+  if has('legendary') then m.health = m.health+10 end
+  if has('heroic') then m.health = m.health+3 end
   if f.side=='imperial' and imperialHas(s, 'superiorAugments') and f.attached then m.speed = m.speed+1 end
   if f.side=='imperial' and imperialHas(s, 'technicalSupport') and hasTrait(f, 'droid') then m.speed = m.speed+1 end
   f.mods = m
@@ -2351,6 +2370,23 @@ function T.windowCards(s, p)
       for _,id in ipairs(s.order) do local g = s.figures[id]; if g.alive and g.side=='imperial' then add({card='hiddenDetonators', target=id}) end end
     end
     if imperialHas(s, 'shockAndAwe') and not p.done.shockAndAwe and (s.threat or 0)>=1 then add({card='shockAndAwe', option='token'}) end
+  elseif p.window=='endOfRound' and side=='rebel' and not p.done.heroic then
+    -- Heroic: the hero holding the second activation token gives it to another hero, if it can (Heroic; Activation).
+    local holder = nil
+    for _,gid in ipairs(s.groupOrder) do
+      local g = s.groups[gid]
+      local f = s.figures[g.figures[1]]
+      if g.side=='rebel' and g.activations>=2 and f and isHero(f) and T.holds(f, 'heroic') then holder = gid end
+    end
+    if holder then
+      for _,gid in ipairs(s.groupOrder) do
+        local g = s.groups[gid]
+        local f = s.figures[g.figures[1]]
+        if gid~=holder and g.side=='rebel' and g.activations<2 and f and f.alive and isHero(f) and T.holds(f, 'heroic') then
+          add({card='heroic', figure=s.figures[s.groups[holder].figures[1]].id, target=f.id}); mandatory = true
+        end
+      end
+    end
   elseif p.window=='endActivation' and side=='imperial' then
     local f = s.figures[p.figure]
     if f and f.alive and f.side=='imperial' and hasTrait(f, 'trooper') and imperialHas(s, 'combatMedic') and T.cardReady(s, 'imperial', 'combatMedic') and (s.threat or 0)>=1 then
@@ -2417,6 +2453,11 @@ local function windowCardEffect(s, p, o, random)
   elseif card=='shockAndAwe' then
     p.done.shockAndAwe = true; s.threat = s.threat-1; s.cardTokens.shockAndAwe = s.cardTokens.shockAndAwe+1
     log(s, {event='card', card=card, owner='imperial'})
+  elseif card=='heroic' then
+    p.done.heroic = true
+    s.groups[s.figures[o.figure].group].activations = 1
+    s.groups[s.figures[o.target].group].activations = 2
+    log(s, {event='heroicToken', from=o.figure, to=o.target})
   elseif card=='combatMedic' then
     s.threat = s.threat-1; T.spendCard(s, 'imperial', card)
     local f = s.figures[o.target]
