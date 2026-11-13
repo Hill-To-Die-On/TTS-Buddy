@@ -17,7 +17,7 @@ If you have the personal-use MVP ZIP, start with its `START HERE.txt` and use th
 | --- | --- |
 | Ollama | Start [Ollama for Windows](https://ollama.com/download/windows) on port 11434. Buddy prefers a model that is already loaded, then its preferred Qwen3 4B tag if it is installed. |
 | LM Studio | Start the [local server](https://lmstudio.ai/docs/developer/core/server) from the Developer tab on port 1234. Buddy can load a suitable model from the installed library. For a server that requires a token, set `TTS_BUDDY_LM_STUDIO_API_KEY` in the PowerShell session used to launch Buddy. |
-| Unsloth Studio | Start the local API on port 8888 and load a text model in Studio. For a server that requires a key, set `TTS_BUDDY_UNSLOTH_API_KEY` in the PowerShell session used to launch Buddy. [Unsloth local API](https://unsloth.ai/) |
+| Unsloth Studio | Start the local API on port 8888 and load a text model in Studio. For a server that requires a key, set `TTS_BUDDY_UNSLOTH_API_KEY` in the PowerShell session used to launch Buddy. Buddy only asks Studio which model is loaded, never for its full model list, which makes Studio scan its whole model folder. [Unsloth local API](https://unsloth.ai/) |
 
 ## Install the demo table
 
