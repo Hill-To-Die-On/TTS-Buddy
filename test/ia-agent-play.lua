@@ -55,6 +55,27 @@ eq(t1.blockBeside.side, 'imperial'); eq(t1.blockBeside.amount, 1); eq(t1.by, 're
 eq(#p.reserve, 3); eq(p.activePoints.red, false); eq(p.activePoints.green, true)
 eq(P.chooser(p), 'rebel'); eq(P.chooserSeat(p), nil, 'any Rebel seat may start'); eq(#P.readySeats(p), 2)
 eq(fresh(THREE).s.groups.fenn.activations, 1, 'three heroes activate once')
+-- Fewer than four heroes (tactics/README.md): each of two holds Legendary (+10 health, two activations); each of three
+-- holds Heroic (+3 health), and the Rebels choose at setup which hero starts with the second activation token.
+local baseFenn = T.UNITS.fenn.health
+eq(s.figures.fenn.cards.legendary, true, 'Fenn holds Legendary'); eq(s.figures.gaarkhan.cards.legendary, true)
+eq(T.stat(s.figures.fenn, 'health'), baseFenn+10, 'Legendary: +10 health')
+local three = fresh(THREE)
+for _,h in ipairs({'fenn', 'gaarkhan', 'diala'}) do eq(three.s.figures[h].cards.heroic, true, h..' holds Heroic') end
+eq(T.stat(three.s.figures.fenn, 'health'), baseFenn+3, 'Heroic: +3 health')
+local startQ = P.question(three)
+eq(startQ and startQ.kind, 'token', 'the Rebels choose who starts with the second token')
+eq(#startQ.options, 3, 'any of the three heroes')
+eq(P.chooserSeat(three), 'Blue', 'asked of a Rebel seat, so the table waits for someone')
+local starter = find(P.legal(three), function(c) return string.find(c.label, 'Diala', 1, true) end)
+assert(starter, 'Diala may start with it')
+act(three, function(c) return c.key==starter.key end)
+eq(three.s.groups.diala.activations, 2); eq(three.s.groups.fenn.activations, 1)
+-- A campaign's own hero cards (the record's class cards and rewards) go on the heroes too.
+local carded = P.new{mission=IAMissions.aftermath, heroes=TWO, heroCards={fenn={'legendary', 'rebelElite'}}}
+eq(carded.s.figures.fenn.cards.rebelElite, true, 'a class card from the record'); eq(carded.s.figures.fenn.cards.legendary, true)
+eq(T.stat(carded.s.figures.fenn, 'health'), baseFenn+10+3, 'Legendary and Rebel Elite both count')
+eq(carded.s.figures.gaarkhan.cards.legendary, true, 'and Legendary by the hero count where the record gives no cards')
 -- Both players read the play through IAView, as they do offline.
 local iv = IAView.of(p, 'imperial')
 eq(#iv.hidden.reserved, 3, 'the Empire knows its reserves'); eq(#iv.goals.protect, 4); eq(iv.goals.roundLimit, 6)
@@ -157,9 +178,10 @@ print('Imperial Assault play terminal tests passed')
 
 -- The Empire wins: every hero wounded, or round 6 over ---------------------------------------------------------------------
 p = fresh(); s = p.s
-T.harm(s, s.figures.fenn, 12, 'test')
+-- (Legendary: each hero's health includes its +10.)
+T.harm(s, s.figures.fenn, T.stat(s.figures.fenn, 'health'), 'test')
 act(p, function(c) return c.type=='activate' and c.figure=='gaarkhan' end)
-T.harm(s, s.figures.gaarkhan, 14, 'test')
+T.harm(s, s.figures.gaarkhan, T.stat(s.figures.gaarkhan, 'health'), 'test')
 act(p, function(c) return c.type=='end' end)
 eq(p.over and p.over.winner, 'imperial'); eq(p.over.id, 'outlasted')
 p = fresh(); s = p.s
@@ -179,13 +201,22 @@ assert(#q.options>=2, 'a plan and holding back')
 local before = s.threat
 act(p, function(c) return c.type=='decide' and c.letter==q.answer end, 'the rules-based plan')
 assert(s.figures['stormtrooper-2'].alive and s.threat<before, 'the plan reinforced the Stormtroopers')
-eq(P.question(p).kind, 'token', 'then the Rebels pass the token')
+-- Then Heroic: the hero holding the second token must give it to another hero, in the tactics' end-of-round window.
+eq(p.decisions[1], nil, 'no question of the play\'s own: the tactics asks it')
 eq(P.chooser(p), 'rebel')
-local give = find(P.legal(p), function(c) return string.find(c.label, 'Diala', 1, true) end) or P.legal(p)[1]
-act(p, function(c) return c.key==give.key end)
+local holder = nil
+for _,h in ipairs({'fenn', 'gaarkhan', 'diala'}) do if s.groups[h].activations==2 then holder = h end end
+assert(holder, 'a hero holds the token')
+local passes = {}
+for _,c in ipairs(P.legal(p)) do if c.type=='card' and c.card=='heroic' then passes[#passes+1] = c end end
+eq(#passes, 2, 'to either of the other heroes, and no passing on it')
+eq(P.chooserSeat(p), p.seatOf[holder], 'the holder\'s seat gives it')
+has(P.label(p, passes[1]), 'gives the second activation token to')
+act(p, function(c) return c.key==passes[1].key end)
 local holders = 0
 for _,h in ipairs({'fenn', 'gaarkhan', 'diala'}) do if s.groups[h].activations==2 then holders = holders+1 end end
 eq(holders, 1, 'one hero holds the second token')
+eq(s.groups[holder].activations, 1, 'and not the one that held it')
 print('Imperial Assault play status phase tests passed')
 
 -- What the mission keeps back: rules switched off, endings an event reveals, points not yet open --------------------------

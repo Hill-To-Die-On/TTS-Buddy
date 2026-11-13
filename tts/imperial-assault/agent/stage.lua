@@ -113,11 +113,10 @@ function S.choose(cs, choice)
   return true
 end
 
+-- The play's result goes in as the tracker gave it (IACampaign.applyResult takes the mission format's own form): its
+-- campaign effects, facts, crates and counters.
 function S.applyResult(cs, result)
-  local r = cs.record
-  local res = {mission=result.mission, winner=result.winner, crates=result.crates or 0, facts=result.facts or {}, effects={}}
-  for _,e in ipairs(result.effects or {}) do res.effects[#res.effects+1] = e end
-  return IACampaign.applyResult(campaign(), cards(), r, res)
+  return IACampaign.applyResult(campaign(), cards(), cs.record, result)
 end
 
 function S.next(cs)
