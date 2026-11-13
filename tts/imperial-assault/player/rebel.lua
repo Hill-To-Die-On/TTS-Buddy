@@ -176,7 +176,8 @@ local function contextFor(s, view, set)
           end
         end
         local squares = {}
-        for _,sq in ipairs(tokenSquares(r.target)) do if not (view.done and view.done[sq.id]) then squares[#squares+1] = sq end end
+        -- a terminal that opens a door counts again whenever that door is shut again (an alarm); others once used
+        for _,sq in ipairs(tokenSquares(r.target)) do if r.opens or not (view.done and view.done[sq.id]) then squares[#squares+1] = sq end end
         if not opened then c.goals[#c.goals+1] = {kind='interact', squares=squares, by=r.by, carrying=r.carrying, target=r.target, opens=r.opens} end
       elseif r.kind=='carry' and r.by~='imperial' then
         c.goals[#c.goals+1] = {kind='interact', squares=tokenSquares(r.tokens), by=r.by, target=r.tokens}
@@ -475,7 +476,7 @@ local function chooseAction(c, legal)
       for _,g in ipairs(c.goals or {}) do
         if g.kind=='interact' and tk and goalFor(f, g) then
           for _,t in ipairs(type(g.target)=='table' and g.target or {g.target}) do
-            local spent = c.view.done and c.view.done[o.target]
+            local spent = (not g.opens) and c.view.done and c.view.done[o.target]
             if g.opens and type(g.opens)=='table' and g.opens[o.target] then
               -- this terminal's own door: worth it only while that door is shut
               spent = true

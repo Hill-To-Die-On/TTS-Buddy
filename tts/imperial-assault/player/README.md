@@ -133,6 +133,32 @@ The tracker applies the mission's own state effects (counters, flags, tokens, ru
 
 Not modelled yet: the hero class cards' effects (coming from the tactics), items, the Heroic and Legendary reward cards for three- and two-hero parties, and command and agenda cards.
 
+### The mission's rules, carried out
+
+The tactics offer the actions (`interact`, `move`); the mission's standing rules say what they mean, and the match carries them out as a games master would (missions/FORMAT.md):
+
+| Rule | What the match does | Fact reported |
+|---|---|---|
+| `interact` | a figure the rule allows (`by`) interacting with its target (id, kind or colour), carrying what it names; an attribute test (`test={attributes, successes}`) with the attribute the figure rolls best; `opens` doors on a pass; `reveal` | `interacted` (with `result` and `successes`), `doorOpened`, `tokenRevealed` |
+| `carry` | interacting with a token the rule names takes it (`IATactics.carry`); dropped where its carrier falls with `dropOnDefeat` | `tokenTaken`, `tokenDropped` |
+| `escape` | a figure the rule allows, carrying what it names, on or next to the `via` point (or the entrance) | `escaped` |
+| `control` | at the end of each round, each target with a figure of the rule's side on or next to it and none of the other | `secured` |
+
+It also reports `heroesAt` (every hero on or next to a target an ending or event names) and `damaged`. The mission's own tokens are put on the table as tactics tokens, a face-down one showing neither kind nor colour.
+
+Not yet: opening a locked door by a test (the tactics offer no interaction with a door locked to everyone), `incapacitate`, `restrict`, `actsAfter` and other rule kinds, and effects that move or place figures.
+
+### Every kind of Rebel objective
+
+The Rebel view carries the mission's standing rules (its public briefing) and which apply now, and the Rebel player turns them and the endings into goals:
+- **Places to work at:** interact targets (terminals to slice, tokens to take, a door a rule opens), carry tokens, control targets and the places every hero must reach.
+- **Done when done:** an interaction that opens doors counts again whenever its door is shut again. Other targets drop out once used to effect, which the match passes as `opts.done` (public facts).
+- **The way out:** a hero carrying what an escape rule needs has one goal, the way out, and hurries.
+- **Figures to hunt** (`hunt`): a figure a Rebel ending names, or everyone for `allDefeated`.
+- **Holding out** (`surviveDanger`): when a Rebel ending is the end of a round, Imperial fire counts more.
+
+These are named weights like the rest (`interactGoal`, `hunt`, `surviveDanger`). `IARebelBot` has them too, so the scripted heroes in the benchmarks pursue every objective.
+
 ## A whole campaign offline (`IACampaignPlay`)
 
 `player/campaign.lua` plays a Core campaign from Aftermath to a finale entirely in the rules logic. `IACampaignPlay.new{seed=, heroes=, buddy=, imperialClass=, settings=, stepLimit=}` starts the record (`IACampaign.start`), and `IACampaignPlay.play(cp)` runs it. The record is checked (`IACampaign.checkRecord`) after every step, and a step with no legal choice is an error. Each step:
