@@ -5,6 +5,8 @@
 TTSBuddy = TTSBuddy or {}
 TTSBuddy.agent = HorrifiedAgent.VERSION
 TTSBuddy.horrified = TTSBuddy.horrified or HorrifiedAgent.newState(HorrifiedProfile)
+-- Buddy in the table chat (docs/table-chat.md): hook onChat, keeping the mod's own.
+Workshop.chat.attach()
 
 function TTSBuddy.context() return TTSBuddy.horrified, Workshop.tts(), HorrifiedProfile end
 
@@ -19,6 +21,7 @@ local function dispatch(requestJson)
     act=function(req) return A.act(st, T, P, req) end,
     control=function(req) return A.control(st, T, P, req) end,
     teach=function(req) A.tick(st, T, P); return A.teach(st, T, P, req) end,
+    chat=Workshop.chat.handler,
   }, requestJson, {version=2, anyVersion={hello=true}})
 end
 

@@ -5,11 +5,12 @@ import {
   GB, defaultResources, gbText, hardwareLine, highProcessorLoad, largeModelBytes, modelNeed, noFitLine, noRoomAdvice, pinnedLines,
   planBudget, processorLine, skipLine, slowCallMs, systemShortText,
 } from './resources.js';
+import { talkChat, talkOllama } from './table-chat.js';
 import { explainChat, explainOllama } from './tutor.js';
 
 // A prepared player chooses Signal Run moves, explains tutorial steps and answers any game's
-// lettered question (pick) with the same model.
-const prepared = (choose, explain, pick) => Object.assign(choose, { explain, pick });
+// lettered question (pick) with the same model, and talks in the table chat (talk, one stateless request each).
+const prepared = (choose, explain, pick, talk) => Object.assign(choose, { explain, pick, talk });
 
 const ollama = 'http://127.0.0.1:11434';
 const lmStudio = 'http://127.0.0.1:1234';
@@ -225,6 +226,7 @@ function ollamaCandidate(model, size, loaded = false) {
       (snapshot, timeoutMs) => chooseOllama(snapshot, { model, contextLength, ...withTimeout(timeoutMs) }),
       step => explainOllama(step, { model, contextLength }),
       (question, timeoutMs) => pickOllama(question, { model, contextLength, ...withTimeout(timeoutMs) }),
+      prompt => talkOllama(prompt, { model, contextLength }),
     ),
   };
 }
@@ -256,6 +258,7 @@ function lmCandidate(model, key) {
         (snapshot, timeoutMs) => chooseChatModel(snapshot, { model: id, baseUrl: lmStudio, key, structured: true, ...withTimeout(timeoutMs) }),
         step => explainChat(step, { model: id, baseUrl: lmStudio, key, structured: true }),
         (question, timeoutMs) => pickChat(question, { model: id, baseUrl: lmStudio, key, structured: true, ...withTimeout(timeoutMs) }),
+        prompt => talkChat(prompt, { model: id, baseUrl: lmStudio, key, structured: true }),
       );
     },
   };
@@ -273,6 +276,7 @@ function unslothCandidate(model, key) {
       (snapshot, timeoutMs) => chooseChatModel(snapshot, { model: model.id, baseUrl: unsloth, key, ...withTimeout(timeoutMs) }),
       step => explainChat(step, { model: model.id, baseUrl: unsloth, key }),
       (question, timeoutMs) => pickChat(question, { model: model.id, baseUrl: unsloth, key, ...withTimeout(timeoutMs) }),
+      prompt => talkChat(prompt, { model: model.id, baseUrl: unsloth, key }),
     ),
   };
 }
