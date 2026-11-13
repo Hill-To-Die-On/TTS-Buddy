@@ -308,7 +308,7 @@ function E.spaces(ctx, x, y, t) return E.countsFrom(ctx, t)[key(x, y)] or 99 end
 function E.surgeOutcome(s, p, spend)
   local f, t = s.figures[p.attacker], T.thing(s, p.target)
   local w = p.weapon or f.unit.attack
-  local abilities = T.surgeAbilities(f, p.weapon)
+  local abilities = T.surgeAbilities(f, p.weapon, p)
   local r = p.result
   local damage, accuracy, pierce = r.damage, r.accuracy+(w.accuracy or 0), w.pierce or 0
   local fx = {heal=0, recover=0, blast=0, cleave=0, strain=0, bleed=w.bleed}

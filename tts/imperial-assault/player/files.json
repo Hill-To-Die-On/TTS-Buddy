@@ -3,5 +3,6 @@
   "tts/imperial-assault/player/view.lua",
   "tts/imperial-assault/player/imperial.lua",
   "tts/imperial-assault/player/rebel.lua",
-  "tts/imperial-assault/player/match.lua"
+  "tts/imperial-assault/player/match.lua",
+  "tts/imperial-assault/player/campaign.lua"
 ]

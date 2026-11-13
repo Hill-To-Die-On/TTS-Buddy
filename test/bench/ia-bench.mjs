@@ -63,6 +63,7 @@ export function pool(size, files = benchFiles()) {
   const send = message => new Promise((resolve, reject) => { queue.push({ id: nextId++, message, resolve, reject }); pump(); });
   return {
     play: game => send({ game }),
+    campaign: campaign => send({ campaign }),
     missions: () => send({ list: true }),
     close: () => { for (const worker of workers) worker.postMessage({ close: true }); },
   };

@@ -283,6 +283,31 @@ The benchmark across all 30 missions (three scripted heroes, 8 games each, 240 g
 
 A fair reading needs the Rebel player to understand every Rebel ending, and the match every effect. Those are the next steps for that benchmark.
 
+**Whole campaigns offline, 12 November 2026.** `IACampaignPlay` (`player/campaign.lua`) plays a Core campaign from Aftermath to a finale entirely in the rules logic:
+- every mission is played to its end by `IAMatch`, with Buddy's Empire against scripted heroes and a Rebel Buddy;
+- each real result goes into the campaign record;
+- the stage between missions runs through the players' legal choices: the Rebel Buddy's hero through `IARebel.stage`, the other heroes scripted, the Empire through `IAImperial`;
+- the next mission comes from the campaign log.
+
+The record is checked after every step. `test/ia-campaign-play.lua` runs one campaign with missions cut short, and `test/bench/ia-campaign-run.mjs` runs them in full.
+- **Three heroes, seeds 1 to 12:** all 12 campaigns finished; the Empire won 12 (95%: 75.7 to 100%).
+  - Of 154 missions, 146 ended by the mission's own rules, and the Empire won 125 of those (85.6%, 79.0 to 90.4%). 8 stalled.
+- **Two heroes, seeds 1 to 12:** all 12 finished; the Empire won 12 (75.7 to 100%).
+  - Of 157 missions, 149 ended by their own rules, and the Empire won 131 (87.9%, 81.7 to 92.2%). 8 stalled.
+- **Four heroes, seeds 1 to 8** (an earlier run, before the Quick Draw workaround): all 8 finished; the Empire won 8 (67.6 to 100%).
+- **The Quick Draw problem is counted apart and no longer skews results.** An interrupt that defeats a figure as its activation starts used to stop the mission, which then went in as an Imperial win: 31 of 403 missions in the first runs. The match now ends that figure's activation, as the rules do, and plays on. That happened 16 times in 13 missions with three heroes, and once with two. No mission stopped on a play error.
+- **Every record check passed**, and no stage ever stalled or offered no legal choice.
+- **Every Core mission was reached at least once:**
+  - 27 of 30 in the runs above;
+  - Incoming, Chain of Command and Last Stand only in a coverage run (`--rebel-story`, seeds 21 to 24), which enters story results as Rebel wins. The scripted Rebels never win the story missions that lead there.
+- **The campaign win rates are not yet a fair measure.** The scripted Rebels go only for objects to destroy. Under Siege (the Empire won 0 of 23), Breaking Point and Generous Donations come out as Rebel results; nearly every other mission is an Imperial win.
+- **Found, in other sessions' files** (all in Project Memory's contradictions page):
+  - Incoming and Drawn In list Captured as a forced mission, and the campaign structure forces it again, so it was played twice. The runner now leaves forcing to the structure.
+  - Generous Donations ends with `winner='none'`, which the campaign refuses. The runner hands it over as a Rebel result.
+  - A reward card is named by its printed name in the missions and by its id in the campaign. The runner translates it.
+  - The tactics keep a figure that an interrupt defeats as its activation starts (Jyn's Quick Draw) as the active figure, and their own state check then refuses the state. The match works round it (above) until ia-tactics fixes it.
+- **Each workaround is marked `WORKAROUND` in the code** and listed in `player/README.md`, to come out when its fix merges.
+
 ## Done means
 
 - The first mission played to its end with Buddy as the Empire and games master and a person as the Rebels, with every trigger firing at the right moment and the right side declared the winner.

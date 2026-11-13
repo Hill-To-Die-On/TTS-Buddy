@@ -31,10 +31,12 @@ if (!isMainThread && parentPort) {
     if (lua.lua_pcall(L, n, 1, 0) !== 0) throw Error(pop());
     return pop();
   };
-  parentPort.on('message', ({ id, game, list, close }) => {
+  parentPort.on('message', ({ id, game, list, campaign, close }) => {
     if (close) return parentPort.close();
     try {
-      const result = list ? JSON.parse(call('missions')) : JSON.parse(call('play', JSON.stringify(game)));
+      const result = list ? JSON.parse(call('missions'))
+        : campaign ? JSON.parse(call('campaign', JSON.stringify(campaign)))
+        : JSON.parse(call('play', JSON.stringify(game)));
       parentPort.postMessage({ id, result });
     } catch (error) {
       parentPort.postMessage({ id, error: error.message });

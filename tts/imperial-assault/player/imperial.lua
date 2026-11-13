@@ -664,8 +664,26 @@ local function stageQuestion(c, ask)
   return finish({kind='stage', text=ask.text or 'Between missions, the Empire chooses:'}, options, best)
 end
 
+-- What a stage choice is worth to the Empire when the campaign layer gives no value: class cards by their experience
+-- cost, agenda cards by their influence cost (the dearer the stronger), finishing last.
+function P.stageValue(ch)
+  if ch.value then return ch.value end
+  if ch.kind=='classCard' then return 20+(ch.cost or 0) end
+  if ch.kind=='agenda' then return 10+(ch.cost or 0) end
+  if ch.kind=='done' then return 0 end
+  return 1
+end
+
 function P.question(s, tracker, view, ask, settings)
   E.use('imperial')
+  if ask.kind=='stage' then
+    -- Between missions there is no tactics state: the choices and their worth are all there is.
+    local choices = {}
+    for i,ch in ipairs(ask.choices or {}) do
+      choices[i] = {id=ch.id, text=ch.text or ch.id, value=P.stageValue(ch), kind=ch.kind, card=ch.card, cost=ch.cost}
+    end
+    return stageQuestion(nil, {choices=choices, text=ask.text})
+  end
   local c = contextFor(s, view, settings or P.DEFAULTS)
   if ask.kind=='threat' then
     return threatQuestion(c, ask)
