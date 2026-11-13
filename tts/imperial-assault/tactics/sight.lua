@@ -134,7 +134,7 @@ function T.blockers(s, a, b)
   if not (T.isMassive(a) or T.isMassive(b) or (T.ability and T.ability(a, 'priority-target')) or a.seeThrough) then
     for _,id in ipairs(s.order) do
       local f = s.figures[id]
-      if f.alive and not T.covertFrom(s, f, a) then for _,sq in ipairs(T.squaresOf(f)) do out[key(sq[1], sq[2])] = true end end
+      if f.alive and not f.incapacitated and not T.covertFrom(s, f, a) then for _,sq in ipairs(T.squaresOf(f)) do out[key(sq[1], sq[2])] = true end end
     end
   end
   for _,f in ipairs({a, b}) do for _,sq in ipairs(T.squaresOf(f)) do out[key(sq[1], sq[2])] = nil end end
@@ -180,6 +180,22 @@ end
 function T.sight(s, aid, bid, space)
   if aid==bid then return false end
   local a, b = T.thing(s, aid), T.thing(s, bid)
+  -- doorNoBlock (a mission's rule): a closed door next to a figure of that side does not block that figure's sight.
+  if s.doorNoBlock and not a.object and s.doorNoBlock[a.side] then
+    local shut = {}
+    for did,d in pairs(s.doors) do
+      if not d.open then
+        for _,sq in ipairs(T.squaresOf(a)) do if s.map.doors[did].squares[key(sq[1], sq[2])] then shut[#shut+1] = did; d.open = true break end end
+      end
+    end
+    if #shut>0 then
+      s.doorNoBlock[a.side] = nil
+      local ok, lines = T.sight(s, aid, bid, space)
+      s.doorNoBlock[a.side] = true
+      for _,did in ipairs(shut) do s.doors[did].open = false end
+      return ok, lines
+    end
+  end
   if not b.object and T.covertFrom(s, b, a) then return false end
   if T.adjacent(s, aid, bid, space) then return true, {adjacent=true} end
   local blockers = T.blockers(s, a, b)
