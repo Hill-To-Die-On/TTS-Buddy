@@ -12,11 +12,11 @@ Load order (`files.json`): `missions/campaign.lua`, `missions/core-campaign.lua`
 | `record.lua` | The record, starting a campaign, choosing a mission, applying a mission's result, the checker, the Rebel view and JSON. |
 | `upgrades.lua` | The Rebel and Imperial upgrade stages as legal choices, and `choices` / `choose` for any step. |
 
-Tests: `test/ia-campaign-record.lua` (the rules, on a made-up card set in `test/ia-campaign-fixture.lua`), `test/ia-campaign-cards.lua` (the real card data), `test/ia-campaign-run.lua` (60 whole campaigns with the real cards), and `test/ia-campaign.test.js` (saving in game memory).
+Tests: `test/ia-campaign-record.lua` (the rules, on a made-up card set in `test/ia-campaign-fixture.lua`), `test/ia-campaign-cards.lua` (the real card data), `test/ia-campaign-run.lua` (60 whole campaigns with the real cards), `test/ia-campaign-format.lua` (every ending of every Core mission, as the mission tracker hands it back, applied to a record), and `test/ia-campaign.test.js` (saving in game memory).
 
 ## Ids
 
-Card ids are camelCase and unique across `cards.lua`, like the unit keys in `IATactics.UNITS`. Hero ids are the `IATactics.UNITS` keys: `fenn`, `gaarkhan`, `diala`, `jyn`, `gideon`, `mak`. Allies use unit keys in the same style (`lukeSkywalker`, `hanSolo`, `chewbacca`, `rebelSaboteur`). Missions keep the kebab-case ids of `core-campaign.lua`. A card that is in two tiers carries its tier: `combatCoat` (tier 1) and `combatCoat2`.
+Card ids are camelCase and unique across `cards.lua`, like the unit keys in `IATactics.UNITS`. Hero ids are the `IATactics.UNITS` keys: `fenn`, `gaarkhan`, `diala`, `jyn`, `gideon`, `mak`. Allies are `IATactics.UNITS` keys too (`luke`, `han`, `chewbacca`, `rebelSaboteur`, `rebelTrooper`), as the missions' `ally` effects name them. Missions keep the kebab-case ids of `core-campaign.lua`. A card that is in two tiers carries its tier: `combatCoat` (tier 1) and `combatCoat2`.
 
 ## The record
 
@@ -45,7 +45,7 @@ The saved campaign file holds the Empire's secrets (the agenda hand and deck, th
 
 - `IACampaign.start(c, cards, {heroes, imperialClass, green, agendaSets, seed, startRewards})`: a new record, or nil and why.
 - `IACampaign.choices(c, cards, r)` and `IACampaign.choose(c, cards, r, choice)`: the legal choices now and applying one (its `id` or the table). Each step also has its own pair: `missionChoices` / `chooseMission`, `rebelChoices` / `rebelChoose`, `imperialChoices` / `imperialChoose`.
-- `IACampaign.applyResult(c, cards, r, result)`: `{mission, winner, facts, crates, effects}`. The effects are the mission format's (`xp`, `credits`, `influence`, `missionCard`), plus `reward` (`card`, `hero`, or `side='imperial'`), `ally` and `villain` (`unit`) and `forced` (`mission`). The next story mission comes from `IACampaign.next`; a `missionCard` that disagrees with it is refused, as a contradiction to raise. A refused result leaves the record unchanged.
+- `IACampaign.applyResult(c, cards, r, result)`: `{mission, winner, facts, crates, effects, counters}`. The mission format (`missions/FORMAT.md`) is the contract: the effects are the ending's and the mission's rewards as the tracker hands them back, filtered by `IACampaign.CAMPAIGN_EFFECTS`: `missionCard`, `forcedMission`, `credits`, `influence`, `xp` (`each`, `heroes`, `imperial`), `rewardCard` (the card's printed name or id; `hero`, or `to='imperial'`), `ally` (`ally`), `villain` (`villain`) and `winCampaign` (`side`, a finale only, agreeing with the winner). The older forms are still taken (`reward` with `side='imperial'`, `forced`, `unit=`). An amount may be counted (`{counter=, per=, times=, of=}`), which needs `counters`, the tracker's counters at the end; a reward card the Rebels give to a hero of their choice (`choice='rebel'`) needs their pick in the effect's `hero`. Either is refused without them, saying why. `winner` may be `'none'` for a scored side mission. The next story mission comes from `IACampaign.next`; a `missionCard` that disagrees with it is refused, as a contradiction to raise. A refused result leaves the record unchanged.
 - `IACampaign.checkRecord(c, cards, r)`: every number, id and step checked against the campaign and its cards.
 - `IACampaign.playAgenda(r, id)`: a secret agenda card played from the Imperial hand and discarded.
 
@@ -69,6 +69,8 @@ These follow the Rules Reference Guide where it is plain; where it leaves a gap,
 3. Selling is allowed until the first item is bought in that stage ("immediately before purchasing").
 4. A starting item from a class deck has no credit cost, so it sells for 50. Class cards bought with XP are never sold.
 5. XP given `each` goes to every hero and to the Imperial player, as the FAQ says for "each player".
+6. A forced mission is queued once per result. When the campaign structure forces it (`core-campaign.lua`: Incoming and Drawn In force Captured when the Empire wins) and the mission's own ending also lists `forcedMission` for it, that is one forcing, recorded from the campaign structure. A forced mission only an effect names is queued too.
+7. A scored side mission with no winner (Generous Donations) gives its rewards as scored and then goes on as any side mission does: it leaves the active missions, another is drawn, and the upgrade stages follow.
 
 ## Open
 

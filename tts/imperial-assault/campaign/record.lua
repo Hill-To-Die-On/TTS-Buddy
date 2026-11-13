@@ -15,9 +15,17 @@
 --     startRewards  optional {heroId=rewardId}: which Heroic or Legendary reward each hero claims, where there is a choice
 -- IACampaign.missionChoices(c, r)      -> the missions that may be played next, as choices (see upgrades.lua)
 -- IACampaign.applyResult(c, cards, r, result) -> true, or nil and why (the record is unchanged when refused). result:
---     mission, winner ('rebel' or 'imperial'), facts (what the mission's outcome depends on, e.g. earlyCapture=true),
---     crates (crate tokens the heroes claimed: 50 credits each), effects (the ending's and the rewards' effects, in
---     the mission format: xp, credits, influence, missionCard, and also reward, ally, villain and forced)
+--     mission, winner ('rebel' or 'imperial', or 'none' for a scored side mission such as Generous Donations), facts
+--     (what the mission's outcome depends on, e.g. earlyCapture=true), crates (crate tokens the heroes claimed: 50
+--     credits each), effects (the ending's effects and the mission's rewards, as the tracker hands them back:
+--     IACampaign.CAMPAIGN_EFFECTS lists the kinds taken), counters (the tracker's counters at the end, which a
+--     counted amount needs: Generous Donations' credits for tokens claimed).
+--     The mission format (missions/FORMAT.md) is the contract: missionCard, forcedMission, credits, influence, xp
+--     (each, heroes, imperial), rewardCard (card by printed name or id; hero, or to='imperial'), ally (ally),
+--     villain (villain), winCampaign (side). The older forms are still taken: reward (card id, hero or
+--     side='imperial'), forced (mission), ally and villain with unit=, xp with side= and hero=.
+--     A forced mission is queued once per result: the campaign structure names it (Incoming and Drawn In force
+--     Captured), and a forcedMission effect naming the same mission is the same forcing, not a second one.
 -- IACampaign.checkRecord(c, cards, r)  -> nil, or what is wrong
 -- IACampaign.rebelView(r)              -> a copy without what the Rebels may not know: deck orders (counts instead),
 --                                         the agenda hand and draw, and the random state. Purchased class cards,
@@ -74,7 +82,8 @@ local function index(cards)
   if ix then return ix end
   ix = {items={}, rewards={}, heroCard={}, imperialCard={}, agenda={}, agendaSet={}, side={}}
   for _,it in ipairs(cards.items or {}) do ix.items[it.id] = it end
-  for _,it in ipairs(cards.rewards or {}) do ix.rewards[it.id] = it end
+  ix.rewardNamed = {}
+  for _,it in ipairs(cards.rewards or {}) do ix.rewards[it.id] = it; if it.name then ix.rewardNamed[it.name] = it end end
   for hero,deck in pairs(cards.heroClasses or {}) do for _,it in ipairs(deck) do ix.heroCard[it.id] = {card=it, hero=hero} end end
   for class,deck in pairs(cards.imperialClasses or {}) do for _,it in ipairs(deck.cards) do ix.imperialCard[it.id] = {card=it, class=class} end end
   for _,set in ipairs(cards.agendaSets or {}) do
@@ -270,21 +279,55 @@ local function missionByCard(c, card)
   for id,m in pairs(c.missions) do if id==card or m.name==card then return id end end
 end
 
--- Applies a result's effects to a copy, so a refused result leaves the record as it was.
+-- The effect kinds a result may carry: the mission format's campaign effects, and the older names this layer took
+-- first (reward, forced). A caller passes the ending's effects and the rewards filtered by this list.
+C.CAMPAIGN_EFFECTS = {missionCard=true, forcedMission=true, credits=true, influence=true, xp=true, rewardCard=true,
+  ally=true, villain=true, winCampaign=true, reward=true, forced=true}
+
+-- An amount as the mission format writes it, worked out for this play: a number, or counted from the tracker's
+-- counters at the end ({counter=, per=, times=, of=}), or by threat level or heroes ({threatLevel=k, plus=}).
+local function amount(r, result, v, at)
+  if v==nil then return 0 end
+  if type(v)=='number' then return v end
+  if type(v)=='table' and v.counter then
+    local n = type(result.counters)=='table' and result.counters[v.counter] or nil
+    if type(n)~='number' then return nil, at..': the amount counts '..tostring(v.counter)..', so the result needs the mission\'s counters' end
+    if v.of then n = v.of-n end
+    return math.floor(n/(v.per or 1))*(v.times or 1)
+  end
+  if type(v)=='table' and v.threatLevel then return v.threatLevel*(r.current.threatLevel or 0)+(v.plus or 0) end
+  if type(v)=='table' and v.heroes then return v.heroes*#r.heroes+(v.plus or 0) end
+  return nil, at..': an amount the campaign cannot work out'
+end
+
+-- Applies a result's effects to a copy, so a refused result leaves the record as it was. Forced missions named by
+-- the effects are returned, for applyResult to queue once with the campaign structure's.
 local function applyEffects(c, cards, r, result, next)
   local ix = index(cards)
+  local m = c.missions[result.mission]
+  local forced = {}
   for i,e in ipairs(result.effects or {}) do
     local at = 'effect '..i..' ('..tostring(e.kind)..')'
     if e.kind=='xp' then
-      local n = e.each or e.amount or 0
+      local n, why = amount(r, result, e.each or e.amount, at)
+      if not n then return nil, why end
+      local heroes, imperial = amount(r, result, e.heroes, at), amount(r, result, e.imperial, at)
+      if not (heroes and imperial) then return nil, at..': an amount the campaign cannot work out' end
       if e.side~='imperial' then
-        for _,h in ipairs(r.heroes) do if not e.hero or e.hero==h.id then h.xp = h.xp+n end end
+        for _,h in ipairs(r.heroes) do if not e.hero or e.hero==h.id then h.xp = h.xp+n+heroes end end
       end
       if e.side~='rebel' and not e.hero then r.imperial.xp = r.imperial.xp+n end
+      r.imperial.xp = r.imperial.xp+imperial
     elseif e.kind=='credits' then
-      r.credits = math.max(0, r.credits + (e.perHero or 0)*#r.heroes + (e.amount or 0))
+      local each, why = amount(r, result, e.perHero, at)
+      if not each then return nil, why end
+      local sum, why2 = amount(r, result, e.amount, at)
+      if not sum then return nil, why2 end
+      r.credits = math.max(0, r.credits + each*#r.heroes + sum)
     elseif e.kind=='influence' then
-      r.influence = math.max(0, r.influence + (e.amount or 0))
+      local n, why = amount(r, result, e.amount, at)
+      if not n then return nil, why end
+      r.influence = math.max(0, r.influence + n)
     elseif e.kind=='missionCard' then
       local id = missionByCard(c, e.card or e.mission)
       local m = id and c.missions[id]
@@ -298,30 +341,37 @@ local function applyEffects(c, cards, r, result, next)
       else
         return nil, at..': '..m.name..' is not a mission card'
       end
-    elseif e.kind=='reward' then
-      local card = ix.rewards[e.card or '']
-      if not card then return nil, at..': no reward card '..tostring(e.card) end
-      if e.side=='imperial' or card.side=='imperial' then
-        r.imperial.rewards[#r.imperial.rewards+1] = e.card
+    elseif e.kind=='reward' or e.kind=='rewardCard' then
+      -- the format names the card as printed ('Imperial Industry'); the older form gives its id
+      local card = ix.rewards[e.card or ''] or ix.rewardNamed[e.card or '']
+      if not card then return nil, at..': no reward card named '..tostring(e.card) end
+      if e.side=='imperial' or e.to=='imperial' or card.side=='imperial' then
+        r.imperial.rewards[#r.imperial.rewards+1] = card.id
       else
         local given = false
         for _,h in ipairs(r.heroes) do
-          if e.hero==h.id or e.each then h.rewards[#h.rewards+1] = e.card; given = true end
+          if e.hero==h.id or e.each then h.rewards[#h.rewards+1] = card.id; given = true end
         end
-        if not given then return nil, at..': which hero gains '..e.card..'?' end
+        if not given then
+          return nil, at..': which hero gains '..card.name..'? The Rebels choose (choice=\'rebel\'): give their hero as the effect\'s hero'
+        end
       end
-    elseif e.kind=='ally' then
-      if not has(r.allies, e.unit) then r.allies[#r.allies+1] = e.unit end
-    elseif e.kind=='villain' then
-      if not has(r.imperial.villains, e.unit) then r.imperial.villains[#r.imperial.villains+1] = e.unit end
-    elseif e.kind=='forced' then
+    elseif e.kind=='ally' or e.kind=='villain' then
+      local unit = e[e.kind] or e.unit
+      if type(unit)~='string' then return nil, at..': which unit?' end
+      local list = e.kind=='ally' and r.allies or r.imperial.villains
+      if not has(list, unit) then list[#list+1] = unit end
+    elseif e.kind=='forced' or e.kind=='forcedMission' then
       if not (c.missions[e.mission or ''] and c.missions[e.mission].kind=='forced') then return nil, at..': no forced mission '..tostring(e.mission) end
-      r.forced[#r.forced+1] = e.mission
+      if not has(forced, e.mission) then forced[#forced+1] = e.mission end
+    elseif e.kind=='winCampaign' then
+      if m.kind~='finale' then return nil, at..': only a finale wins the campaign' end
+      if e.side~=result.winner then return nil, at..': the effect says '..tostring(e.side)..' wins the campaign, but the result says '..tostring(result.winner) end
     else
       return nil, at..': not a campaign effect'
     end
   end
-  return true
+  return forced
 end
 
 function C.played(r, id)
@@ -331,13 +381,23 @@ end
 function C.applyResult(c, cards, r, result)
   if r.step~='playing' or not r.current then return nil, 'no mission is being played' end
   if type(result)~='table' or result.mission~=r.current.mission then return nil, 'the result is not for '..r.current.mission end
-  if result.winner~='rebel' and result.winner~='imperial' then return nil, 'the winner must be rebel or imperial' end
   local id, m = result.mission, c.missions[result.mission]
+  -- A scored mission (missions/FORMAT.md, scored=true) may end with no winner; in the Core campaign only side
+  -- missions are scored (Generous Donations), and a story mission's next one depends on who won.
+  if result.winner=='none' then
+    if m.kind~='side' then return nil, 'only a scored side mission ends with no winner; '..m.name..' needs one' end
+  elseif result.winner~='rebel' and result.winner~='imperial' then
+    return nil, 'the winner must be rebel, imperial or (a scored side mission) none'
+  end
   local next, forced = nil, nil
   if m.kind=='introduction' or m.kind=='story' then next, forced = C.next(c, id, result.winner, result.facts) end
   local w = copy(r)
-  local fine, why = applyEffects(c, cards, w, result, next)
-  if not fine then return nil, why end
+  local named, why = applyEffects(c, cards, w, result, next)
+  if not named then return nil, why end
+  -- Each forced mission once per result: the campaign structure's first, then any the effects name that it doesn't.
+  local queue = {}
+  if forced then queue[1] = forced end
+  for _,f in ipairs(named) do if not has(queue, f) then queue[#queue+1] = f end end
   w.credits = w.credits + 50*(result.crates or 0)
   local facts = {}
   for k,v in pairs(result.facts or {}) do if type(k)=='string' and type(v)~='table' then facts[k] = v end end
@@ -354,8 +414,8 @@ function C.applyResult(c, cards, r, result)
   end
   if m.kind=='introduction' or m.kind=='story' then
     w.story = next
-    if forced then w.forced[#w.forced+1] = forced end
   end
+  for _,f in ipairs(queue) do w.forced[#w.forced+1] = f end
   if m.kind=='introduction' then
     drawSide(w, (c.sideDeck or {}).activeAfterIntroduction or 2)
   elseif m.kind=='side' then
@@ -488,6 +548,9 @@ function C.checkRecord(c, cards, r)
   local played = {}
   for _,p in ipairs(r.played) do
     if played[p.mission] then return p.mission..' was played twice' end
+    if p.winner~='rebel' and p.winner~='imperial' and not (p.winner=='none' and p.kind=='side') then
+      return p.mission..' has winner '..tostring(p.winner)..' (none is only for a scored side mission)'
+    end
     played[p.mission] = true
     if missions[p.mission] then return p.mission..' was played and is still in '..missions[p.mission] end
   end
