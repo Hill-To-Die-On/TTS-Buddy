@@ -77,7 +77,8 @@ end
 function T.new(o)
   local s = {map=T.buildMap(o.map), round=o.round or 1, mode=o.mode or 'campaign', initiative=o.initiative or 'rebel',
     figures={}, order={}, groups={}, groupOrder={}, doors={}, tokens={}, tokenOrder={}, objects={}, objectOrder={}, log={}, phase='activation',
-    threat=o.threat, threatLevel=o.threatLevel, allow=o.allow or {}, imperialCards={}, attachments=o.attachments or {}, cardTokens={}}
+    threat=o.threat, threatLevel=o.threatLevel, allow=o.allow or {}, imperialCards={}, attachments=o.attachments or {}, cardTokens={},
+    incapacitation={}, actsAfter={}, tests={}}
   for _,c in ipairs(o.imperialCards or {}) do s.imperialCards[c] = true end
   for id,d in pairs(s.map.doors) do s.doors[id] = {open=d.open} end
   for _,t in ipairs(s.map.tokens) do
@@ -137,7 +138,7 @@ function T.readyGroups(s, side)
   local out, live = {}, {}
   for _,gid in ipairs(s.groupOrder) do
     local g = s.groups[gid]
-    if g.side==side and g.used<g.activations and #livingIn(s, gid)>0 then live[#live+1] = g end
+    if g.side==side and g.used<g.activations and #livingIn(s, gid)>0 and not T.actsAfterRule(s, g) then live[#live+1] = g end
   end
   for _,g in ipairs(live) do
     local waits = false
@@ -153,7 +154,7 @@ function T.hasReady(s, side) return #T.readyGroups(s, side)>0 end
 -- cleared, the wounded side's stats from then on) and withdraws the second. UNSURE: whether a wounded hero keeps its
 -- conditions (we keep them) and strain (we keep it, up to the wounded endurance).
 function T.harm(s, f, n, cause)
-  if n<=0 or not f.alive then return end
+  if n<=0 or not f.alive or f.incapacitated then return end
   if f.object then
     -- An object's damage (Attacking Objects): destroyed at its health, and removed; a destroyed door has opened.
     f.damage = math.min(f.damage+n, f.unit.health)
@@ -183,6 +184,9 @@ function T.harm(s, f, n, cause)
     if isHero(f) and not f.wounded then
       f.wounded = true; f.damage = 0; f.strain = math.min(f.strain, stat(f, 'endurance'))
       log(s, {event='wounded', figure=f.id})
+    elseif T.incapacitationFor(s, f) then
+      -- A mission's rule: incapacitated instead of withdrawn or defeated (Incapacitated).
+      T.incapacitate(s, f.id)
     else
       f.alive = false; f.damage = stat(f, 'health')
       log(s, {event=isHero(f) and 'withdrawn' or 'defeated', figure=f.id})
@@ -369,7 +373,7 @@ function T.attackChoices(s, id, weapon)
   if not w then return out end
   for _,tid in ipairs(s.order) do
     local t = s.figures[tid]
-    if t.alive and t.side~=f.side then
+    if t.alive and t.side~=f.side and not t.incapacitated then
       local spaces = {false}
       if t.w>1 or t.h>1 then
         spaces = {}
@@ -878,7 +882,23 @@ endFigureFinish = function(s)
   for _,id in ipairs(a.remaining) do if s.figures[id].alive then left[#left+1] = id end end
   a.remaining = left
   if #left==0 then
+    -- A figure that acts after others (a mission's actsAfter rule) takes its actions now, then play goes on as it would
+    -- have after the activation that triggered it.
+    local queue = a.extra and a.chain or T.actsAfterQueue(s, s.groups[a.group])
+    local resume = a.extra and a.resumeTurn or s.turn
     s.active = nil
+    while queue and #queue>0 do
+      local nx = table.remove(queue, 1)
+      local g = s.figures[nx.figure]
+      if g and g.alive then
+        s.active = {group=nx.group, remaining={}, extra=true, chain=queue, resumeTurn=resume, rule=nx.rule,
+          figure=nx.figure, actions=nx.actions, mp=0, did={}, strainMP=0}
+        s.turn = g.side
+        log(s, {event='activated', figure=nx.figure, extra=true, rule=nx.rule})
+        return
+      end
+    end
+    s.turn = resume
     nextTurn(s)
   end
 end
@@ -900,6 +920,7 @@ local function startFigure(s, gid, fid)
   local a = s.active
   for i,id in ipairs(a.remaining) do if id==fid then table.remove(a.remaining, i) break end end
   a.figure, a.actions, a.mp, a.did, a.strainMP = fid, ACTIONS, 0, {}, 0
+  if s.figures[fid].incapacitated then a.actions = s.figures[fid].incapacitated.actions end
   log(s, {event='activated', figure=fid})
   -- A hero readies its Item and Class cards at the start of its activation (Activation).
   local prefix = fid..':'
@@ -1178,6 +1199,14 @@ function T.options(s, want)
     return out
   end
   local f = s.figures[a.figure]
+  if f.incapacitated and f.incapacitated.only=='move' then
+    -- Incapacitated: its one action may only be a move (with what movement points it has, and strain for more).
+    if wants('move') and a.actions>0 then for _,d in ipairs(T.reachList(s, f.id, a.mp+stat(f, 'speed'))) do add({type='move', to=d.key}) end end
+    if wants('strain') and isHero(f) and a.strainMP<2 and f.strain<stat(f, 'endurance') then add({type='strain'}) end
+    if wants('spend') and a.mp>0 then for _,d in ipairs(T.reachList(s, f.id, a.mp)) do add({type='spend', to=d.key}) end end
+    add({type='end'})
+    return out
+  end
   local stunned = f.conditions.stunned
   -- Stunned: no attacks and no leaving its square of its own accord. Tripod: no leaving after attacking, no attacking
   -- after leaving. Massive: no more moving after stopping on figures.
@@ -1221,8 +1250,9 @@ function T.options(s, want)
       end
       for _,id in ipairs(s.tokenOrder) do
         local t = s.tokens[id]
-        if t.active and mayInteract(s, f, id, t.kind) and nextToSquare(s, f, t.x, t.y) then add({type='interact', target=id}) end
+        if t.active and mayInteract(s, f, id, t.kind) and nextToSquare(s, f, t.x, t.y) and not T.testFor(s, f, id) then add({type='interact', target=id}) end
       end
+      for _,o in ipairs(T.testChoices(s, f)) do add(o) end
     end
     if wants('rest') and isHero(f) then add({type='rest'}) end
     if wants('recover') then
@@ -1239,12 +1269,12 @@ function T.options(s, want)
           elseif ab.effect=='force-choke' then
             for _,id in ipairs(s.order) do
               local o = s.figures[id]
-              if o.alive and o.side~=f.side and T.sight(s, f.id, id) then add({type='special', ability=ab.id, target=id}) end
+              if o.alive and o.side~=f.side and not o.incapacitated and T.sight(s, f.id, id) then add({type='special', ability=ab.id, target=id}) end
             end
           elseif ab.effect=='slam' then
             for _,id in ipairs(s.order) do
               local o = s.figures[id]
-              if o.alive and o.side~=f.side and T.adjacent(s, f.id, id) then add({type='special', ability=ab.id, target=id}) end
+              if o.alive and o.side~=f.side and not o.incapacitated and T.adjacent(s, f.id, id) then add({type='special', ability=ab.id, target=id}) end
             end
           elseif ab.effect=='generals-orders' then
             local others = {}
@@ -1363,10 +1393,16 @@ APPLY.cleave = function(s, o)
   p.stage, p.windowIndex = 'after', 1
   continueAttack(s)
 end
-APPLY.interact = function(s, o)
+APPLY.interact = function(s, o, random)
   local a = s.active
   local f = s.figures[a.figure]
   a.actions = a.actions-1
+  if o.option then
+    T.applyTest(s, f, o, random)
+    a.did.interacted = true
+    afterAction(s, f)
+    return
+  end
   if s.doors[o.target] then
     s.doors[o.target].open = true
     log(s, {event='doorOpened', door=o.target, figure=f.id})
@@ -1759,7 +1795,7 @@ function T.check(s)
         if seen[k] then return id..' shares '..k..' with '..seen[k] end
         seen[k] = id
       end
-      if f.damage<0 or f.damage>=stat(f, 'health') then return id..' has impossible damage '..f.damage end
+      if f.damage<0 or f.damage>stat(f, 'health') or (f.damage==stat(f, 'health') and not f.incapacitated) then return id..' has impossible damage '..f.damage end
       if isHero(f) then
         if f.strain<0 or f.strain>stat(f, 'endurance') then return id..' has impossible strain '..f.strain end
       elseif f.strain~=0 then return id..' has strain but no endurance' end
@@ -1773,7 +1809,7 @@ function T.check(s)
   local a = s.active
   if a then
     local g = s.groups[a.group]
-    if g.used<1 then return 'group '..a.group..' is active but its card is not exhausted' end
+    if g.used<1 and not a.extra then return 'group '..a.group..' is active but its card is not exhausted' end
     if g.side~=s.turn then return 'group '..a.group..' is active on the wrong side' end
     if a.figure then
       local f = s.figures[a.figure]
@@ -2504,4 +2540,179 @@ function T.applyChoice(s, o, random)
     p.first = o.option
   end
   if p.kind=='attack' then continueAttack(s) else windowAdvance(s, p) end
+end
+
+-- Mission rules the runner sets ---------------------------------------------------------------------------------------
+-- Incapacitated figures (Rules Reference, Incapacitated; a mission's incapacitate rule, {id, who, actions, only}): who is
+-- 'hero' or 'heroes' (a hero who would withdraw) or a list of figure ids (a figure that would be defeated); actions is
+-- how many actions it has when it activates (a number, or a list such as {'move'}, whose length counts and whose one
+-- entry is the only action it may take); only='move' likewise. An incapacitated figure stays on the map under its
+-- player, discards its conditions and takes no more, cannot suffer damage or be targeted, does not block sight or cost
+-- more to move through, and no figure ends a move in its space (a Massive one may still push it). The mission ends it
+-- with T.endIncapacitation.
+function T.addIncapacitation(s, rule)
+  T.removeIncapacitation(s, rule.id)
+  s.incapacitation[#s.incapacitation+1] = rule
+end
+function T.removeIncapacitation(s, id)
+  s.incapacitation = s.incapacitation or {}
+  for i=#s.incapacitation,1,-1 do if id~=nil and s.incapacitation[i].id==id then table.remove(s.incapacitation, i) end end
+end
+function T.incapacitationFor(s, f)
+  for _,r in ipairs(s.incapacitation or {}) do
+    local w = r.who
+    if (w=='hero' or w=='heroes') and isHero(f) then return r end
+    if w==f.id then return r end
+    if type(w)=='table' then for _,id in ipairs(w) do if id==f.id then return r end end end
+  end
+  return nil
+end
+function T.incapacitate(s, id, rule)
+  local f = s.figures[id]
+  rule = rule or T.incapacitationFor(s, f) or {actions=1}
+  local n = type(rule.actions)=='table' and #rule.actions or rule.actions or 1
+  local only = rule.only or (type(rule.actions)=='table' and #rule.actions==1 and rule.actions[1]) or nil
+  f.incapacitated = {actions=n, only=only, rule=rule.id}
+  f.conditions = {}
+  f.damage = stat(f, 'health')
+  log(s, {event='incapacitated', figure=id, rule=rule.id})
+end
+function T.endIncapacitation(s, id)
+  local f = s.figures[id]
+  if not f.incapacitated then return end
+  f.incapacitated = nil
+  f.damage = math.min(f.damage, stat(f, 'health')-1)
+  log(s, {event='incapacitationEnded', figure=id})
+end
+
+-- Figures that act after others (a mission's actsAfter rule, {id, figure, after, actions}): the figure (a unit id, group id
+-- or figure id) does not activate as usual; after each hero's activation (after='hero'), or each Imperial group's
+-- (after='imperial-group'), it takes actions (1 if not given) as an extra activation of its own, then play goes on as it
+-- would have. Its group is never ready, so the round ends without it.
+function T.addActsAfter(s, rule)
+  T.removeActsAfter(s, rule.id)
+  s.actsAfter[#s.actsAfter+1] = rule
+end
+function T.removeActsAfter(s, id)
+  s.actsAfter = s.actsAfter or {}
+  for i=#s.actsAfter,1,-1 do if id~=nil and s.actsAfter[i].id==id then table.remove(s.actsAfter, i) end end
+end
+local function ruleNames(r, g, f) return f and (f.unit.id==r.figure or f.id==r.figure or g.id==r.figure) end
+function T.actsAfterRule(s, g)
+  for _,r in ipairs(s.actsAfter or {}) do
+    for _,id in ipairs(g.figures) do if ruleNames(r, g, s.figures[id]) then return r end end
+  end
+  return nil
+end
+-- What acts after group g's activation: {{group, figure, actions, rule}, ...}.
+function T.actsAfterQueue(s, g)
+  local out = {}
+  if not g or T.actsAfterRule(s, g) then return out end
+  local first = s.figures[g.figures[1]]
+  for _,r in ipairs(s.actsAfter or {}) do
+    local fits = (r.after=='hero' and first and isHero(first)) or (r.after=='imperial-group' and g.side=='imperial')
+    if fits then
+      for _,gid in ipairs(s.groupOrder) do
+        local og = s.groups[gid]
+        for _,id in ipairs(og.figures) do
+          local f = s.figures[id]
+          if f.alive and ruleNames(r, og, f) then out[#out+1] = {group=gid, figure=id, actions=r.actions or 1, rule=r.id} end
+        end
+      end
+    end
+  end
+  return out
+end
+
+-- Tests a mission lets a figure make by interacting (a mission's interact rule with a test, {id, target, by, attributes,
+-- successes, byColour={colour={attributes, successes}}, opens}): target is a door or token id; by is 'rebel', 'imperial',
+-- 'hero', 'any' or a list of figure ids. Each attribute the figure may test is an interact choice with option=attribute,
+-- offered beside a door (closed, even if locked to it) or next to a token. A failed test leaves its successes on the
+-- target for the next try (Attribute Tests). A pass opens the door tested, or the door the rule opens; the test is logged
+-- ('test', with rule and subject) for the mission to act on.
+function T.addTest(s, rule)
+  T.removeTest(s, rule.id)
+  s.tests[#s.tests+1] = rule
+end
+function T.removeTest(s, id)
+  s.tests = s.tests or {}
+  for i=#s.tests,1,-1 do if id~=nil and s.tests[i].id==id then table.remove(s.tests, i) end end
+end
+local function testerFits(r, f)
+  local by = r.by or 'any'
+  if by=='any' then return true end
+  if by=='hero' or by=='heroes' then return isHero(f) end
+  if by=='rebel' or by=='imperial' then return f.side==by end
+  if by==f.id then return true end
+  if type(by)=='table' then for _,id in ipairs(by) do if id==f.id then return true end end end
+  return false
+end
+local function testSpec(s, r, target)
+  if r.byColour then
+    local tok = s.tokens[target]
+    return tok and r.byColour[tok.colour] or nil
+  end
+  return r
+end
+function T.testFor(s, f, target)
+  for _,r in ipairs(s.tests or {}) do
+    if r.target==target and testerFits(r, f) and testSpec(s, r, target) then return r end
+  end
+  return nil
+end
+function T.testChoices(s, f)
+  local out = {}
+  for _,r in ipairs(s.tests or {}) do
+    local id = r.target
+    local ok = false
+    local door = s.map.doors[id]
+    if door and s.doors[id] and not s.doors[id].open then
+      for _,sq in ipairs(T.squaresOf(f)) do if door.squares[key(sq[1], sq[2])] then ok = true end end
+    elseif s.tokens[id] and s.tokens[id].active then
+      local tok = s.tokens[id]
+      for _,sq in ipairs(T.squaresOf(f)) do if math.abs(sq[1]-tok.x)<=1 and math.abs(sq[2]-tok.y)<=1 then ok = true end end
+    end
+    local spec = ok and testerFits(r, f) and not ability(f, 'non-sentient') and testSpec(s, r, id)
+    if spec then
+      for _,attr in ipairs(spec.attributes or {}) do
+        out[#out+1] = {type='interact', target=id, option=attr}
+      end
+    end
+  end
+  return out
+end
+function T.applyTest(s, f, o, random)
+  local r = T.testFor(s, f, o.target)
+  local spec = testSpec(s, r, o.target)
+  local passed = T.test(s, f.id, o.option, spec.successes or 1, random, o.target)
+  local entry = s.log[#s.log]
+  if entry and entry.event=='test' then entry.rule = r.id end
+  if passed then
+    local door = s.doors[o.target] and o.target or r.opens
+    if type(door)=='table' then door = door[o.target] end
+    if door and s.doors[door] and not s.doors[door].open then
+      s.doors[door].open = true
+      log(s, {event='doorOpened', door=door, figure=f.id, cause='test', rule=r.id})
+    end
+  end
+end
+
+-- Doors as the mission changes them: open one, open every door, close one (locked to everyone, or as given).
+function T.openDoor(s, id, cause)
+  if s.doors[id] and not s.doors[id].open then
+    s.doors[id].open = true
+    log(s, {event='doorOpened', door=id, cause=cause or 'mission'})
+  end
+end
+function T.openAllDoors(s, cause)
+  local ids = {}
+  for id in pairs(s.doors) do ids[#ids+1] = id end
+  table.sort(ids)
+  for _,id in ipairs(ids) do T.openDoor(s, id, cause) end
+end
+function T.closeDoor(s, id, locked)
+  if not s.doors[id] then return end
+  s.doors[id].open = false
+  if locked~=nil then s.allow[id] = locked==true and false or locked end
+  log(s, {event='doorClosed', door=id})
 end

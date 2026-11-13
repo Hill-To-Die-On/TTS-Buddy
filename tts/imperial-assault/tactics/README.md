@@ -31,6 +31,7 @@ Tests, all Lua suites run with Fengari:
 | `test/ia-tactics-roster.lua` | `Imperial Assault roster tests passed` | the abilities of the rest of the Core roster (Imperial units, allies, Gideon, Jyn and Mak), each on its own position, then two seeded battles of the whole roster with random legal choices, checked after every choice (about 30 seconds) |
 | `test/ia-tactics-mission-support.lua` | `Imperial Assault mission support tests passed` | what the Core missions need beyond the units: access for one named figure or a token carrier, carried tokens dropped on defeat, fixed-block objects, defence dice per adjacent figure, a bonus against one target, interior spaces and Massive |
 | `test/ia-tactics-classes.lua` | `Imperial Assault class card tests passed` | all 75 class cards (six hero decks, Military Might, Technological Superiority, Subversive Tactics), each on its own position, then two seeded battles with every card in play (about 25 seconds) |
+| `test/ia-tactics-mission-rules.lua` | `Imperial Assault mission rules tests passed` | incapacitated figures, figures that act after others, doors and terminals an attribute test opens, openAllDoors |
 | `test/ia-units.lua` | `Imperial Assault unit card tests passed` | every unit number against its card; recovering damage, printed accuracy and block, Bleed on every attack, Assault, Awkward |
 | `test/ia-tactics-skirmish.lua` | `10 seeded Imperial Assault skirmishes passed` | ten seeded skirmishes to the end with random legal choices (about 45 seconds) |
 
@@ -115,6 +116,37 @@ Built from what the guide defines (each test-first, in `test/ia-tactics-abilitie
 The rest of the Core roster's abilities (each test-first, in `test/ia-tactics-roster.lua`, which ends with seeded battles of the whole roster): printed evade and Cleave on every attack; Scattergun and ACP Scattergun, Relentless, Aim, Distracting, Protector (sharing Sentinel's once an attack); Inspiring, Overload, Priority Target, Covert, Disabling Shot and Ambush; Arsenal and Epic Arsenal (the attack pool chosen with the attack, as `pool`); the special actions Force Choke, Brutality, Get Into Position (both actions), Saber Strike, Slam (with a push), Command and General's Orders (`target2`); and the interrupts Executor, Forward Vengeance's move, Return Fire, Quick Draw and Opportunist. Interrupts queue in `s.queue` and become the pending choice, for their owner's side, once the choice under way is made; abilities limited to once a round count uses in `s.uses`. A hero's healthy-side abilities (`healthy=true`) stop working once it is wounded.
 
 Simplified, for now: a Massive figure's pushed victims go to the nearest square (ties north then west), and Last Stand focuses the first figure of the group, where the guide lets a player choose; Charge moves with movement points equal to speed. An interrupt that triggers during an attack (Executor, Forward Vengeance) resolves once that attack is over rather than in the middle of it; "move 1 space" and "move up to 2 spaces" are 1 and 2 movement points; Overload offers each card surge twice, and two Blasts don't add up. Not covered yet: command cards, agenda cards, items and supply cards, and hazardous terrain. Interior spaces work once maps list them.
+
+## Mission rules for the runner
+
+Three mission rules need the tactics underneath; the runner passes each rule as `missions/*.lua` writes it (add when the
+rule is switched on, remove by its `id` when it is switched off).
+
+- **Incapacitated figures** (Rules Reference, Incapacitated; Captured, Drawn In, Target of Opportunity, Wanted):
+  `addIncapacitation(s, rule)` with the mission's `incapacitate` rule (`who`: `'hero'`/`'heroes'` for a hero who would
+  withdraw, or a list of figure ids for figures that would be defeated; `actions`: a number, or a list such as `{'move'}`;
+  `only='move'`), `removeIncapacitation(s, id)`. From then on such a figure is incapacitated instead (logged
+  `incapacitated`): it stays on the map under its player, discards its conditions and takes no more, cannot suffer
+  damage or be targeted, does not block sight or cost extra to move through, and no figure ends a move in its space (a
+  Massive one may push it). It activates as usual with that many actions, and with `only='move'` (or `{'move'}`) may
+  only move (spending its movement points and strain for more). `incapacitate(s, id, rule)` does it directly;
+  `endIncapacitation(s, id)` ends it when the mission says so.
+- **Figures that act after others** (Breaking Point, Desperate Hour, Last Stand): `addActsAfter(s, rule)` with the
+  mission's `actsAfter` rule (`figure`: a unit, group or figure id; `after`: `'hero'` or `'imperial-group'`; `actions`, 1
+  if left out), `removeActsAfter(s, id)`. The figure's group is never ready, so it never activates as usual and the
+  round ends without it. After each hero's activation (each of a two-token hero's), or each Imperial group's, it takes
+  that many actions as an extra activation (`s.active.extra`, logged `activated` with `extra`), its side choosing; then
+  play goes on as it would have after the activation that triggered it. The Rebels' activation tokens are unchanged.
+- **Tests that open doors** (Drawn In, Chain of Command; terminal tests in A New Threat and Captured): `addTest(s, rule)`
+  with the mission's `interact` rule (`target` a door or token id; `by` `'rebel'`, `'imperial'`, `'hero'`, `'any'` or
+  figure ids; `test={attributes, successes}` passed as `attributes`, `successes`, or `byColour`; `opens`), `removeTest(s,
+  id)`. Beside a closed door (even one locked to it) or next to the token, each attribute it may test is an `interact`
+  choice with `option=attribute`, costing an action; the test rolls the figure's attribute dice (an elite figure
+  without dice has 1 success, a regular one none), and a failed test leaves its successes on the target for the next try.
+  A pass opens the door tested, or the door `opens` names (logged `doorOpened`, cause `test`); every test is logged
+  (`test`, with `rule`, `subject` and `passed`) for the mission. A door's lock stops a plain interact.
+- **Doors the mission changes:** `openDoor(s, id, cause)`, `openAllDoors(s, cause)` (every closed door, each logged
+  `doorOpened`) and `closeDoor(s, id, locked)` act on the real door state.
 
 ## Class cards
 

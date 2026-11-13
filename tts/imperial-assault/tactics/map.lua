@@ -421,7 +421,7 @@ local function steps(s, f, x, y, w, h, occ, free, prep)
           local cost = 1
           if not plain then
             if target.terrain=='difficult' then cost = cost+1 end
-            if who and who~=f.id and s.figures[who].side~=f.side then cost = cost+1 end
+            if who and who~=f.id and s.figures[who].side~=f.side and not s.figures[who].incapacitated then cost = cost+1 end
           end
           out[#out+1] = {x=nx, y=ny, w=1, h=1, cost=cost}
         end
@@ -441,7 +441,7 @@ local function steps(s, f, x, y, w, h, occ, free, prep)
         if not check(sq[1], sq[2]) then return end
         if target.terrain=='difficult' then extraTerrain = true end
         local who = occ[k]
-        if who and who~=f.id and s.figures[who].side~=f.side then extraHostile = true end
+        if who and who~=f.id and s.figures[who].side~=f.side and not s.figures[who].incapacitated then extraHostile = true end
       end
     end
     if not plain then cost = cost+(extraTerrain and 1 or 0)+(extraHostile and 1 or 0) end
