@@ -1017,3 +1017,18 @@ test('no code path asks Unsloth Studio for /v1/models; Buddy reads its loaded mo
     ['/api/inference/loaded-models', '/api/inference/loaded-models'], 'discovery and the in-play listing, nothing else');
   assert.deepEqual(unslothCalls, ['Bearer lm-studio', 'Bearer lm-studio'], 'without a key, the dummy bearer keyless inference accepts');
 });
+
+test('a local model Buddy found can talk in the table chat, and chatting asks Unsloth Studio nothing but the chat itself', async t => {
+  const requests = mockServers(t, {
+    [unsloth + '/api/inference/loaded-models']: () => ({ data: [{ id: 'unsloth/loaded-GGUF' }] }),
+    [unsloth + '/v1/chat/completions']: body => (body.messages[0].content.includes('{"say"')
+      ? { choices: [{ message: { content: JSON.stringify({ say: 'Good luck!' }) } }] }
+      : chatReply('B')),
+  });
+  const player = await selectLocalPlayer({ hardware: freeCard(20), resources: defaultResources, confirmDownload: assert.fail });
+  assert.equal(player.label, 'Unsloth Studio unsloth/loaded-GGUF');
+  assert.equal(typeof player.talk, 'function');
+  assert.equal(await player.talk('Someone at the table said hello.'), 'Good luck!');
+  assert.deepEqual(requests.map(({ url }) => url).filter(url => url.startsWith(unsloth)).map(url => url.slice(unsloth.length)),
+    ['/api/inference/loaded-models', '/v1/chat/completions', '/v1/chat/completions']);
+});

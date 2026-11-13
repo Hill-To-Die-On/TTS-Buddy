@@ -424,6 +424,8 @@ export async function selectLocalPlayer({
       player = {
         label: candidate.label, provider: candidate.provider, name: candidate.name,
         choose: snapshot => ready(snapshot), explain: ready.explain, pick: question => ready.pick(question),
+        // Table chat (src/table-chat.js) uses the same model: one chat request each, never a model listing.
+        ...(ready.talk && { talk: prompt => ready.talk(prompt) }),
         ...(candidate.release && { release: candidate.release }),
         ...(borrowable(candidate) && { borrowed: borrowable(candidate) }),
       };
