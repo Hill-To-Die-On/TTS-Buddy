@@ -318,15 +318,22 @@ function loadedModels(ollamaLoaded = [], lmModels = [], unslothModels = []) {
 
 const listed = (url, field, key) => request(url, { key }).then(data => Array.isArray(data[field]) ? data[field] : [], () => []);
 
+// Unsloth Studio's loaded models come from its light endpoint, never from /v1/models, which scans the whole model
+// folder on disk and can hang its backend (The User's rule, as in ~/.claude/local-worker/Get-LocalModelStatus.ps1).
+// Every entry it lists is loaded. Without a key Buddy sends the dummy bearer that keyless inference accepts.
+const unslothLoadedUrl = unsloth + '/api/inference/loaded-models';
+const unslothBearer = key => key || 'lm-studio';
+const markLoaded = models => models?.map(entry => ({ ...entry, loaded: true }));
+
 // The models loaded in each local provider now, as { provider, name }. Read-only; a provider that doesn't answer
 // lists nothing. The mid-game hand-over (src/handover.js) uses it to see a model another app loads.
 export async function listLoadedModels({ lmStudioKey, unslothKey } = {}) {
   const [ps, lm, studio] = await Promise.all([
     listed(ollama + '/api/ps', 'models'),
     listed(lmStudio + '/api/v1/models', 'models', lmStudioKey),
-    listed(unsloth + '/v1/models', 'data', unslothKey),
+    listed(unslothLoadedUrl, 'data', unslothBearer(unslothKey)),
   ]);
-  return loadedModels(ps, lm, studio).map(({ provider, name }) => ({ provider, name }));
+  return loadedModels(ps, lm, markLoaded(studio)).map(({ provider, name }) => ({ provider, name }));
 }
 
 // Returned when Buddy chose not to use a local model to keep the game running smoothly, rather than finding none.
@@ -354,7 +361,7 @@ export async function selectLocalPlayer({
     inventory('Ollama', ollama + '/api/tags', 'models', undefined, report),
     listed(ollama + '/api/ps', 'models'),
     inventory('LM Studio', lmStudio + '/api/v1/models', 'models', lmStudioKey, report),
-    inventory('Unsloth Studio', unsloth + '/v1/models', 'data', unslothKey, report),
+    inventory('Unsloth Studio', unslothLoadedUrl, 'data', unslothBearer(unslothKey), report).then(markLoaded),
   ]);
 
   // There is no fixed size limit when graphics memory can be measured: a model of any size is a candidate if it
@@ -417,6 +424,8 @@ export async function selectLocalPlayer({
       player = {
         label: candidate.label, provider: candidate.provider, name: candidate.name,
         choose: snapshot => ready(snapshot), explain: ready.explain, pick: question => ready.pick(question),
+        // Table chat (src/table-chat.js) uses the same model: one chat request each, never a model listing.
+        ...(ready.talk && { talk: prompt => ready.talk(prompt) }),
         ...(candidate.release && { release: candidate.release }),
         ...(borrowable(candidate) && { borrowed: borrowable(candidate) }),
       };
