@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkPinnedModel, defaultModel, pinnedRelease, selectLocalPlayer } from '../src/local-models.js';
+import { checkPinnedModel, defaultModel, listLoadedModels, pinnedRelease, selectLocalPlayer } from '../src/local-models.js';
 import { GB, defaultResources, parseNvidiaSmi } from '../src/resources.js';
 
 const ollama = 'http://127.0.0.1:11434';
@@ -18,8 +18,12 @@ const turn = {
 const chatReply = choice => ({ choices: [{ message: { content: JSON.stringify({ choice }) } }] });
 const roomy = { graphics: { name: 'Test card', totalBytes: 24 * GB, usedBytes: 4 * GB, freeBytes: 20 * GB, utilization: 5 }, system: { totalBytes: 64 * GB, freeBytes: 40 * GB } };
 
+// Unsloth Studio's /v1/models scans the whole model folder on disk and can hang its backend, so Buddy never asks
+// for it (The User's rule). Every test fails if any code path does.
+const unslothModelScan = 'http://127.0.0.1:8888/v1/models';
 function mockServers(t, routes) {
   const requests = [];
+  t.after(() => assert.deepEqual(requests.filter(({ url }) => url === unslothModelScan).map(({ url }) => url), [], 'Unsloth /v1/models was requested'));
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     const body = options.body && JSON.parse(options.body);
     requests.push({ url, body, options });
@@ -63,10 +67,10 @@ test('a valid but losing probe response is rejected, and only the active Unsloth
   const requests = mockServers(t, {
     [ollama + '/api/tags']: () => ({ models: [model, { ...model, name: 'qwen3:cloud', remote_host: 'https://ollama.com' }] }),
     [ollama + '/api/generate']: () => ({ response: '{"choice":"B"}' }),
-    [unsloth + '/v1/models']: () => ({ data: [
-      { id: 'unsloth/unloaded-GGUF', loaded: false },
-      { id: 'unsloth/already-loaded-GGUF', loaded: true },
-    ] }),
+    [unsloth + '/api/inference/loaded-models']: (_body, options) => {
+      assert.equal(options.headers.authorization, 'Bearer example-key');
+      return { data: [{ id: 'unsloth/already-loaded-GGUF', context_length: 8192 }] };
+    },
     [unsloth + '/v1/chat/completions']: (body, options) => {
       assert.equal(body.model, 'unsloth/already-loaded-GGUF');
       assert.equal(options.headers.authorization, 'Bearer example-key');
@@ -522,7 +526,7 @@ test('among models that fit: a loaded one, then the game\'s tested models, then 
     [lmStudio + '/api/v1/models']: () => ({ models: [{ ...lmModel, key: 'tested-model' }] }),
     [lmStudio + '/api/v1/models/load']: () => ({ status: 'loaded', instance_id: 'tested-instance' }),
     [lmStudio + '/v1/chat/completions']: () => chatReply('A'),
-    [unsloth + '/v1/models']: () => ({ data: [{ id: 'unsloth/loaded-GGUF', loaded: true }] }),
+    [unsloth + '/api/inference/loaded-models']: () => ({ data: [{ id: 'unsloth/loaded-GGUF' }] }),
     [unsloth + '/v1/chat/completions']: () => chatReply('A'),
   });
   const resources = { ...defaultResources, testedModels: ['tested-model'] };
@@ -617,7 +621,7 @@ test('a model Buddy loaded and then dropped at start-up is unloaded before the n
   });
   const player = await selectLocalPlayer({ hardware: freeCard(20), resources: testedLm, report: line => logs.push(line), confirmDownload: assert.fail });
   assert.match(player.label, /^Ollama /);
-  const order = requests.map(({ url }) => url.replace(/^http:\/\/127\.0\.0\.1:\d+/, '')).filter(path => /load|unload|chat|generate/.test(path));
+  const order = requests.map(({ url }) => url.replace(/^http:\/\/127\.0\.0\.1:\d+/, '')).filter(path => /\/(load|unload|chat\/completions|generate)$/.test(path));
   assert.deepEqual(order, ['/api/v1/models/load', '/v1/chat/completions', '/api/v1/models/unload', '/api/generate'],
     'the dropped model is unloaded before the next one is loaded');
   assert.deepEqual(requests.find(({ url }) => url.endsWith('/unload')).body, { instance_id: 'buddy-instance-1' });
@@ -919,7 +923,7 @@ test('no replacement is offered when unloading would not make room, or the model
   mockServers(t, {
     [ollama + '/api/tags']: () => ({ models: [model] }),
     [ollama + '/api/ps']: () => ({ models: [] }),
-    [unsloth + '/v1/models']: () => ({ data: [{ id: 'unsloth/big-GGUF', loaded: true }] }),
+    [unsloth + '/api/inference/loaded-models']: () => ({ data: [{ id: 'unsloth/big-GGUF' }] }),
     [unsloth + '/v1/chat/completions']: () => chatReply('A'),
   });
   const unslothOnly = await selectLocalPlayer({ hardware: freeCard(1), resources: defaultResources, confirmDownload: assert.fail });
@@ -991,4 +995,25 @@ test('a loaded model Buddy plays with can be freed later, and a failed unload sa
   });
   const own = await selectLocalPlayer({ hardware: freeCard(20), resources: defaultResources, confirmDownload: assert.fail });
   assert.equal(own.borrowed, undefined, 'a model Buddy loaded is released, not borrowed');
+});
+
+test('no code path asks Unsloth Studio for /v1/models; Buddy reads its loaded models from the light endpoint', async t => {
+  const unslothCalls = [];
+  const loaded = (_body, options) => {
+    unslothCalls.push(options.headers.authorization);
+    return { data: [{ id: 'unsloth/loaded-GGUF' }] };
+  };
+  const requests = mockServers(t, {
+    [ollama + '/api/tags']: () => ({ models: [model] }),
+    [ollama + '/api/ps']: () => ({ models: [] }),
+    [ollama + '/api/generate']: () => ({ response: '{"choice":"B"}' }),
+    [unsloth + '/api/inference/loaded-models']: loaded,
+    [unsloth + '/v1/chat/completions']: () => chatReply('A'),
+  });
+  await selectLocalPlayer({ hardware: freeCard(20), resources: defaultResources, confirmDownload: assert.fail });
+  assert.deepEqual(await listLoadedModels(), [{ provider: 'Unsloth Studio', name: 'unsloth/loaded-GGUF' }]);
+  await checkPinnedModel({ model: defaultModel, baseUrl: ollama, hardware: freeCard(20), resources: defaultResources });
+  assert.deepEqual(requests.filter(({ url }) => url.startsWith(unsloth) && !url.endsWith('/v1/chat/completions')).map(({ url }) => url.slice(unsloth.length)),
+    ['/api/inference/loaded-models', '/api/inference/loaded-models'], 'discovery and the in-play listing, nothing else');
+  assert.deepEqual(unslothCalls, ['Bearer lm-studio', 'Bearer lm-studio'], 'without a key, the dummy bearer keyless inference accepts');
 });
