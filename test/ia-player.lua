@@ -210,24 +210,27 @@ do -- whole games: every choice legal, the state legal after each, the game ends
   end
 end
 
-do -- three heroes: from round 2 one hero holds a second activation token, and it passes on each round
+do -- three heroes claim Heroic: one starts with a second activation token, and it passes on each round (the tactics)
   local m = M.new{mission=A, seed=21}
+  for _,h in ipairs({'fenn', 'gaarkhan', 'diala'}) do yes(m.s.figures[h].cards and m.s.figures[h].cards.heroic, h..' has Heroic') end
   local function holders()
     local out = {}
     for _,h in ipairs({'fenn', 'gaarkhan', 'diala'}) do if m.s.groups[h].activations==2 then out[#out+1] = h end end
     return out
   end
-  eq(#holders(), 0, 'round 1: one token each')
+  eq(#holders(), 1, 'round 1: one hero claims the second token')
+  local first = holders()[1]
   local seen = {}
   while not m.over and m.s.round<4 do
     local round = m.s.round
     M.step(m)
     if m.s.round~=round and not m.over then seen[m.s.round] = holders() end
   end
-  if seen[2] and seen[3] then
-    eq(#seen[2], 1, 'round 2: one hero has two tokens'); eq(#seen[3], 1)
-    yes(seen[2][1]~=seen[3][1], 'the token goes to another hero')
+  if seen[2] then
+    eq(#seen[2], 1, 'round 2: one hero has two tokens')
+    yes(seen[2][1]~=first, 'the token went to another hero')
   end
+  if seen[2] and seen[3] then eq(#seen[3], 1); yes(seen[2][1]~=seen[3][1], 'and on again') end
   yes(seen[2], 'the game reached round 2')
 end
 

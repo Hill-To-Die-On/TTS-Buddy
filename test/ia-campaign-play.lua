@@ -30,7 +30,7 @@ do -- two heroes, one of them the Rebel Buddy, through the whole log
   eq(r.played[#r.played].winner, r.winner, 'whoever wins the finale wins the campaign')
   local final = K.missions[r.played[#r.played].mission]
   eq(final.kind, 'finale', 'it ends with a finale')
-  -- every failure is a mission cut off on purpose, nothing else
+  -- every failure is a mission cut off on purpose, nothing else (and a scored mission goes in with winner 'none')
   for _,f in ipairs(r.failures) do eq(f.what, 'stalled', 'seed 7: '..f.what..': '..f.why) end
   -- the stage between missions ran through the players' choices
   local rec = cp.record
@@ -39,18 +39,13 @@ do -- two heroes, one of them the Rebel Buddy, through the whole log
   yes(bought>0, 'the heroes took class cards')
 end
 
-do -- a mission's effects in the campaign's terms: no forced mission twice, reward cards by id and side
-  local CARDS = IACampaignCards.core
-  local card = nil
-  for _,rc in ipairs(CARDS.rewards) do if rc.name=='Imperial Industry' then card = rc end end
-  yes(card, 'the Imperial Industry reward card is in the campaign data')
+do -- a mission's campaign effects go on as the mission format writes them (the campaign takes the format)
   local cp = {failures={}}
   local fx = CP.effectsOf(cp, {rewards={{kind='forcedMission', mission='captured'}, {kind='rewardCard', card='Imperial Industry', to='imperial'},
-    {kind='xp', each=1}}, tracker=IAMission.new(IAMissions.aftermath)}, IAMissions.aftermath, {ending='x'})
+    {kind='xp', each=1}, {kind='setFlag', flag='x'}}}, IAMissions.aftermath, {ending='x'})
   local kinds = {}
   for _,e in ipairs(fx) do kinds[#kinds+1] = e.kind end
-  eq(table.concat(kinds, ','), 'reward,xp', 'the forced mission is left to the campaign structure')
-  eq(fx[1].card, card.id); eq(fx[1].side, 'imperial')
+  eq(table.concat(kinds, ','), 'forcedMission,rewardCard,xp', 'campaign effects only, unchanged')
 end
 
 print('Imperial Assault offline campaign tests passed')

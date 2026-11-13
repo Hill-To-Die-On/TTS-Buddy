@@ -391,6 +391,8 @@ local function chooseAction(c, legal)
       end
     elseif o.type=='recover' then
       v = here+3; why = 'Shaking off '..tostring(o.condition)..'.'
+    elseif o.type=='card' and o.card then
+      v = here+2; why = 'Using '..tostring(o.card)..'.'
     elseif o.type=='end' then
       v = here-2*a.actions; why = 'Ending the activation here.'
     end
@@ -477,6 +479,18 @@ local function decide(c, legal)
     elseif p.kind=='order' then
       return chooseOrdered(c, legal)
     end
+    -- Card windows and card choices (class cards, Heroic's token): give the token to the hero with most health left;
+    -- otherwise use a card that is offered rather than pass (the tactics use free help on their own).
+    local best, bestV = nil, -math.huge
+    for _,o in ipairs(legal) do
+      if o.type=='card' and o.card=='heroic' and o.target then
+        local t = s.figures[o.target]
+        local v = t and E.left(t) or 0
+        if v>bestV then best, bestV = o, v end
+      end
+    end
+    if best then return best, 'The second activation token goes to '..nameOf(s, best.target)..'.' end
+    for _,o in ipairs(legal) do if (o.type=='card' and o.card) or o.type=='choose' then return o, 'Using '..tostring(o.card or o.option or 'it')..'.' end end
     return legal[#legal], 'Passing.'
   end
   if not s.active or not s.active.figure then return chooseActivate(c, legal) end
