@@ -116,6 +116,11 @@ Started 12 November 2026.
   - **No hidden text on the table.** Before play and after the round, Black's own secrets were looked for in the chat, the board's buttons, the names and descriptions of Buddy's objects, the public view and both Rebel views. They were the E-Web Engineer still in reserve, the two unfired events and the word "agenda". None was found. Only the open deployment points were drawn: green and the two yellows, not red.
   - **One fix from it:** an attack on a terminal read "Defence: ." because a terminal has no defence dice. It now reads "Defence: no dice, 1 block" (or "…, plus N block" beside dice). `test/ia-agent-play.lua` checks it.
   - **Cleanup** removed all 35 of Buddy's pieces and its lines. The table was back to 137 objects, as it was before the check; the first check counted 142.
+- **Fewer than four heroes at the table, 13 November 2026** (`tactics/README.md`; tested offline).
+  - Each hero figure holds its party-size card: with two heroes, Legendary (+10 health, two activations a round); with three, Heroic (+3 health).
+  - With three heroes, the first Rebel seat is asked at setup which hero starts with the second activation token. At the end of each round the token's holder must give it to another hero; that is the tactics' own end-of-round window, a card choice for the holder's seat. The play's own end-of-round token question is gone. Before this, a Rebel decision with no seat left the table waiting for nobody, so a three-hero game would have stalled.
+  - In a campaign each hero also brings its record's class cards and rewards (Rebel Elite's +3 health and the rest work as the tactics set them up).
+  - The result goes to `IACampaign.applyResult` as the tracker gave it. Its effects are filtered by the campaign layer's own `IACampaign.CAMPAIGN_EFFECTS`; the agent's shorter list had dropped `forcedMission`, `rewardCard` and `winCampaign`. The tracker's counters go too, and a scored side mission may end with no winner (`none`, also accepted by Node).
 - **Still owed:**
   - offering those setup choices at the table, and trading items at mission setup;
   - the mod's tracker functions called as Black (not tried, at the orchestrator's request), and a live round with Buddy's Imperial bigger choices (the threat plan, a deployment), which round 1 didn't reach;

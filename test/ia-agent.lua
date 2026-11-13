@@ -116,7 +116,7 @@ assert(said('Aftermath begins'), 'announced'); assert(said('Mission rule: Rebel 
 assert(said('To win: Every terminal is destroyed'))
 -- Buddy's own pieces: a pawn for each figure, a block for each terminal and crate, numbers along two edges.
 for _,f in ipairs(pub.state.figures) do assert(pawn(f.id), f.id..' has a pawn') end
-eq(pawn('fenn').nickname, 'Fenn Signis'); has(pawn('fenn').description, '0 of 12 damage')
+eq(pawn('fenn').nickname, 'Fenn Signis'); has(pawn('fenn').description, '0 of 22 damage', 'Fenn\'s 12 health and Legendary\'s 10')
 assert(W.named('the terminal 1'), 'terminal markers'); assert(W.named('the terminal 4'))
 local texts = 0 for _,o in ipairs(W.spawned) do if o.type=='3DText' then texts = texts+1 end end
 eq(texts, 20, '12 column and 8 row numbers')
@@ -279,6 +279,23 @@ eq(#pub.waitingFor, 0)
 eq(pub.campaign, nil, 'a single mission has no campaign')
 print('Imperial Assault agent ending tests passed')
 
+-- Three heroes hold Heroic: the table asks a Rebel seat which hero starts with the second activation token ----------------
+fresh()
+call{op='seats', assign={Blue='person', Red='person', Green='person'}}
+eq(control('start', {seed=4}).result, 'applied')
+pub = call{op='public'}
+eq(pub.waitingFor[1].seat, 'Blue', 'a Rebel seat is asked, so the table never waits for nobody')
+eq(pub.waitingFor[1].kind, 'decision')
+local startView = view('Blue')
+assert(find(startView.legalActions, function(a) return string.find(a.label, 'starts with the second activation token', 1, true) end), 'the choice is offered')
+for _,h in ipairs({'fenn', 'gaarkhan', 'diala'}) do eq(st().play.s.figures[h].cards.heroic, true, h..' holds Heroic') end
+eq(control('answer', {seat='Blue', option=1}).result, 'applied')
+local tokens = 0
+for _,h in ipairs({'fenn', 'gaarkhan', 'diala'}) do if st().play.s.groups[h].activations==2 then tokens = tokens+1 end end
+eq(tokens, 1, 'one hero starts with it')
+eq(call{op='public'}.waitingFor[1].kind, 'turn', 'then the Rebels\' turn')
+print('Imperial Assault agent three-hero tests passed')
+
 -- A Rebel Buddy beside a person: its own player, its own view, and a yes before it touches their hero ---------------------
 fresh()
 call{op='seats', assign={Blue='person', Red='buddy'}}
@@ -426,6 +443,12 @@ local _, praw = call{op='public'}
 hasnt(praw, 'agendaHand', 'the public view'); hasnt(praw, 'sideDeck', 'the public view')
 local _, rraw = view('Red'); hasnt(rraw, 'agendaHand', 'the Rebel Buddy\'s view'); hasnt(rraw, 'sideDeck', 'the Rebel Buddy\'s view')
 local bv = view('Black'); has(bv.you.record, 'agendaHand', 'Black carries the record to save')
+-- The heroes bring their cards from the record: class cards and the Legendary reward of a two-hero campaign.
+for _,h in ipairs(st().campaign.record.heroes) do
+  local f = st().play.s.figures[h.id]
+  eq(f.cards.legendary, true, h.id..' holds Legendary from the record')
+  for _,c in ipairs(h.classCards) do eq(f.cards[c], true, h.id..' holds '..c) end
+end
 for _,id in ipairs({'terminal-1', 'terminal-2', 'terminal-3', 'terminal-4'}) do control('fact', {fact={on='destroyed', object=id}}) end
 pub = call{op='public'}
 eq(pub.phase, 'campaign'); assert(said('The result is in the campaign log.'))
