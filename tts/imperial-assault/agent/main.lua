@@ -5,6 +5,8 @@
 TTSBuddy = TTSBuddy or {}
 TTSBuddy.agent = IAAgent.VERSION
 TTSBuddy.imperialAssault = TTSBuddy.imperialAssault or IAAgent.newState()
+-- Buddy in the table chat (docs/table-chat.md): hook onChat, keeping the mod's own.
+Workshop.chat.attach()
 
 function TTSBuddy.context() return TTSBuddy.imperialAssault, Workshop.tts() end
 
@@ -18,6 +20,7 @@ local function dispatch(requestJson)
     view=function(req) A.tick(st, T); return A.view(st, T, req.seat) end,
     act=function(req) A.tick(st, T); local res = A.act(st, T, req); A.refresh(st, T); return res end,
     control=function(req) A.tick(st, T); return A.control(st, T, req) end,
+    chat=Workshop.chat.handler,
   }, requestJson, {version=2, anyVersion={hello=true}})
 end
 

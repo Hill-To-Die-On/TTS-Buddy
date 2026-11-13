@@ -83,6 +83,8 @@ The private 0.1.0 ZIP contains the exact runtime and save that finished a script
 - [x] Assistants · Build a page with lettered buttons for assistants that use desktop control, and let a game say it needs an assistant. Tested with fakes only. #post-mvp <!-- rm:assistant-brain-desktop-control -->
 - [ ] Assistants · Play a full live race with a real assistant through each route (Claude and Codex first), and record timings and what it took to connect. #post-mvp <!-- rm:assistant-brain-live -->
 - [ ] Tutorial · Teach through a guided first round on the live table, starting with Flamme Rouge. #post-mvp <!-- rm:tutorial-guided-round -->
+- [x] Table chat · Buddy reads and answers the game chat in Flamme Rouge, Horrified and Imperial Assault: rules answers without a model, a teammate's suggestions mapped to legal moves, rare taunts, and an opponent speaking from the public view only ([table chat](../../docs/table-chat.md)). Tested offline only. #post-mvp <!-- rm:table-chat -->
+- [ ] Table chat · Check the chat hook live in Tabletop Simulator in each game, including Imperial Assault 3D's own chat commands beside it and private lines with printToColor. #post-mvp <!-- rm:table-chat-live -->
 <!-- atlasmind:roadmap-items:end -->
 
 ### Pilot release gates

@@ -86,7 +86,7 @@ test('a scripted assistant races Flamme Rouge to the finish through the tool hel
     const client = startHelperProcess(t, { file: brainFile });
     await client.initialize();
     const listed = (await client.request('tools/list')).result.tools.map(tool => tool.name);
-    assert.deepEqual(listed, ['wait_for_decision', 'choose_move', 'get_status']);
+    assert.deepEqual(listed, ['wait_for_decision', 'choose_move', 'say_in_chat', 'get_status']);
     const decisions = [];
     while (!finished()) {
       const waited = await client.tool('wait_for_decision', { timeout_seconds: 1 });

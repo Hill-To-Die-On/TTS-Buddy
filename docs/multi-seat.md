@@ -26,6 +26,8 @@ As in version 1, Node calls `TTSBuddy.handle(requestJson)` and every request car
 | `act` | `requestId`, `seat`, `matchId`, `revision`, `actionId` | `result`, `reason`, `revision`, as in version 1 |
 | `control` | `requestId`, `command`, `seat` (where it applies) | as in version 1. Commands: `start`, `pause`, `resume`, `takeover`, `release`, plus any game signals such as `done` (a person's turn is over). |
 
+Every agent also answers `chat`, in protocol 1 and 2, for Buddy in the table chat ([table chat](table-chat.md)).
+
 `act` is rejected unless the seat is a Buddy seat, the game is running, the match and revision match, and the action is among that seat's current legal actions.
 
 ## Views

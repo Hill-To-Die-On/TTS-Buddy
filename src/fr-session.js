@@ -31,9 +31,11 @@ const reasonText = reply => {
 // row, or low graphics memory before a move is chosen, pause Buddy once with the reason until the player resumes.
 export class FlammeRougeSession {
   constructor(client, choose, {
-    log = () => {}, record = () => {}, maxResends = 3, maxRejections = 3, maxPollFailures = 5, strain, fallback, onFallback = () => {},
+    log = () => {}, record = () => {}, maxResends = 3, maxRejections = 3, maxPollFailures = 5, strain, fallback, onFallback = () => {}, chat = null,
   } = {}) {
     this.client = client;
+    // Buddy in the table chat (src/table-chat.js, docs/table-chat.md): read and answered once a tick, after the poll.
+    this.chat = chat;
     this.choose = choose;
     this.log = log;
     this.record = record;
@@ -105,6 +107,7 @@ export class FlammeRougeSession {
   // A command typed in the Buddy window. Table commands are queued and sent on the next tick, so
   // there is still only one request in flight.
   command(input) {
+    if (this.chat?.command(input)) return;
     const name = String(input).trim().toLowerCase();
     if (name === 'stop' || name === 'quit') {
       this.stopped = true;
@@ -151,6 +154,7 @@ export class FlammeRougeSession {
       return;
     }
     const view = await this.poll();
+    if (view) await this.chat?.tick(this, view);
     if (!view || this.pendingAct || !this.canAct(view)) return;
 
     // Never ask for a move while the graphics card is nearly out of memory.
