@@ -87,8 +87,9 @@ function CP.effectsOf(cp, m, mission, res)
   for _,e in ipairs(given) do
     local k = e.kind
     if k=='rewardCard' then k = 'reward' elseif k=='forcedMission' then k = 'forced' end
-    -- A forced mission the mission lists (Incoming's and Drawn In's Captured) is also in the campaign's structure
-    -- (core-campaign.lua forced=), which queues it from the outcome: given both ways it would be played twice.
+    -- WORKAROUND (contradictions.md, "Captured forced twice"; remove when ia-campaign settles it): a forced mission the
+    -- mission lists (Incoming's and Drawn In's Captured) is also in the campaign's structure (core-campaign.lua forced=),
+    -- which queues it from the outcome: given both ways it would be played twice.
     if k=='forced' then
       cp.droppedForced = (cp.droppedForced or 0)+1
       k = nil
@@ -98,6 +99,7 @@ function CP.effectsOf(cp, m, mission, res)
       for kk,v in pairs(e) do x[kk] = v end
       x.kind = k
       if k=='reward' then
+        -- WORKAROUND (contradictions.md, "how a reward card is named"; remove when the format and the campaign agree):
         -- the mission format names a card by its printed name and its side with to=; the campaign by id and side=
         for _,rc in ipairs(cards().rewards or {}) do if rc.name==e.card then x.card = rc.id end end
         if e.to=='imperial' then x.side = 'imperial' end
@@ -143,7 +145,8 @@ local function playMission(cp)
     fail(cp, 'stalled', id..' had no winner after '..res.steps..' choices')
     winner = 'imperial'
   elseif winner~='rebel' and winner~='imperial' then
-    -- A scored mission (Generous Donations) ends with no winner, but the campaign takes one: the heroes completed it.
+    -- WORKAROUND (contradictions.md, "a scored mission's winner"; remove when ia-campaign settles it): a scored mission
+    -- (Generous Donations) ends with no winner, but the campaign takes one: the heroes completed it.
     cp.scored = (cp.scored or 0)+1
     winner = 'rebel'
   end
@@ -170,7 +173,10 @@ local function playMission(cp)
     cp.forcedOutcomes = (cp.forcedOutcomes or 0)+1
   end
   local out = {mission=id, winner=winner, facts=facts, crates=crates, effects=effects, rounds=res.rounds, ending=res.ending}
-  cp.results[#cp.results+1] = {mission=id, winner=winner, ending=res.ending, rounds=res.rounds, stalled=res.stalled}
+  cp.results[#cp.results+1] = {mission=id, winner=winner, ending=res.ending, rounds=res.rounds, stalled=res.stalled,
+    deadActive=res.deadActive, scored=res.winner~='rebel' and res.winner~='imperial' and res.ending~=nil}
+  cp.deadActive = (cp.deadActive or 0)+(res.deadActive or 0)
+  if (res.deadActive or 0)>0 then cp.deadActiveMissions = (cp.deadActiveMissions or 0)+1 end
   return out
 end
 
@@ -275,6 +281,7 @@ function CP.play(cp)
   local played = {}
   for i,p in ipairs(cp.record.played) do played[i] = {mission=p.mission, winner=p.winner, kind=p.kind, forced=p.forced} end
   return {seed=cp.seed, heroes=cp.heroes, buddy=cp.buddy, winner=cp.record.winner, played=played, steps=cp.steps,
-    forcedOutcomes=cp.forcedOutcomes or 0,
+    forcedOutcomes=cp.forcedOutcomes or 0, deadActive=cp.deadActive or 0, deadActiveMissions=cp.deadActiveMissions or 0,
+    droppedForced=cp.droppedForced or 0, scored=cp.scored or 0,
     failures=cp.failures, stalled=cp.stalled, results=cp.results}
 end

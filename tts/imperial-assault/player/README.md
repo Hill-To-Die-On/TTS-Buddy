@@ -150,6 +150,17 @@ Not modelled yet: the hero class cards' effects (coming from the tactics), items
 
 The three mismatches behind these translations are in Project Memory's contradictions page. `test/ia-campaign-play.lua` plays one campaign with missions cut short; `test/bench/ia-campaign-run.mjs` plays them in full.
 
+## Workarounds to remove
+
+Each stands in for a fix due in another session's files, is marked `WORKAROUND` in the code, and has an open entry in Project Memory's contradictions page. Remove each when its fix merges.
+
+| Where | What it does | Waiting for |
+|---|---|---|
+| `match.lua`, `endDeadActivation` | ends the activation of a figure that an interrupt (Jyn's Quick Draw) defeated as it started, and counts it (`deadActive`) | ia-tactics: the tactics end that activation themselves |
+| `campaign.lua`, `effectsOf` | leaves a mission's listed forced mission (Captured) to the campaign structure | ia-campaign: one place forces Captured |
+| `campaign.lua`, `effectsOf` | reward cards named by printed name with `to=` become `card=<id>`, `side=` | the format and the campaign agreeing on one form |
+| `campaign.lua`, `playMission` | a scored mission with no winner (Generous Donations) goes in as a Rebel result | ia-campaign: how a scored mission's result goes in |
+
 ## Benchmark
 
 `node test/bench/ia-bench.mjs --run` plays every mission with a grid (Aftermath so far) on fixed seeds. It uses 4 workers by default, because the PC is shared. Options are in the file's header: `--games`, `--first-seed`, `--settings name=value,...`, `--rebel-settings`, `--heroes`, `--activations`, `--team buddy|script` (two heroes picked by seed, a scripted person with the Rebel Buddy, or both scripted), `--decline`, `--check`. The results are in [the Imperial Assault plan's progress](../../../docs/imperial-assault.md#progress).

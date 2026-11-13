@@ -539,10 +539,26 @@ function M.rebelChoice(m, legal)
   return ready[1] and ready[1].own[1] or legal[1]
 end
 
+-- WORKAROUND (contradictions.md, "a figure defeated by an interrupt as its activation starts"; remove when ia-tactics
+-- fixes it): an interrupt (Jyn's Quick Draw) can defeat the figure whose activation is starting, and the tactics keep it
+-- as the active figure, offering it moves and attacks. A defeated figure's activation simply ends, so the match ends it
+-- and counts the case (stats.deadActive), and play goes on.
+local function endDeadActivation(m)
+  local s = m.s
+  local a = s.active
+  if a and a.figure and s.figures[a.figure] and not s.figures[a.figure].alive and not s.pending and not (s.queue and #s.queue>0) then
+    local ok = T.act(s, {type='end'}, {random=m.random, endOfRound=function(_, round) scan(m); statusPhase(m, round) end})
+    if ok then m.stats.deadActive = (m.stats.deadActive or 0)+1 end
+    scan(m)
+  end
+end
+
 function M.step(m)
   if m.over then return false end
   local s = m.s
   scan(m)
+  endDeadActivation(m)
+  if m.over then return false end
   if m.over then return false end
   local side = T.chooser(s)
   local legal = M.legal(m)
@@ -564,8 +580,18 @@ function M.step(m)
   if not ok then error(side..' chose '..tostring(c and c.key)..' in round '..s.round..': '..tostring(why)) end
   m.steps = m.steps+1
   scan(m)
+  endDeadActivation(m)
   if m.check then
     local err = T.check(s)
+    -- WORKAROUND (the same entry as endDeadActivation): while an interrupt that defeated the starting figure is still
+    -- resolving (an Opportunist move after Quick Draw, say), the defeated figure is still the active one; its
+    -- activation is ended as soon as nothing is pending.
+    local a = s.active
+    if err=='the active figure is not on the map' and a and a.figure and s.figures[a.figure] and not s.figures[a.figure].alive
+      and (s.pending or (s.queue and #s.queue>0)) then
+      m.stats.deadActivePending = (m.stats.deadActivePending or 0)+1
+      err = nil
+    end
     if err then error('after '..c.key..': '..err) end
   end
   return not m.over
@@ -587,6 +613,6 @@ function M.play(m, limit)
   return {winner=m.winner, ending=m.ending, rounds=m.endRound or s.round, stalled=m.stalled, steps=m.steps,
     choices=m.stats.choices, time=m.stats.time, slowest=m.stats.slowest, questions=m.questions, chosen=m.chosen,
     objectsLeft=terminals, heroesWounded=heroesWounded, imperialDefeated=defeated, threatSpent=m.stats.threatSpent,
-    refused=m.stats.refused, unsupported=m.stats.unsupported, seed=m.seed, proposals=m.stats.proposals, declined=m.stats.declined, waits=m.stats.waits,
+    refused=m.stats.refused, unsupported=m.stats.unsupported, deadActive=m.stats.deadActive or 0, deadActivePending=m.stats.deadActivePending or 0, seed=m.seed, proposals=m.stats.proposals, declined=m.stats.declined, waits=m.stats.waits,
     byController=m.stats.byController}
 end

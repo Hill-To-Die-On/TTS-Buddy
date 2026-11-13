@@ -85,6 +85,16 @@ async function main(argv) {
     const missions = finished.reduce((t, r) => t + r.played.length, 0);
     const imperialMissions = Object.values(missionWins).reduce((t, m) => t + m.imperial, 0);
     say(`  missions played: ${missions}, the Empire won ${imperialMissions} (${pct(imperialMissions / Math.max(1, missions))}); stalled: ${finished.reduce((t, r) => t + r.stalled, 0)}.`);
+    // the workarounds, counted apart so they can be weighed: each is in Project Memory's contradictions page
+    const sum = k => finished.reduce((t, r) => t + (r[k] ?? 0), 0);
+    say(`  workarounds: a defeated figure's activation ended by the match (Quick Draw and the like) ${sum('deadActive')} times in ${sum('deadActiveMissions')} missions; ` +
+      `forced missions left to the campaign structure ${sum('droppedForced')}; scored missions entered as Rebel results ${sum('scored')}.`);
+    const errors = finished.reduce((t, r) => t + r.failures.filter(f => f.what === 'play' || f.what === 'set up').length, 0);
+    const clean = [];
+    for (const r of finished) for (const res of r.results ?? []) if (!res.stalled) clean.push(res);
+    const cleanImperial = clean.filter(x => x.winner === 'imperial').length;
+    const [cl, ch] = wilson(cleanImperial, clean.length);
+    say(`  missions that ended by the mission's own rules (no stall, no error): ${clean.length}, the Empire won ${cleanImperial} (${pct(cleanImperial / Math.max(1, clean.length))}, 95%: ${pct(cl)} to ${pct(ch)}); play errors: ${errors}.`);
     say(`  by mission (Empire wins of played): ${Object.entries(missionWins).sort().map(([k, m]) => `${k} ${m.imperial}/${m.played}`).join(', ')}`);
     for (const r of rs) {
       if (r.error) say(`  seed ${r.seed} failed: ${r.error}`);
