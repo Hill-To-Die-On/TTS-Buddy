@@ -68,7 +68,7 @@ local failures = {}
 local function fail(msg) failures[#failures+1] = msg; print('FAIL '..msg) end
 local total, t0 = 0, os.clock()
 for _,id in ipairs(IDS) do
-  if only=='all' or only==id then
+  if only=='all' or only==id or (','..only..','):find(','..id..',', 1, true) then
     local m0 = IAMissions[id]
     local both = false
     local need = {}

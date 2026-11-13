@@ -221,15 +221,20 @@ local function closeDoor(r, id, e)
   local destroyed = r.destroyedDoors[id]
   if destroyed and not e.restore then return end
   r.destroyedDoors[id] = nil
+  if e.locked then R.lockDoor(r, id, e.locked==true and 'all' or e.locked) end
   if s.doors[id].open then
     -- a figure in the doorway does not stop it; the door is an edge between squares
-    s.doors[id].open = false
     r.quietOpen[id] = nil
-    R.emit(r, {kind='doorClosed', door=id})
+    if T.closeDoor then T.closeDoor(s, id) -- logged doorClosed: the table hears it, the tracker gets the fact
+    else
+      s.doors[id].open = false
+      R.emit(r, {kind='doorClosed', door=id})
+      R.hook(r, 'doorClosed', id)
+      R.report(r, {on='doorClosed', door=id})
+    end
+  else
+    R.hook(r, 'doorClosed', id)
   end
-  if e.locked then R.lockDoor(r, id, e.locked==true and 'all' or e.locked) end
-  R.hook(r, 'doorClosed', id)
-  R.report(r, {on='doorClosed', door=id})
 end
 EFFECTS.openDoor = function(r, e) openDoor(r, e.door) end
 EFFECTS.openAllDoors = function(r, e) for _,id in ipairs(R.doorsNamed(r, 'all')) do if not r.removedDoors[id] then openDoor(r, id) end end end
@@ -449,6 +454,23 @@ EFFECTS.move = function(r, e, ctx)
   end
   local spec = e.figure
   local tok = spec and s.tokens[spec]
+  local nf = spec and R.figureOf(r, spec) and s.figures[R.figureOf(r, spec)]
+  if nf and nf.side=='neutral' and nf.alive then
+    -- a neutral figure moved by the side that chooses, to a free square within that many spaces
+    local n = e.spaces or 1
+    local occ = T.occupancy(s)
+    local squares = {}
+    for k,sq in pairs(s.map.squares) do
+      if not occ[k] and sq.terrain~='blocking' and sq.terrain~='impassable' and math.max(math.abs(sq.x-nf.x), math.abs(sq.y-nf.y))<=n then squares[#squares+1] = k end
+    end
+    table.sort(squares)
+    if #squares==0 then return end
+    R.queue(r, {by=e.by or 'imperial', kind='square', ask={kind='square', squares=squares, text=e.text or 'Where does it move?'}, pick=function(rr, at)
+      local x, y = xy(at)
+      T.place(rr.s, nf.id, x, y)
+    end})
+    return
+  end
   if tok and tok.active then
     -- a neutral figure (a token on the map) moved by the side that chooses
     local n = e.spaces or 1

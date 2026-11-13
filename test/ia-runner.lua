@@ -159,7 +159,7 @@ do -- setup: tokens dealt, figures under, mission figures, heroStarts, locks
   eq(carried, 3, 'The Spice Job: three tokens under Imperial figures')
   yes(r.s.figures.chewbacca and r.s.figures.chewbacca.side=='rebel', 'The Spice Job: Chewbacca starts as a Rebel ally')
   r = R.new{mission=IAMissions['the-source'], heroes={'fenn', 'gaarkhan', 'diala'}, seed=1}
-  yes(r.s.tokens['captured-officer'] and r.s.tokens['captured-officer'].active, 'The Source: the neutral officer is on the map as a token')
+  yes(r.s.figures['captured-officer'] and r.s.figures['captured-officer'].side=='neutral', 'The Source: the captured officer stands on the map as a neutral figure')
   r = R.new{mission=IAMissions['drawn-in'], heroes={'fenn', 'gaarkhan', 'diala'}, seed=1}
   yes(type(r.s.allow['door'])~='nil' or next(r.lockedToRebel)~=nil, 'Drawn In: doors locked to the Rebels')
   for id in pairs(r.lockedToRebel) do yes(r.s.allow[id]~=nil, 'Drawn In: '..id..' shut to the Rebels in the tactics state') end

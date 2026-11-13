@@ -114,6 +114,7 @@ do -- A Simple Task: the mission's rules carried out. A terminal takes a test an
     if f.x<0 and s.map.squares[x..','..y] and not T.occupancy(s)[x..','..y] then f.x, f.y = x, y end
   end
   yes(f.x>0, 'a free square next to the terminal')
+  s.tokens.formula.active = false -- the terminal is the only objective in reach
   s.turn = 'rebel'
   T.act(s, {type='activate', group='fenn', figure='fenn'})
   local rv = IAView.rebel(s, m.tracker, {own={'fenn'}, script=true, legal=M.legal(m)})

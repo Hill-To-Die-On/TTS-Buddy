@@ -275,6 +275,66 @@ function R.byImperial(r, by)
   if mf then return mf.side=='imperial' or (mf.unit and T.UNITS[mf.unit] and T.UNITS[mf.unit].side=='imperial' and mf.side~='rebel') end
   return false
 end
+-- A rule's test, as the tactics take it (IATactics.addTest): one test rule for each door or token it names, keyed
+-- 'rule|target'. A face-down token's hidden colour picks a byColour test here, where the tactics can't see it. A test with a
+-- modifier stays the runner's own (the plain interact, tested here).
+local BASE_BY = {rebel=true, imperial=true, hero=true, heroes=true, any=true}
+local function tacticsBy(r, by)
+  if by==nil then return 'any' end
+  if type(by)=='string' and BASE_BY[by] then return by end
+  local ids = {}
+  for _,b in ipairs(type(by)=='table' and by or {by}) do
+    if b=='healthy hero' then b = 'hero' end
+    if BASE_BY[b] then return b end
+    for _,fid in ipairs(R.figuresNamed(r, b)) do ids[#ids+1] = fid end
+  end
+  return ids
+end
+local function testFor(r, rule, target)
+  local t = rule.test
+  if t.byColour then
+    local tok = r.s.tokens[target]
+    local colour = (tok and tok.colour) or (r.hidden[target] and r.hidden[target].colour)
+    t = t.byColour[colour or '']
+    if not t then return nil end
+  end
+  return t
+end
+local function nativeTests(rule) return T.addTest~=nil and rule.test~=nil and not rule.test.modifier end
+function R.syncTests(r)
+  if not T.addTest then return end
+  local s = r.s
+  for _,rule in ipairs(r.mission.rules or {}) do
+    if rule.kind=='interact' and rule.test and nativeTests(rule) then
+      local on = r.ruleApplied[rule.id]
+      local targets = {}
+      if on then
+        for id in pairs(s.map.doors) do if not s.doors[id].open and listHas(rule.target, id) or (listHas(rule.target, 'door') and s.doors[id] and not s.doors[id].open) then targets[#targets+1] = id end end
+        for tid,t in pairs(s.tokens) do if t.active and tokenMatches(r, rule.target, tid) then targets[#targets+1] = tid end end
+      end
+      local want = {}
+      for _,id in ipairs(targets) do
+        local t = testFor(r, rule, id)
+        if t then
+          local k = rule.id..'|'..id
+          want[k] = true
+          local by = tacticsBy(r, rule.by)
+          local sig = (type(by)=='table' and table.concat(by, ',') or by)..'|'..tostring(t.successes)
+          if r.testsAdded[k]~=sig then
+            local opens = rule.opens
+            if type(opens)=='table' and opens[id] then opens = opens[id] elseif type(opens)=='table' and opens[1] then opens = opens[1] end
+            T.addTest(s, {id=k, target=id, by=by, attributes=t.attributes, successes=t.successes, opens=opens})
+            r.testsAdded[k] = sig
+            r.testRule[k] = {rule=rule.id, target=id}
+          end
+        end
+      end
+      for k in pairs(r.testsAdded) do
+        if r.testRule[k] and r.testRule[k].rule==rule.id and not want[k] then T.removeTest(s, k); r.testsAdded[k] = nil end
+      end
+    end
+  end
+end
 RULES.interact = {
   apply = function(r, rule)
     -- Tokens an Imperial figure may use need the tactics' leave (s.allow): Imperial figures use no token by default.
@@ -283,15 +343,17 @@ RULES.interact = {
         if tokenMatches(r, rule.target, tid) and not r.s.doors[tid] then
           local a = r.s.allow[tid]
           if a==nil then r.s.allow[tid] = {imperial=true}
-          elseif type(a)=='table' and not a.figures and not a.carrier and a.imperial==nil then a.imperial = true end
+          elseif type(a)=='table' and not a.figures and not a.carrier and not a.test and a.imperial==nil then a.imperial = true end
         end
       end
     end
+    R.syncTests(r)
   end,
-  remove = function(r, rule) end,
-  -- The first interact rule on a target speaks for all of them: a figure may interact if any of them lets it.
+  remove = function(r, rule) R.syncTests(r) end,
+  -- The first interact rule on a target speaks for all of them: a figure may interact if any of them lets it. A target a
+  -- rule tests is interacted with only through the test (the tactics' interact choices with option=attribute).
   keep = function(r, rule, c, side)
-    if c.type~='interact' then return nil end
+    if c.type~='interact' or c.mission then return nil end
     local f = activeFigure(r)
     if not f then return nil end
     local all = interactRules(r)
@@ -300,20 +362,23 @@ RULES.interact = {
     if first~=rule then return nil end
     for _,x in ipairs(all) do
       if ruleTargets(r, x, c.target) and permits(r, x, f, c.target) then
-        -- A door a rule opens only with a test is opened by the mission action, not by the tactics' plain interact.
-        if r.s.doors[c.target] and x.test then return false end
-        return true
+        if c.option then return nativeTests(x) and true or nil end
+        if x.test and (nativeTests(x) or r.s.doors[c.target]) then
+          -- a plain interact where the rule wants a test: only the test will do (unless another rule allows it plainly)
+        else return true end
       end
     end
+    if c.option then return nil end
     return false
   end,
-  -- Mission actions: a door the rule opens with a test (locked or not), and a figure the rule names as its target.
+  -- Mission actions: a door the rule opens with a test where the tactics can't take it, and a figure the rule names as
+  -- its target.
   choices = function(r, rule, side)
     local f = activeFigure(r)
     local a = r.s.active
     if not f or not a or a.actions<1 or r.s.pending or f.side~=side then return {} end
     local out = {}
-    if rule.test then
+    if rule.test and not nativeTests(rule) then
       for id,door in pairs(r.s.map.doors) do
         if not r.s.doors[id].open and not r.removedDoors[id] and ruleTargets(r, rule, id) and permits(r, rule, f, id) and besideDoor(r, f, id) then
           out[#out+1] = {type='interact', target=id, mission='doorTest', rule=rule.id, key='mission|doorTest|'..id..'|'..rule.id}
@@ -322,7 +387,7 @@ RULES.interact = {
     end
     for _,fid in ipairs(R.figuresNamed(r, rule.target)) do
       local o = r.s.figures[fid]
-      if fid~=f.id and permits(r, rule, f, fid) then
+      if fid~=f.id and permits(r, rule, f, fid) and not o.incapacitated then
         local ok, adj = pcall(T.adjacent, r.s, f.id, fid)
         if ok and adj then out[#out+1] = {type='interact', target=fid, mission='figure', rule=rule.id, key='mission|figure|'..fid..'|'..rule.id} end
       end
@@ -331,6 +396,23 @@ RULES.interact = {
     return out
   end,
 }
+-- A test the tactics took for an interact rule: the interaction it was, with its result.
+local baseTest = R.DIGEST.test
+R.DIGEST.test = function(r, e)
+  baseTest(r, e)
+  local tr = e.rule and r.testRule[e.rule]
+  local f = r.s.figures[e.figure]
+  if not tr or not f or r.over then return end
+  local given = {attribute=e.attribute, passed=e.passed, successes=e.successes}
+  if r.s.doors[tr.target] then
+    if e.passed then R.unlockDoor(r, tr.target); r.doneBy[f.id..'|'..tr.target] = true end
+    R.report(r, R.figureFact(r, f, {on='interacted', target=tr.target, kind='door', attribute=e.attribute,
+      result=e.passed and 'pass' or 'fail', successes=e.successes, round=e.round}))
+  else
+    local t = r.s.tokens[tr.target]
+    R.interacted(r, f, tr.target, t and t.kind, e.round, given)
+  end
+end
 
 -- The mission actions (from IARunner.legal): one action of the active figure.
 function R.missionAction(r, c)
@@ -388,7 +470,7 @@ end
 
 -- A figure interacted with a token (the tactics' interact): what the mission's rules make of it. A face-down token is
 -- turned up on a pass; a carry rule's token is taken; a test is taken; doors open or unlock.
-function R.interacted(r, f, tid, kind, round)
+function R.interacted(r, f, tid, kind, round, given)
   local s = r.s
   local token = s.tokens[tid] or {}
   local fact = R.figureFact(r, f, {on='interacted', target=tid, kind=(r.hidden[tid] and r.hidden[tid].kind) or kind,
@@ -401,15 +483,22 @@ function R.interacted(r, f, tid, kind, round)
         and not (rule.unless and IAMission.holds(r.tracker, rule.unless, {figure=f.id, target=tid})) then
         if rule.test and not tested then
           tested = true
-          local passed, got, attribute = R.takeTest(r, f, rule.test, tid)
-          fact.attribute, fact.result, fact.successes = attribute, passed and 'pass' or 'fail', got
+          if given then
+            fact.attribute, fact.result, fact.successes = given.attribute, given.passed and 'pass' or 'fail', given.successes
+          else
+            local passed, got, attribute = R.takeTest(r, f, rule.test, tid)
+            fact.attribute, fact.result, fact.successes = attribute, passed and 'pass' or 'fail', got
+          end
         end
         if fact.result~='fail' then
           local opens = rule.opens and (type(rule.opens)=='table' and (rule.opens[tid] or (rule.opens[1] and rule.opens)) or rule.opens)
           for _,d in ipairs(type(opens)=='table' and opens or {opens}) do
             if s.doors[d] and not s.doors[d].open then
-              s.doors[d].open = true; R.unlockDoor(r, d)
-              s.log[#s.log+1] = {event='doorOpened', door=d, figure=f.id, round=round, cause='terminal'}
+              R.unlockDoor(r, d)
+              if T.openDoor then T.openDoor(s, d, 'terminal') else
+                s.doors[d].open = true
+                s.log[#s.log+1] = {event='doorOpened', door=d, figure=f.id, round=round, cause='terminal'}
+              end
             end
           end
           local unlocks = rule.unlocks
@@ -568,35 +657,44 @@ end
 
 -- incapacitate: a figure who would withdraw (or be defeated) stays, with one action ---------------------------------------
 function R.incapacitates(r, f)
+  if T.addIncapacitation then return false end -- the tactics incapacitate the figure themselves (logged incapacitated)
   for _,rule in ipairs(r.mission.rules or {}) do
     if rule.kind=='incapacitate' and r.ruleApplied[rule.id] and matches(r, f, rule.who) then
       local only = rule.only or (type(rule.actions)=='table' and rule.actions[1]) or nil
       local actions = type(rule.actions)=='number' and rule.actions or 1
-      if T.incapacitate then
-        T.incapacitate(r.s, f.id, {actions=actions, only=only})
-      else
-        -- Emulated until the tactics have it: back on the map, at its last point of health.
-        f.alive = true
-        f.damage = math.max(0, T.stat(f, 'health')-1)
-        f.incapacitated = true
-      end
-      if not r.incap[f.id] then
-        r.incap[f.id] = {actions=actions, only=only, rule=rule.id}
-        R.emit(r, {kind='incapacitated', figure=f.id})
-        R.say(r, f.unit.name..' is incapacitated.')
-      end
+      f.alive = true
+      f.damage = math.max(0, T.stat(f, 'health')-1)
+      f.incapacitated = {actions=actions, only=only, rule=rule.id}
+      r.incap[f.id] = {actions=actions, only=only, rule=rule.id}
+      R.emit(r, {kind='incapacitated', figure=f.id})
+      R.say(r, f.unit.name..' is incapacitated.')
       return true
     end
   end
   return false
 end
+R.DIGEST.incapacitated = function(r, e)
+  local f = r.s.figures[e.figure]
+  if not f then return end
+  r.incap[f.id] = f.incapacitated or true
+  R.emit(r, {kind='incapacitated', figure=f.id})
+  R.say(r, f.unit.name..' is incapacitated.')
+  -- what it carried is dropped where it lies
+  for _,tid in ipairs(T.carried(f)) do T.drop(r.s, f.id, tid) end
+  if T.isHero(f) then
+    R.report(r, {on='heroWithdrawn', hero=f.id, round=e.round, incapacitated=true})
+  end
+end
 local ACTIONS = {move=true, attack=true, interact=true, rest=true, recover=true, special=true}
 RULES.incapacitate = {
-  apply = function() end,
-  remove = function(r, rule) for fid,c in pairs(r.incap) do if c.rule==rule.id then r.incap[fid] = nil end end end,
+  apply = function(r, rule) if T.addIncapacitation then T.addIncapacitation(r.s, rule) end end,
+  remove = function(r, rule)
+    if T.removeIncapacitation then T.removeIncapacitation(r.s, rule.id) end
+    for fid,c in pairs(r.incap) do if type(c)=='table' and c.rule==rule.id then r.incap[fid] = nil end end
+  end,
   activationStarted = function(r, rule, f) if r.incap[f.id] then r.incapUsed[f.id] = 0 end end,
   keep = function(r, rule, c, side)
-    if T.incapacitate then return nil end
+    if T.addIncapacitation then return nil end
     local f = activeFigure(r)
     local cap = f and r.incap[f.id]
     if not cap or cap.rule~=rule.id or r.s.pending then return nil end
@@ -607,6 +705,7 @@ RULES.incapacitate = {
     return nil
   end,
   beforeChoice = function(r, rule, c)
+    if T.addIncapacitation then return end
     local f = activeFigure(r)
     if f and r.incap[f.id] and not r.s.pending and ACTIONS[c.type] then r.incapUsed[f.id] = (r.incapUsed[f.id] or 0)+1 end
   end,
@@ -665,8 +764,11 @@ function R.switchSide(r, f, side)
   local s = r.s
   local g = s.groups[f.group]
   if not g or g.side==side then return end
-  g.side = side
-  for _,fid in ipairs(g.figures) do s.figures[fid].side = side; R.emit(r, {kind='sideChanged', figure=fid, side=side}) end
+  if T.setSide then T.setSide(s, g.id, side) else
+    g.side = side
+    for _,fid in ipairs(g.figures) do s.figures[fid].side = side end
+  end
+  for _,fid in ipairs(g.figures) do R.emit(r, {kind='sideChanged', figure=fid, side=side}) end
   local cid = r.groupCard[f.group]
   if cid and r.cards[cid] then r.cards[cid].gone = side~='imperial' end
   if s.active and s.active.group==g.id and g.side~=s.turn then
@@ -824,19 +926,20 @@ R.giveAction = giveAction
 RULES.actsAfter = {
   apply = function(r, rule)
     for _,fid in ipairs(R.figuresNamed(r, rule.figure)) do r.actsAfter[fid] = rule end
-    if T.actsAfter then for fid in pairs(r.actsAfter) do T.actsAfter(r.s, {figure=fid, after=rule.after, actions=rule.actions or 1}) end return end
+    if T.addActsAfter then T.addActsAfter(r.s, rule) return end
     exhaustActsAfter(r)
   end,
   remove = function(r, rule)
     for fid,x in pairs(r.actsAfter) do if x==rule then r.actsAfter[fid] = nil end end
+    if T.removeActsAfter then T.removeActsAfter(r.s, rule.id) end
   end,
   deployed = function(r, rule, g)
     for _,fid in ipairs(g.figures) do if matches(r, r.s.figures[fid], rule.figure) then r.actsAfter[fid] = rule end end
-    if not T.actsAfter then exhaustActsAfter(r) end
+    if not T.addActsAfter then exhaustActsAfter(r) end
   end,
-  roundStart = function(r, rule) if not T.actsAfter then exhaustActsAfter(r) end end,
+  roundStart = function(r, rule) if not T.addActsAfter then exhaustActsAfter(r) end end,
   activationEnded = function(r, rule, f)
-    if T.actsAfter then return end
+    if T.addActsAfter then return end
     local s = r.s
     for fid,x in pairs(r.actsAfter) do
       if x==rule and fid~=f.id then
@@ -864,12 +967,6 @@ RULES.immune = {
   apply = function(r, rule) for _,fid in ipairs(R.figuresNamed(r, rule.figure)) do r.s.figures[fid].immune = true end end,
   remove = function(r, rule) for _,fid in ipairs(R.figuresNamed(r, rule.figure)) do r.s.figures[fid].immune = nil end end,
   deployed = function(r, rule, g) for _,fid in ipairs(g.figures) do if matches(r, r.s.figures[fid], rule.figure) then r.s.figures[fid].immune = true end end end,
-  afterChoice = function(r, rule)
-    for _,fid in ipairs(R.figuresNamed(r, rule.figure)) do
-      local f = r.s.figures[fid]
-      for c in pairs(f.conditions) do if T.CONDITIONS[c] and T.CONDITIONS[c].harmful~=false and c~='focused' and c~='hidden' then f.conditions[c] = nil end end
-    end
-  end,
 }
 
 -- spendThreat: what the Empire may pay threat for. A rule whose for names an event leaves it to that event; otherwise
@@ -898,7 +995,7 @@ RULES.spendThreat = {
     local kind, n = spendKind(rule, r)
     if kind~='block' then return end
     local fid = spendFigure(r, rule)
-    if fid and (r.s.threat or 0)>=(rule.cost or 0) then T.addBonus(r.s, {id='spend:'..rule.id, target=fid, damage=-n})
+    if fid and (r.s.threat or 0)>=(rule.cost or 0) then T.addBonus(r.s, {id='spend:'..rule.id, target=fid, block=n})
     else T.removeBonus(r.s, 'spend:'..rule.id) end
   end,
   attacked = function(r, rule, e)
@@ -945,9 +1042,8 @@ local function openQuiet(r, rule)
   end
 end
 RULES.doorNoBlock = {
-  apply = function(r, rule) if T.doorNoBlock then r.s.doorNoBlock = r.s.doorNoBlock or {}; r.s.doorNoBlock[rule.side] = true end end,
+  apply = function(r, rule) r.s.doorNoBlock = r.s.doorNoBlock or {}; r.s.doorNoBlock[rule.side] = true end,
   remove = function(r, rule) if r.s.doorNoBlock then r.s.doorNoBlock[rule.side] = nil end; shutQuiet(r) end,
-  idle = function(r, rule) if not T.doorNoBlock then openQuiet(r, rule) end end,
 }
 
 -- terrain: tokens that act as terrain (blocking, impassable, difficult), or as deployment points -------------------------
@@ -1006,14 +1102,13 @@ RULES.terrain = {
     local as = TERRAIN[rule.as]
     if not as then return end
     r.terrainWas = r.terrainWas or {}
-    R.editMap(r, function(m)
-      for _,sq in ipairs(list) do
-        if m.squares[sq.k] and (as=='difficult' or not occ[sq.k]) then
-          r.terrainWas[sq.k] = r.terrainWas[sq.k] or m.squares[sq.k].terrain or false
-          if T.setTerrain then T.setTerrain(r.s, sq.k, as) else setSquare(m, sq.k, 'terrain', as) end
-        end
+    for _,sq in ipairs(list) do
+      local here = r.s.map.squares[sq.k]
+      if here and (as=='difficult' or not occ[sq.k]) then
+        if r.terrainWas[sq.k]==nil then r.terrainWas[sq.k] = here.terrain or false end
+        if T.setTerrain then T.setTerrain(r.s, sq.k, as) else R.editMap(r, function(m) setSquare(m, sq.k, 'terrain', as) end) end
       end
-    end)
+    end
   end,
   remove = function(r, rule)
     if rule.as=='deployment' then
@@ -1022,11 +1117,13 @@ RULES.terrain = {
       r.extraPoints = keepList
       return
     end
-    R.editMap(r, function(m)
-      for _,sq in ipairs(terrainSquares(r, rule)) do
-        if r.terrainWas and r.terrainWas[sq.k]~=nil then setSquare(m, sq.k, 'terrain', r.terrainWas[sq.k] or nil); r.terrainWas[sq.k] = nil end
+    for _,sq in ipairs(terrainSquares(r, rule)) do
+      if r.terrainWas and r.terrainWas[sq.k]~=nil then
+        local was = r.terrainWas[sq.k] or nil
+        if T.setTerrain then T.setTerrain(r.s, sq.k, was) else R.editMap(r, function(m) setSquare(m, sq.k, 'terrain', was) end) end
+        r.terrainWas[sq.k] = nil
       end
-    end)
+    end
   end,
 }
 

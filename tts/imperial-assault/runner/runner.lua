@@ -438,6 +438,11 @@ DIGEST.dropped = function(r, e)
   emit(r, {kind='tokenMoved', token=e.token, at=e.at})
   report(r, {on='tokenDropped', token=e.token, kind=t and t.kind, colour=t and t.colour, figure=e.figure, round=e.round})
 end
+DIGEST.doorClosed = function(r, e)
+  emit(r, {kind='doorClosed', door=e.door})
+  R.hook(r, 'doorClosed', e.door)
+  report(r, {on='doorClosed', door=e.door, round=e.round})
+end
 DIGEST.roundEnd = function(r, e)
   r.statusDue = r.statusDue or {}
   r.statusDue[#r.statusDue+1] = e.round
@@ -496,6 +501,7 @@ local function settle(r)
     if r.over then return end
     digest(r)
     R.syncRules(r)
+    if R.syncTests then R.syncTests(r) end
     if r.over then return end
     if r.statusDue and #r.statusDue>0 and not r.decisions[1] then
       statusPhase(r, table.remove(r.statusDue, 1))
@@ -790,7 +796,7 @@ function R.new(o)
     secret={rebel={}, imperial={}}, hidden={}, done={}, doneBy={}, named={}, figureOfNamed={}, neutral={}, escaped={},
     carried={}, lastArea={}, ruleApplied={}, deployAnywhere={}, incap={}, incapUsed={}, emulated={}, pendingFacts={},
     atReported={}, modded={}, allies={}, actsAfter={}, ordersDue={}, quietOpen={}, removedDoors={}, destroyedDoors={},
-    replaced={}, controller={}, pendingMods={},
+    replaced={}, controller={}, pendingMods={}, testsAdded={}, testRule={},
     stats={unsupported={}, unresolved={}, refused=0, threatSpent=0}, over=false}
   for _,h in ipairs(mission.setup.requiredHeroes or {}) do
     local has = false
@@ -1060,7 +1066,7 @@ end
 function R.placeMissionFigure(r, mf, at, extra)
   local s = r.s
   local x, y = xy(at)
-  if mf.side=='neutral' and not (extra and extra.side) then
+  if mf.side=='neutral' and not (extra and extra.side) and not T.setSide then
     s.tokens[mf.id] = {id=mf.id, kind=mf.id, x=x, y=y, active=true, neutral=true}
     s.tokenOrder[#s.tokenOrder+1] = mf.id
     r.neutral[mf.id] = mf
@@ -1068,6 +1074,7 @@ function R.placeMissionFigure(r, mf, at, extra)
     return true
   end
   local side = (extra and extra.side) or mf.side
+  if side=='neutral' then r.neutral[mf.id] = mf end
   local u = R.unitFor(mf)
   local gid = s.groups[mf.id] and R.newGroupId(r, mf.id) or mf.id
   local g, why = T.deploy(s, {id=gid, unit=u, side=side, at={x, y}, figures={mf.id}})
