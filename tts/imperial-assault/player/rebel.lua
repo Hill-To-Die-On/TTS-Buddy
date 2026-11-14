@@ -59,6 +59,10 @@ R.DEFAULTS = {
   friendlyFire = 4,   -- each point of Blast damage to a person's hero
   heal = 3,           -- each point of damage healed on a person's hero (abilities that heal another hero)
   protect = 2,        -- standing next to a hurt person's hero with an ability that adds block to neighbours
+  -- Every kind of Rebel objective (read from the mission's endings and standing rules):
+  interactGoal = 40,  -- interacting with an objective (a terminal to slice, a token to take, a door a rule opens)
+  hunt = 15,          -- more for defeating a figure a Rebel ending names
+  surviveDanger = 2,  -- how much more the danger counts when holding out is the Rebels' way to win
 }
 local WHOLE = {candidates=true, yieldBy=true}
 
@@ -131,6 +135,70 @@ local function contextFor(s, view, set)
     end
   end
   if c.script then c.partners = {} end
+  -- The other Rebel objectives the mission's endings and rules make: places to work at (interact, take, control, gather,
+  -- escape), figures to hunt, and whether holding out wins.
+  c.goals, c.hunt = {}, {}
+  local function walk(cd, fn)
+    if type(cd)~='table' then return end
+    if cd.any then for _,x in ipairs(cd.any) do walk(x, fn) end end
+    if type(cd.all)=='table' then for _,x in ipairs(cd.all) do walk(x, fn) end end
+    if cd.on then fn(cd) end
+  end
+  local function tokenSquares(target)
+    local out = {}
+    local list = type(target)=='table' and target or {target}
+    for tid,tk in pairs(s.tokens or {}) do
+      if tk.active~=false then
+        local hit = false
+        for _,t in ipairs(list) do if t==tid or t==tk.kind or (tk.colour and t==tk.colour) then hit = true end end
+        if hit then out[#out+1] = {tk.x, tk.y, id=tid} end
+      end
+    end
+    for _,q in ipairs(s.map.points or {}) do
+      for _,t in ipairs(list) do
+        if (q.id and t==q.id) or (t=='entrance' and q.kind=='entrance') then out[#out+1] = {q.x, q.y, id=q.id or 'entrance'} end
+      end
+    end
+    return out
+  end
+  c.tokenSquares = tokenSquares
+  local ruleOn = view.ruleOn or {}
+  for _,r in ipairs(view.rules or {}) do
+    local on = ruleOn[r.id]
+    if on==nil then on = r.active~=false end
+    if on then
+      if r.kind=='interact' and r.by~='imperial' then
+        -- done once what it opens is open, or once each target was used to effect
+        local opened = r.opens~=nil
+        if r.opens then
+          for _,d in pairs(type(r.opens)=='table' and r.opens or {r.opens}) do
+            for _,dd in ipairs(type(d)=='table' and d or {d}) do if s.doors[dd] and not s.doors[dd].open then opened = false end end
+          end
+        end
+        local squares = {}
+        -- a terminal that opens a door counts again whenever that door is shut again (an alarm); others once used
+        for _,sq in ipairs(tokenSquares(r.target)) do if r.opens or not (view.done and view.done[sq.id]) then squares[#squares+1] = sq end end
+        if not opened then c.goals[#c.goals+1] = {kind='interact', squares=squares, by=r.by, carrying=r.carrying, target=r.target, opens=r.opens} end
+      elseif r.kind=='carry' and r.by~='imperial' then
+        c.goals[#c.goals+1] = {kind='interact', squares=tokenSquares(r.tokens), by=r.by, target=r.tokens}
+      elseif r.kind=='escape' and r.by~='imperial' then
+        c.goals[#c.goals+1] = {kind='escape', squares=tokenSquares(r.via or 'entrance'), by=r.by, carrying=r.carrying}
+      elseif r.kind=='control' and (r.side or 'rebel')=='rebel' then
+        c.goals[#c.goals+1] = {kind='stand', squares=tokenSquares(r.target)}
+      end
+    end
+  end
+  for _,e in ipairs(view.endings or {}) do
+    if e.winner=='rebel' then
+      walk(e.when, function(cd)
+        local mt = cd.match or cd
+        if cd.on=='heroesAt' then c.goals[#c.goals+1] = {kind='stand', squares=tokenSquares(mt.target or mt.kind or mt.colour)} end
+        if cd.on=='defeated' then for _,k in ipairs({'unit', 'group', 'named', 'figure'}) do if mt[k] then c.hunt[#c.hunt+1] = mt[k] end end end
+        if cd.on=='endOfRound' then c.survive = true end
+        if cd.on=='allDefeated' then c.hunt[#c.hunt+1] = '*' end
+      end)
+    end
+  end
   -- Which objective each person's hero is nearest: the Buddy shares out the others.
   c.claimed = {}
   for _,p in ipairs(c.partners) do
@@ -145,6 +213,31 @@ local function contextFor(s, view, set)
 end
 
 local function worth(f) return (f.unit.cost or 3)/(f.unit.figures or 1) end
+
+-- May hero f pursue goal g: does the rule allow it (by), and does it carry what it needs?
+local function goalFor(f, g)
+  local function ok(b)
+    if b==nil or b=='any' or b=='rebel' then return true end
+    if b=='hero' then return T.isHero(f) end
+    if b=='healthy hero' then return T.isHero(f) and not f.wounded end
+    return f.id==b or f.group==b
+  end
+  local allowed = false
+  if type(g.by)=='table' then for _,b in ipairs(g.by) do if ok(b) then allowed = true end end else allowed = ok(g.by) end
+  if not allowed then return false end
+  if g.carrying then
+    for _,t in ipairs(type(g.carrying)=='table' and g.carrying or {g.carrying}) do if f.carrying and f.carrying[t] then return true end end
+    return false
+  end
+  return true
+end
+local function huntFigure(c, t)
+  for _,h in ipairs(c.hunt or {}) do
+    if h=='*' or h==t.id or h==t.group then return true end
+    if T.UNITS[h]==t.unit then return true end
+  end
+  return false
+end
 local function stillToAct(s, f) local g = s.groups[f.group]; return g~=nil and g.used<g.activations end
 
 -- Is a person's hero better placed for objective o than the Buddy's hero f, where f stands now? Only while that hero
@@ -189,6 +282,7 @@ local function attackValue(c, f, t, distance, o)
   for _,o in ipairs(c.targets) do
     if math.max(math.abs(o.x-t.x), math.abs(o.y-t.y))<=1 then finish = finish+set.guardKill break end
   end
+  if huntFigure(c, t) then finish = finish+set.hunt end
   local v = E.expected(d, left, set.damage*w/T.stat(t, 'health'), finish)
   if not c.script then v = v+set.cover*threatToPartners(c, t)*E.atLeast(d, 1) end
   return v
@@ -226,6 +320,26 @@ local function goalDistance(c, f, x, y)
       if not c.script and reachable>1 and c.claimed[o.id] then d = d+c.set.shareOut end
       best = math.min(best, d)
     else gated = true end
+  end
+  -- A hero carrying what an escape rule needs has one goal: the way out (counted double, so it hurries).
+  for i,g in ipairs(c.goals or {}) do
+    if g.kind=='escape' and g.carrying and #g.squares>0 and goalFor(f, g) then
+      c.goalCounts = c.goalCounts or {}
+      local counts = c.goalCounts[i]
+      if not counts then counts = E.counts(c.s, g.squares); c.goalCounts[i] = counts end
+      local d = counts[k]
+      if d then return 2*math.max(0, d-1) end
+    end
+  end
+  -- The other objectives: be next to the squares of an interaction, a way out, a target to control or gather at.
+  for i,g in ipairs(c.goals or {}) do
+    if #g.squares>0 and goalFor(f, g) then
+      c.goalCounts = c.goalCounts or {}
+      local counts = c.goalCounts[i]
+      if not counts then counts = E.counts(c.s, g.squares); c.goalCounts[i] = counts end
+      local d = counts[k]
+      if d then best = math.min(best, math.max(0, d-1)) else gated = true end
+    end
   end
   if gated then
     for _,cd in ipairs(c.closedDoors) do
@@ -279,7 +393,7 @@ local function danger(c, f, x, y)
       end
     end
   end
-  return total*c.set.danger
+  return total*c.set.danger*(c.survive and c.set.surviveDanger or 1)
 end
 
 local function protects(f) return T.ability(f, 'protector') or T.ability(f, 'sentinel') end
@@ -355,9 +469,25 @@ local function chooseAction(c, legal)
       why = string.format('Attacking %s: about %.1f damage expected.', nameOf(s, o.target), d.ev)
     elseif o.type=='interact' then
       local closed = s.doors[o.target] and not s.doors[o.target].open
-      v = here+(closed and (#c.targets>0 and set.door or 2) or -5)
+      v = here+(closed and ((#c.targets>0 or #(c.goals or {})>0) and set.door or 2) or -5)
       why = closed and 'Opening the door to reach the objective.' or 'Using it.'
       if not closed and s.tokens[o.target] and s.tokens[o.target].kind=='crate' then v = here+1; why = 'Taking the crate.' end
+      local tk = s.tokens[o.target]
+      for _,g in ipairs(c.goals or {}) do
+        if g.kind=='interact' and tk and goalFor(f, g) then
+          for _,t in ipairs(type(g.target)=='table' and g.target or {g.target}) do
+            local spent = (not g.opens) and c.view.done and c.view.done[o.target]
+            if g.opens and type(g.opens)=='table' and g.opens[o.target] then
+              -- this terminal's own door: worth it only while that door is shut
+              spent = true
+              for _,d in ipairs(type(g.opens[o.target])=='table' and g.opens[o.target] or {g.opens[o.target]}) do if s.doors[d] and not s.doors[d].open then spent = false end end
+            end
+            if (t==o.target or t==tk.kind or (tk.colour and t==tk.colour)) and not spent then
+              v = here+set.interactGoal; why = 'Working on the objective: '..tostring(o.target)..'.'
+            end
+          end
+        end
+      end
     elseif o.type=='rest' then
       -- Resting recovers strain, then heals: worth more the more strained or hurt the hero is.
       local endurance, health = T.stat(f, 'endurance'), T.stat(f, 'health')
@@ -391,6 +521,8 @@ local function chooseAction(c, legal)
       end
     elseif o.type=='recover' then
       v = here+3; why = 'Shaking off '..tostring(o.condition)..'.'
+    elseif o.type=='card' and o.card then
+      v = here+2; why = 'Using '..tostring(o.card)..'.'
     elseif o.type=='end' then
       v = here-2*a.actions; why = 'Ending the activation here.'
     end
@@ -477,6 +609,18 @@ local function decide(c, legal)
     elseif p.kind=='order' then
       return chooseOrdered(c, legal)
     end
+    -- Card windows and card choices (class cards, Heroic's token): give the token to the hero with most health left;
+    -- otherwise use a card that is offered rather than pass (the tactics use free help on their own).
+    local best, bestV = nil, -math.huge
+    for _,o in ipairs(legal) do
+      if o.type=='card' and o.card=='heroic' and o.target then
+        local t = s.figures[o.target]
+        local v = t and E.left(t) or 0
+        if v>bestV then best, bestV = o, v end
+      end
+    end
+    if best then return best, 'The second activation token goes to '..nameOf(s, best.target)..'.' end
+    for _,o in ipairs(legal) do if (o.type=='card' and o.card) or o.type=='choose' then return o, 'Using '..tostring(o.card or o.option or 'it')..'.' end end
     return legal[#legal], 'Passing.'
   end
   if not s.active or not s.active.figure then return chooseActivate(c, legal) end
@@ -532,7 +676,7 @@ function R.choose(a, b, c, d)
   if #legal==0 then return nil end
   local c = contextFor(s, view, set)
   local who = R.concerns(s)
-  if who==nil then
+  if who==nil and not s.pending then
     -- Which hero activates: only its own, and perhaps a person's first.
     local own = {}
     for _,o in ipairs(legal) do if o.type~='activate' or c.isOwn[o.figure] then own[#own+1] = o end end

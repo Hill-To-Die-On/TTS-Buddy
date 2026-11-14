@@ -110,7 +110,7 @@ function M.new(o)
   local m = {mission=mission, grid=grid, seed=o.seed, random=o.random or generator(o.seed or 1),
     secret={rebel={}, imperial={}}, objects={}, lockedToImperial={}, activePoints={}, reserve={}, cards={}, cardOrder={},
     questions={}, rewards={}, settings=o.settings, rebelSettings=o.rebelSettings, askHook=o.ask, check=o.check,
-    accept=o.accept~=false, revealed={},
+    accept=o.accept~=false, revealed={}, pendingFacts={}, escaped={}, done={},
     stats={choices={imperial=0, rebel=0}, time={imperial=0, rebel=0}, slowest={imperial=0, rebel=0}, refused=0, threatSpent=0,
       proposals=0, declined=0, waits=0, byController={}, unsupported={}},
     logAt=0, over=false, steps=0}
@@ -177,15 +177,36 @@ function M.new(o)
   if not ex and grid.reachFrom then ex, ey = xy(grid.reachFrom) end
   assert(ex, mission.id..': the grid has no entrance')
   local activations = o.activations or (#heroes==2 and 2 or 1)
+  -- A smaller party's reward card (Rules Reference, Reward Cards): two heroes each claim Legendary (+10 health, a second
+  -- activation token every mission), three heroes Heroic (+3 health, one second token passed round); partyRewards=false
+  -- leaves them out.
+  local reward = nil
+  if o.partyRewards~=false then reward = (#heroes==2 and 'legendary') or (#heroes==3 and 'heroic') or nil end
   for _,h in ipairs(heroes) do
     assert(T.deploy(s, {id=h, unit=h, side='rebel', at={ex, ey}, figures={h}, activations=activations}))
-    -- The hero's class cards from the campaign record (o.heroCards[hero]), set up as the tactics set them up.
-    local cards = o.heroCards and o.heroCards[h]
-    if cards and #cards>0 then
+    -- The hero's class cards from the campaign record (o.heroCards[hero]) and its reward card, set up as the tactics
+    -- set them up.
+    local cards = {}
+    for _,c in ipairs((o.heroCards and o.heroCards[h]) or {}) do cards[#cards+1] = c end
+    local has = false
+    for _,c in ipairs(cards) do if c==reward then has = true end end
+    if reward and not has then cards[#cards+1] = reward end
+    if #cards>0 then
       local f = s.figures[h]
       f.cards = {}
       for _,c in ipairs(cards) do f.cards[c] = true end
       T.cardSetup(s, f)
+    end
+  end
+  m.partyReward = reward
+  -- The mission's own tokens (the formula, the spice) are on the table too, as tactics tokens a figure may interact
+  -- with. A face-down token shows neither its kind nor its colour.
+  for _,t in ipairs(mission.tokens or {}) do
+    local x, y = xy(t.at)
+    if x and not s.tokens[t.id] and s.map.squares[x..','..y] then
+      s.tokens[t.id] = {id=t.id, kind=t.facedown and 'token' or (t.kind or 'token'), colour=not t.facedown and t.colour or nil,
+        x=x, y=y, active=true}
+      s.tokenOrder[#s.tokenOrder+1] = t.id
     end
   end
   for _,rule in ipairs(mission.rules or {}) do M.applyRule(m, rule) end
@@ -196,7 +217,6 @@ function M.new(o)
   local err = T.check(s)
   if err then error('setting up '..mission.id..': '..err) end
   m.heroes = heroes
-  m.extraToken = #m.heroes==3 and not o.activations
   -- Who plays which hero.
   m.rebels = {}
   m.controllerOf = {}
@@ -224,6 +244,18 @@ function M.new(o)
       if not alive then out[#out+1] = {card=cid, unit=card.unit} end
     end
     return out
+  end
+  -- Heroic: at the start of the mission the Rebels give one hero the second activation token (the tactics pass it on at
+  -- the end of each round). The scripted pick is the hero with most health left.
+  if reward=='heroic' and not o.activations then
+    local choices = {}
+    for _,h in ipairs(heroes) do
+      local f = s.figures[h]
+      choices[#choices+1] = {id=h, text='Give the second activation token to '..f.unit.name, value=E.left(f)}
+    end
+    table.sort(choices, function(x, y) if x.value~=y.value then return x.value>y.value end return x.id<y.id end)
+    local opt = M.ask(m, 'rebel', {kind='token', choices=choices})
+    s.groups[(opt and opt.id) or choices[1].id].activations = 2
   end
   -- The setup's own effects and token deals, carried out now that everyone is seated.
   M.absorb(m, IAMission.start(m.tracker, {random=m.random}))
@@ -365,30 +397,6 @@ apply = function(m, e)
   end
 end
 
--- Three heroes: the second activation token moves on to another hero at the end of the round.
-local function passToken(m)
-  local s = m.s
-  local held = nil
-  local choices = {}
-  for _,h in ipairs(m.heroes) do
-    local g, f = s.groups[h], s.figures[h]
-    if g.activations>1 then held = h end
-    g.activations = 1
-  end
-  for _,h in ipairs(m.heroes) do
-    local f = s.figures[h]
-    if f.alive and h~=held then
-      choices[#choices+1] = {id=h, text='Give the second activation token to '..f.unit.name,
-        value=(f.wounded and 0 or 10)+E.left(f)}
-    end
-  end
-  if #choices==0 then return end
-  table.sort(choices, function(a, b) if a.value~=b.value then return a.value>b.value end return a.id<b.id end)
-  local opt = M.ask(m, 'rebel', {kind='token', choices=choices})
-  local id = opt and opt.id or choices[1].id
-  s.groups[id].activations = 2
-end
-
 -- The status phase's deploy-and-reinforce step, then the mission's end of round.
 local function statusPhase(m, round)
   if m.over then return end
@@ -407,8 +415,8 @@ local function statusPhase(m, round)
     end
     m.stats.threatSpent = m.stats.threatSpent+before-(s.threat or 0)
   end
+  if M.controls then M.controls(m, round) end
   notify(m, {on='endOfRound', round=round})
-  if m.extraToken and not m.over then passToken(m) end
 end
 
 -- Which unit card a figure is, by its id in IATactics.UNITS.
@@ -435,6 +443,213 @@ end
 -- Report what the last choice did, as the facts the tracker understands: doors opened, objects destroyed, heroes
 -- wounded and withdrawn, figures defeated, activations, interactions and tests, deployments, figures entering areas,
 -- rounds starting, and a side with nobody left.
+-- The mission's standing rules, as the games master carries them out ----------------------------------------------
+-- The tactics offer the actions (interact, move); the mission's rules say what they mean. This is the offline games
+-- master's reading of the rule kinds that make a Rebel objective (missions/FORMAT.md):
+--   interact  a figure the rule allows (by) interacting with its target (an id, a kind or a colour, or a list), when
+--             carrying what it names; an attribute test (test={attributes, successes}) taken with the attribute the
+--             figure rolls best; opens= doors on a pass; reveal= a token's face. Reported as interacted (and the rest).
+--   carry     a token the rule lets a figure pick up: interacting with it takes it (IATactics.carry); dropped where its
+--             carrier falls if dropOnDefeat. Reported as tokenTaken and tokenDropped.
+--   escape    a figure the rule allows, carrying what it names, on or next to the via point (or the entrance):
+--             reported as escaped.
+--   control   at the end of each round, each target with a figure of the rule's side on or next to it and none of the
+--             other side: reported as secured.
+-- And from the endings and events: heroesAt (every hero on or next to a named target), and damaged.
+local function ruleOn(m, r)
+  local v = r.id and m.tracker.rules[r.id]
+  if v==nil then return r.active~=false end
+  return v==true
+end
+local function listHas(v, x)
+  if type(v)=='table' then for _,y in ipairs(v) do if y==x then return true end end return false end
+  return v==x
+end
+local function byMatches(f, by)
+  if by==nil or by=='any' then return true end
+  if type(by)=='table' then for _,b in ipairs(by) do if byMatches(f, b) then return true end end return false end
+  if by=='rebel' or by=='imperial' then return f.side==by end
+  if by=='hero' then return T.isHero(f) end
+  if by=='healthy hero' then return T.isHero(f) and not f.wounded end
+  return f.id==by or f.group==by
+end
+local function tokenMatches(target, id, kind, colour)
+  return listHas(target, id) or (kind~=nil and listHas(target, kind)) or (colour~=nil and listHas(target, colour))
+end
+local function carrying(f, what)
+  if not what then return true end
+  for tid in pairs(f.carrying or {}) do if listHas(what, tid) then return true end end
+  return false
+end
+-- The attribute a figure rolls best of those a test allows: the most surges expected from its dice.
+local function bestAttribute(f, list)
+  local best, bestV = nil, -1
+  for _,a in ipairs(list or {}) do
+    local v = 0
+    for _,c in ipairs((f.unit.attributes or {})[a] or {}) do
+      local faces = T.DICE[c] and T.DICE[c].faces or {}
+      for _,face in ipairs(faces) do v = v+(face.surge or 0)/#faces end
+    end
+    if v>bestV then best, bestV = a, v end
+  end
+  return best or (list and list[1])
+end
+-- The squares of a named target: a token or point of the tactics state, a mission object or token, or a grid point.
+local function squaresOf(m, target)
+  local s, out = m.s, {}
+  local function add(at) local x, y = xy(at); if x then out[#out+1] = {x, y} end end
+  for id,t in pairs(s.tokens or {}) do
+    if t.active~=false and tokenMatches(target, id, t.kind, t.colour) then out[#out+1] = {t.x, t.y} end
+  end
+  for _,q in ipairs(m.grid.points or {}) do
+    if q.id and listHas(target, q.id) then add(q.at) end
+    if target=='entrance' and q.kind=='entrance' then add(q.at) end
+  end
+  for _,t in ipairs(m.mission.tokens or {}) do
+    if tokenMatches(target, t.id, t.kind, t.colour) then
+      local at = (m.tracker.tokens[t.id] and m.tracker.tokens[t.id].at) or t.at
+      if type(at)=='string' then add(at) end
+    end
+  end
+  return out
+end
+M.squaresOf = squaresOf
+local function near(f, squares)
+  for _,sq in ipairs(squares) do
+    for _,fs in ipairs(T.squaresOf(f)) do if math.max(math.abs(fs[1]-sq[1]), math.abs(fs[2]-sq[2]))<=1 then return true end end
+  end
+  return false
+end
+
+-- A figure interacted with a token: what the mission's rules make of it.
+local function interacted(m, f, tid, kind, round)
+  local s = m.s
+  local token = s.tokens[tid] or {}
+  local fact = {on='interacted', target=tid, kind=kind, colour=token.colour, figure=f.id, hero=T.isHero(f) and f.id or nil,
+    side=f.side, round=round}
+  local took = false
+  for _,r in ipairs(m.mission.rules or {}) do
+    if ruleOn(m, r) and byMatches(f, r.by) then
+      if r.kind=='carry' and tokenMatches(r.tokens, tid, kind, token.colour) and not took then
+        T.carry(s, f.id, tid)
+        if s.tokens[tid] then s.tokens[tid].active = false end
+        took = true
+        m.carried = m.carried or {}
+        m.carried[tid] = {rule=r}
+        m.pendingFacts[#m.pendingFacts+1] = {on='tokenTaken', token=tid, kind=kind, colour=token.colour, figure=f.id, side=f.side, round=round}
+      elseif r.kind=='interact' and tokenMatches(r.target, tid, kind, token.colour) and carrying(f, r.carrying) then
+        if r.test and not fact.result then
+          local attribute = bestAttribute(f, r.test.attributes)
+          local ok, passed, got = pcall(T.test, s, f.id, attribute, r.test.successes or 1, m.random, tid)
+          if ok then
+            fact.attribute, fact.result, fact.successes = attribute, passed and 'pass' or 'fail', got
+          end
+        end
+        if fact.result~='fail' and r.opens then
+          local doors = type(r.opens)=='table' and (r.opens[tid] or r.opens) or r.opens
+          for _,d in ipairs(type(doors)=='table' and doors or {doors}) do
+            if s.doors[d] then s.doors[d].open = true; s.allow[d] = nil; m.pendingFacts[#m.pendingFacts+1] = {on='doorOpened', door=d, round=round} end
+          end
+        end
+        if r.reveal then m.pendingFacts[#m.pendingFacts+1] = {on='tokenRevealed', token=tid, kind=kind, colour=token.colour, by=f.side, round=round} end
+      end
+    end
+  end
+  -- what the table has seen done: the target used (with its test passed, or untested)
+  if fact.result~='fail' then m.done[tid] = true end
+  notify(m, fact)
+end
+
+-- A carrier defeated or withdrawn drops what it carries, where a carry rule says so.
+local function dropAll(m, f, round)
+  local s = m.s
+  for tid in pairs(f.carrying or {}) do
+    local c = m.carried and m.carried[tid]
+    if c and c.rule.dropOnDefeat then
+      T.drop(s, f.id, tid)
+      if s.tokens[tid] then s.tokens[tid].active = true; s.tokens[tid].x, s.tokens[tid].y = f.x, f.y end
+      notify(m, {on='tokenDropped', token=tid, kind=s.tokens[tid] and s.tokens[tid].kind, figure=f.id, round=round})
+    end
+  end
+end
+
+-- A figure that moved: has it escaped (on or next to an escape rule's way out, carrying what it must)?
+local function escapes(m, f, round)
+  if m.escaped[f.id] then return end
+  for _,r in ipairs(m.mission.rules or {}) do
+    if r.kind=='escape' and ruleOn(m, r) and byMatches(f, r.by) and carrying(f, r.carrying) then
+      if near(f, squaresOf(m, r.via or 'entrance')) then
+        m.escaped[f.id] = true
+        notify(m, {on='escaped', figure=f.id, group=f.group, side=f.side, round=round})
+        return
+      end
+    end
+  end
+end
+
+-- The targets endings and events name for heroesAt, gathered once.
+local function heroesAtTargets(m)
+  if m.atTargets then return m.atTargets end
+  local out = {}
+  local function walk(c)
+    if type(c)~='table' then return end
+    if c.any then for _,x in ipairs(c.any) do walk(x) end end
+    if c.all and type(c.all)=='table' then for _,x in ipairs(c.all) do walk(x) end end
+    if c.on=='heroesAt' then
+      local mt = c.match or c
+      out[#out+1] = {target=mt.target, kind=mt.kind, colour=mt.colour}
+    end
+  end
+  for _,e in ipairs(m.mission.endings or {}) do walk(e.when) end
+  for _,e in ipairs(m.mission.events or {}) do walk(e.when) end
+  m.atTargets = out
+  return out
+end
+local function heroesAt(m, round)
+  local s = m.s
+  local heroes = {}
+  for _,id in ipairs(s.order) do local f = s.figures[id]; if f.alive and T.isHero(f) then heroes[#heroes+1] = f end end
+  if #heroes==0 then return end
+  for _,t in ipairs(heroesAtTargets(m)) do
+    local squares = {}
+    for tid,tk in pairs(s.tokens or {}) do
+      if (t.target and listHas(t.target, tid)) or (not t.target and (t.kind==nil or tk.kind==t.kind) and (t.colour==nil or tk.colour==t.colour)) then
+        squares[#squares+1] = {tk.x, tk.y}
+      end
+    end
+    if t.target then for _,sq in ipairs(squaresOf(m, t.target)) do squares[#squares+1] = sq end end
+    if #squares>0 then
+      local all = true
+      for _,h in ipairs(heroes) do if not near(h, squares) then all = false end end
+      if all then notify(m, {on='heroesAt', target=type(t.target)=='string' and t.target or nil, kind=t.kind, colour=t.colour, round=round}) end
+    end
+  end
+end
+
+-- The end of the round: targets a side controls (control rules).
+local function controls(m, round)
+  local s = m.s
+  for _,r in ipairs(m.mission.rules or {}) do
+    if r.kind=='control' and ruleOn(m, r) and (r.when==nil or r.when=='endOfRound') then
+      local seen = {}
+      for tid,tk in pairs(s.tokens or {}) do
+        if tokenMatches(r.target, tid, tk.kind, tk.colour) and not seen[tid] then
+          seen[tid] = true
+          local mine, theirs = false, false
+          for _,id in ipairs(s.order) do
+            local f = s.figures[id]
+            if f.alive and near(f, {{tk.x, tk.y}}) then
+              if f.side==(r.side or 'rebel') then mine = true else theirs = true end
+            end
+          end
+          if mine and not theirs then notify(m, {on='secured', target=tid, kind=tk.kind, colour=tk.colour, side=r.side or 'rebel', round=round}) end
+        end
+      end
+    end
+  end
+end
+M.controls = controls
+
 local function scan(m)
   local s = m.s
   while m.logAt<#s.log and not m.over do
@@ -448,6 +663,9 @@ local function scan(m)
     elseif ev=='wounded' then
       notify(m, {on='heroWounded', hero=e.figure, round=r})
       if not m.heroesDownSent and T.heroesDown(s) then m.heroesDownSent = true; notify(m, {on='heroesWounded', round=r}) end
+    elseif ev=='damage' and f then
+      notify(m, {on='damaged', figure=f.id, amount=e.amount, round=r})
+      if (not f.alive) or (T.isHero(f) and f.wounded and e.amount and f.damage==0) then dropAll(m, f, r) end
     elseif ev=='withdrawn' then
       notify(m, {on='heroWithdrawn', hero=e.figure, round=r})
       if not m.heroesDownSent and T.heroesDown(s) then m.heroesDownSent = true; notify(m, {on='heroesWounded', round=r}) end
@@ -460,13 +678,16 @@ local function scan(m)
     elseif ev=='activationEnd' and f then
       notify(m, {on='activationEnded', figure=f.id, group=f.group, side=f.side, hero=hero, round=r})
     elseif ev=='interact' and f then
-      notify(m, {on='interacted', target=e.token, kind=e.kind, figure=f.id, hero=hero, side=f.side, round=r})
+      interacted(m, f, e.token, e.kind, r)
+      while #m.pendingFacts>0 and not m.over do notify(m, table.remove(m.pendingFacts, 1)) end
     elseif ev=='test' and f then
       notify(m, {on='tested', figure=f.id, hero=hero, attribute=e.attribute, result=e.passed and 'pass' or 'fail',
         target=e.subject, successes=e.successes, round=r})
     elseif ev=='deployed' and s.groups[e.group] then
       notify(m, {on='deployed', group=e.group, side=s.groups[e.group].side, round=r})
     elseif ev=='move' and f then
+      escapes(m, f, r)
+      if T.isHero(f) then heroesAt(m, r) end
       local x, y = T.parsePos(e.to)
       local area = x and areaAt(m, x, y)
       if area then notify(m, {on='entered', area=area, figure=f.id, side=f.side, hero=hero, round=r}) end
@@ -479,7 +700,7 @@ end
 -- players. Built from the state and the tracker only, never from the match's reserves, hand or Imperial secrets.
 local function rebelView(m, ctrl, legal, extra)
   local opts = {legal=legal, own={}, partners={}, script=ctrl.kind~='buddy', declined={}, revealed=m.revealed,
-    secret=m.secret.rebel}
+    secret=m.secret.rebel, done=m.done}
   for _,h in ipairs(ctrl.heroes) do opts.own[#opts.own+1] = h end
   for _,h in ipairs(m.heroes) do if m.controllerOf[h]~=ctrl then opts.partners[#opts.partners+1] = h end end
   for k,v in pairs(extra or {}) do opts[k] = v end
@@ -520,6 +741,12 @@ function M.rebelChoice(m, legal)
   local s = m.s
   if #m.rebels==1 then return askRebel(m, m.rebels[1], legal) end
   local hero = IARebel.concerns(s)
+  -- A pending step that names no figure (an end-of-round card window, Heroic's token): the player of the hero its
+  -- choices name.
+  if not hero and s.pending then
+    for _,c in ipairs(legal) do if c.figure and m.controllerOf[c.figure] then hero = c.figure break end end
+    if not hero then return askRebel(m, m.rebels[1], legal) end
+  end
   if hero then return askRebel(m, m.controllerOf[hero] or m.rebels[1], legal) end
   local n = #m.rebels
   local ready = {}
@@ -539,25 +766,10 @@ function M.rebelChoice(m, legal)
   return ready[1] and ready[1].own[1] or legal[1]
 end
 
--- WORKAROUND (contradictions.md, "a figure defeated by an interrupt as its activation starts"; remove when ia-tactics
--- fixes it): an interrupt (Jyn's Quick Draw) can defeat the figure whose activation is starting, and the tactics keep it
--- as the active figure, offering it moves and attacks. A defeated figure's activation simply ends, so the match ends it
--- and counts the case (stats.deadActive), and play goes on.
-local function endDeadActivation(m)
-  local s = m.s
-  local a = s.active
-  if a and a.figure and s.figures[a.figure] and not s.figures[a.figure].alive and not s.pending and not (s.queue and #s.queue>0) then
-    local ok = T.act(s, {type='end'}, {random=m.random, endOfRound=function(_, round) scan(m); statusPhase(m, round) end})
-    if ok then m.stats.deadActive = (m.stats.deadActive or 0)+1 end
-    scan(m)
-  end
-end
-
 function M.step(m)
   if m.over then return false end
   local s = m.s
   scan(m)
-  endDeadActivation(m)
   if m.over then return false end
   if m.over then return false end
   local side = T.chooser(s)
@@ -580,18 +792,8 @@ function M.step(m)
   if not ok then error(side..' chose '..tostring(c and c.key)..' in round '..s.round..': '..tostring(why)) end
   m.steps = m.steps+1
   scan(m)
-  endDeadActivation(m)
   if m.check then
     local err = T.check(s)
-    -- WORKAROUND (the same entry as endDeadActivation): while an interrupt that defeated the starting figure is still
-    -- resolving (an Opportunist move after Quick Draw, say), the defeated figure is still the active one; its
-    -- activation is ended as soon as nothing is pending.
-    local a = s.active
-    if err=='the active figure is not on the map' and a and a.figure and s.figures[a.figure] and not s.figures[a.figure].alive
-      and (s.pending or (s.queue and #s.queue>0)) then
-      m.stats.deadActivePending = (m.stats.deadActivePending or 0)+1
-      err = nil
-    end
     if err then error('after '..c.key..': '..err) end
   end
   return not m.over
@@ -613,6 +815,6 @@ function M.play(m, limit)
   return {winner=m.winner, ending=m.ending, rounds=m.endRound or s.round, stalled=m.stalled, steps=m.steps,
     choices=m.stats.choices, time=m.stats.time, slowest=m.stats.slowest, questions=m.questions, chosen=m.chosen,
     objectsLeft=terminals, heroesWounded=heroesWounded, imperialDefeated=defeated, threatSpent=m.stats.threatSpent,
-    refused=m.stats.refused, unsupported=m.stats.unsupported, deadActive=m.stats.deadActive or 0, deadActivePending=m.stats.deadActivePending or 0, seed=m.seed, proposals=m.stats.proposals, declined=m.stats.declined, waits=m.stats.waits,
+    refused=m.stats.refused, unsupported=m.stats.unsupported, seed=m.seed, proposals=m.stats.proposals, declined=m.stats.declined, waits=m.stats.waits,
     byController=m.stats.byController}
 end

@@ -178,4 +178,13 @@ do -- whole Aftermath games, a scripted person and the Buddy: every choice legal
   end
 end
 
+do -- a pending step that names no hero (an end-of-round card window) is decided, never waited on
+  local m = team('fenn', 'gaarkhan', with(troopersAway, {fenn={3,4}, gaarkhan={7,1}}))
+  m.s.pending = {kind='window', window='endOfRound', done={}, chooser='rebel'}
+  local legal = {{type='card', key='card|pass'}}
+  local c = R.choose(viewFor(m, {'gaarkhan'}, {'fenn'}, {legal=legal}))
+  yes(c and c.type~='wait', 'it decides the window, got '..tostring(c and c.type))
+  m.s.pending = nil
+end
+
 print('Imperial Assault Rebel Buddy tests passed')

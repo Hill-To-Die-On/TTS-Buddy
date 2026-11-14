@@ -83,14 +83,57 @@ do -- Arsenal (Weiss, IG-88): the dice are picked for each attack; the odds take
   yes(best.ev>=strong.ev-1e-9, 'none is better than the best')
 end
 
-do -- WORKAROUND check (remove with it): Jyn's Quick Draw defeats a Stormtrooper as its activation starts; the match ends
-   -- that activation and the mission plays on with every state legal
+do -- Jyn's Quick Draw defeats a Stormtrooper as its activation starts: the mission plays on with every state legal
   local m = M.new{mission=IAMissions.aftermath, heroes={'fenn', 'jyn', 'gaarkhan'}, seed=1001, threatLevel=2, check=true,
     rebels={{id='fenn', kind='person', heroes={'fenn'}}, {id='jyn', kind='person', heroes={'jyn'}}, {id='gaarkhan', kind='buddy', heroes={'gaarkhan'}}}}
   local r = M.play(m, 4000)
   yes(r.winner, 'the mission ends with a winner')
   -- The tactics now end a defeated figure's activation themselves (ia-tactics 17311bb), so the workaround stays idle.
   eq(r.deadActive or 0, 0, 'the tactics ended the activation of the defeated figure')
+end
+
+do -- A Simple Task: the mission's rules carried out. A terminal takes a test and may open a door; the formula is taken
+   -- (carry rule) and a hero carrying it who reaches the entrance escapes: the Rebels win
+  local A2 = IAMissions['a-simple-task']
+  local m = M.new{mission=A2, heroes={'fenn', 'gaarkhan', 'diala'}, seed=6}
+  local s = m.s
+  yes(s.tokens.formula, 'the formula is on the table as a token')
+  -- the terminal: a hero next to it interacts, and the test is taken
+  local f = s.figures.fenn
+  local tx, ty = s.tokens['terminal-hangar'].x, s.tokens['terminal-hangar'].y
+  f.x, f.y = -9, -9
+  for _,d in ipairs({{1,0}, {-1,0}, {0,1}, {0,-1}, {1,1}, {-1,-1}, {1,-1}, {-1,1}}) do
+    local x, y = tx+d[1], ty+d[2]
+    if f.x<0 and s.map.squares[x..','..y] and not T.occupancy(s)[x..','..y] then f.x, f.y = x, y end
+  end
+  yes(f.x>0, 'a free square next to the terminal')
+  s.turn = 'rebel'
+  T.act(s, {type='activate', group='fenn', figure='fenn'})
+  local rv = IAView.rebel(s, m.tracker, {own={'fenn'}, script=true, legal=M.legal(m)})
+  local c = IARebelBot.choose(rv)
+  eq(c.type, 'interact', 'the hero works on the objective terminal'); eq(c.target, 'terminal-hangar')
+  T.act(s, c, {random=m.random})
+  M.step(m) -- reports what happened
+  local fact = nil
+  for _,h in ipairs(m.tracker.history) do if h.on=='interacted' and h.target=='terminal-hangar' then fact = h end end
+  yes(fact and (fact.result=='pass' or fact.result=='fail'), 'the interaction was tested: '..tostring(fact and fact.result))
+  -- the formula, then the way out
+  local m2 = M.new{mission=A2, heroes={'fenn', 'gaarkhan', 'diala'}, seed=7}
+  local s2 = m2.s
+  local g = s2.figures.gaarkhan
+  T.carry(s2, 'gaarkhan', 'formula'); s2.tokens.formula.active = false
+  local entrance = nil
+  for _,q in ipairs(IAMap.maps['a-simple-task'].points) do if q.kind=='entrance' then entrance = q.at end end
+  local ex, ey = entrance:match('(%d+),(%d+)')
+  ex, ey = tonumber(ex), tonumber(ey)
+  g.x, g.y = -9, -9
+  for _,d in ipairs({{0,0}, {1,0}, {-1,0}, {0,1}, {0,-1}, {1,1}, {-1,1}, {1,-1}, {-1,-1}, {2,0}, {-2,0}, {0,2}}) do
+    local x, y = ex+d[1], ey+d[2]
+    if g.x<0 and s2.map.squares[x..','..y] and not T.occupancy(s2)[x..','..y] then g.x, g.y = x, y end
+  end
+  s2.log[#s2.log+1] = {event='move', figure='gaarkhan', to=g.x..','..g.y, round=1}
+  M.step(m2)
+  eq(m2.winner, 'rebel', 'the hero with the formula escaped')
 end
 
 print('Imperial Assault offline match tests passed')
