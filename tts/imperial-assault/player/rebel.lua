@@ -225,7 +225,15 @@ local function contextFor(s, view, set)
         end
         local squares = {}
         -- a terminal that opens a door counts again whenever that door is shut again (an alarm); others once used
-        for _,sq in ipairs(tokenSquares(r.target)) do if r.opens or not (view.done and view.done[sq.id]) then squares[#squares+1] = sq end end
+        for _,sq in ipairs(tokenSquares(r.target)) do
+          local useful = r.opens or not (view.done and view.done[sq.id])
+          -- a terminal with a door of its own is worth working on only while that door is shut
+          if type(r.opens)=='table' and r.opens[sq.id] then
+            useful = false
+            for _,dd in ipairs(type(r.opens[sq.id])=='table' and r.opens[sq.id] or {r.opens[sq.id]}) do if s.doors[dd] and not s.doors[dd].open then useful = true end end
+          end
+          if useful then squares[#squares+1] = sq end
+        end
         if not opened then c.goals[#c.goals+1] = {kind='interact', squares=squares, by=r.by, carrying=r.carrying, target=r.target, opens=r.opens} end
       elseif r.kind=='carry' and r.by~='imperial' then
         c.goals[#c.goals+1] = {kind='interact', squares=tokenSquares(r.tokens), by=r.by, target=r.tokens}

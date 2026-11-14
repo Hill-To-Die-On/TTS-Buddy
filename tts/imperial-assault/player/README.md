@@ -116,43 +116,29 @@ The two players are kept apart by construction, not by good behaviour.
 
 ## The offline games master (`IAMatch`)
 
-`IAMatch.new{mission=, heroes=, seed=, settings=, rebelSettings=, rebels=, accept=, ask=, check=}` sets the mission up:
-- groups placed square by square as the mission map shows them, group by group for two groups of one unit (`IAMission.positionGroups`), and a group the map doesn't place at the first active deployment point;
-- a large figure that doesn't fit as listed turned a quarter, or deployed as near those squares as the rules allow;
-- the mission's numbers worked out for this play (`IAMission.amount`: `{threatLevel=k}` and the like);
-- each hero on the free square nearest the entrance, or nearest the map's `reachFrom` when there is none (Under Siege);
-- the mission's attackable objects through `IATactics.addObject`: terminals and tokens on their squares, doors on their doorways, fixed block and extra block beside a side;
-- its door locks, from `locked` rules (`doors`, `to`) and `allow` tables (`{[side]=false}` for a rule that names a side);
-- the setup's own effects and token deals (`IAMission.start`).
+Since 13 November 2026 the mission itself is the shared runner's (`IARunner`, `../runner`, with its own README): setup, every rule kind and effect, and every fact the tracker hears happen there, exactly as on the live table. `IAMatch` seats the players, puts the runner's decisions to them, and keeps the statistics; the match *is* the runner (`m.s`, `m.tracker`, `m.objects`, `m.activePoints`, `m.reserve`, `m.secret`, `m.hand()`), so the views read it as before.
 
-The tracker applies the mission's own state effects (counters, flags, tokens, rules, endings). The match carries out the rest on the table: deploys, doors opened, closed, locked, unlocked and removed, deployment points, tougher objects, new attackable objects, rules switched on and off, threat, damage, healing and conditions on a named figure. Mission choices go to the side that makes them and back through `IAMission.choose`, and a tie between endings is settled with `IAMission.endWith`. Effects it doesn't carry out yet (tests, rolls, moving or placing figures, interrupts, switching sides) are counted in the result's `unsupported`, so the benchmark says which missions are played faithfully. It reports the facts the tracker understands from the tactics log: doors, objects destroyed, heroes wounded and withdrawn, figures defeated, activations starting and ending, interactions, tests, deployments, areas entered, rounds starting, and a side with nobody left.
+`IAMatch.new{mission=, heroes=, seed=, settings=, rebelSettings=, rebels=, accept=, ask=, check=, threatLevel=, heroCards=, imperialCards=, attachments=, partyRewards=false, open=, hints=}` sets the mission up through `IARunner.new` and answers the setup's decisions with the players (the Empire's open groups and optional deployment, where heroes start when the mission lets the Rebels place them, Heroic's token). A runner decision goes to its side's question builder: `IAImperial.question` for the Empire, `IARebelBot.question` for the Rebels (squares are offered as choices, nearest a Rebel ending's objective first, else nearest the entrance). An answer the runner refuses is replaced by its first option and counted in `refused`.
 
-`rebels` splits the heroes between Rebel players: `{{id=, kind='buddy'|'person'|'script', heroes={...}}, ...}`. Each Rebel choice goes to the player of the hero it concerns. For who activates next, each player in turn is offered its own heroes, and the Rebel Buddy may wait. A Buddy proposal goes to the person, and the scripted person says yes unless `accept=false`. Left out, one scripted player plays every hero.
+`hints=true` is for tests only: the Rebels are told what the mission's hidden events and endings wait for (areas to enter, Imperial figures to defeat, doors to open, for the figures each door lets through). `test/ia-runner-missions.lua` uses it against a passive Empire to check that each Rebel ending can be reached through the rules; the benchmarks never do.
 
-`IAMatch.play(m)` plays to the end. After every choice it reports doors opened, objects destroyed and every hero wounded to the tracker, and it carries out what fires: deploys (asking the Empire where), tougher terminals, a resealed and locked door, a new deployment point, and the mission's choices. It also runs the status phase's deploy-and-reinforce step. Heroes' activations follow the rules: two each with two heroes; with three, a second token passed on at the end of each round (Rules Reference, Status Phase step 4). `check=true` checks the state after every choice.
+`rebels` splits the heroes between Rebel players: `{{id=, kind='buddy'|'person'|'script', heroes={...}}, ...}`. Each Rebel choice goes to the player of the hero it concerns; the Rebels' allies (non-hero Rebel figures) are the first player's. For who activates next, each player in turn is offered its own heroes, and the Rebel Buddy may wait. A Buddy proposal goes to the person, and the scripted person says yes unless `accept=false`. Left out, one scripted player plays every hero.
 
-Not modelled yet: the hero class cards' effects (coming from the tactics), items, the Heroic and Legendary reward cards for three- and two-hero parties, and command and agenda cards.
+`IAMatch.step(m)` answers the runner's decision, or asks whoever must choose and makes the choice through `IARunner.act`. `IAMatch.play(m)` plays to the end; `check=true` checks the state after every choice. `IAMatch.notify(m, fact)` reports a fact as the host would (`IARunner.fact`). The result's `unsupported` lists effects the runner had no handler for and `unresolved:` phrases it couldn't read.
+
+Not modelled yet: items, and command and agenda cards.
 
 ### The mission's rules, carried out
 
-The tactics offer the actions (`interact`, `move`); the mission's standing rules say what they mean, and the match carries them out as a games master would (missions/FORMAT.md):
-
-| Rule | What the match does | Fact reported |
-|---|---|---|
-| `interact` | a figure the rule allows (`by`) interacting with its target (id, kind or colour), carrying what it names; an attribute test (`test={attributes, successes}`) with the attribute the figure rolls best; `opens` doors on a pass; `reveal` | `interacted` (with `result` and `successes`), `doorOpened`, `tokenRevealed` |
-| `carry` | interacting with a token the rule names takes it (`IATactics.carry`); dropped where its carrier falls with `dropOnDefeat` | `tokenTaken`, `tokenDropped` |
-| `escape` | a figure the rule allows, carrying what it names, on or next to the `via` point (or the entrance) | `escaped` |
-| `control` | at the end of each round, each target with a figure of the rule's side on or next to it and none of the other | `secured` |
-
-It also reports `heroesAt` (every hero on or next to a target an ending or event names) and `damaged`. The mission's own tokens are put on the table as tactics tokens, a face-down one showing neither kind nor colour.
-
-Not yet: opening a locked door by a test (the tactics offer no interaction with a door locked to everyone), `incapacitate`, `restrict`, `actsAfter` and other rule kinds, and effects that move or place figures.
+The runner carries out every rule kind; its README says how (`../runner/README.md`). What the players see of them is in their views: the rules (the public briefing), which apply now, what has been done (`done`, and `doneBy` for each figure's own interactions), and the tactics' tests (`s.tests`), incapacitations and doors that don't block.
 
 ### Every kind of Rebel objective
 
 The Rebel view carries the mission's standing rules (its public briefing) and which apply now, and the Rebel player turns them and the endings into goals:
-- **Places to work at:** interact targets (terminals to slice, tokens to take, a door a rule opens), carry tokens, control targets and the places every hero must reach.
-- **Done when done:** an interaction that opens doors counts again whenever its door is shut again. Other targets drop out once used to effect, which the match passes as `opts.done` (public facts).
+- **Places to work at:** interact targets (terminals to slice, tokens to take, a door a rule opens, a figure to lead or plant on, a token named by words such as "red open passageway"), carry tokens, control targets and the places every hero must reach (every field a `heroesAt` names must match). A door a rule opens with a test counts as a way through, though it is locked.
+- **Objects to destroy:** those a Rebel ending names, and any other a rule lets the Rebels attack (Drawn In's power stations).
+- **Choices:** a mission choice falling to the Rebels is weighed by what its options would do now: securing an objective, opening a door, moving.
+- **Done when done:** an interaction that opens doors counts again whenever its door is shut again. Other targets drop out once used to effect (`opts.done`), and a hero's own interactions once it has made them (`opts.doneBy`).
 - **The way out:** a hero carrying what an escape rule needs has one goal, the way out, and hurries.
 - **Figures to hunt** (`hunt`): a figure a Rebel ending names, or everyone for `allDefeated`.
 - **Holding out** (`surviveDanger`): when a Rebel ending is the end of a round, Imperial fire counts more.

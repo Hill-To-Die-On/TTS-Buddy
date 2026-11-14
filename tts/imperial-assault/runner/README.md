@@ -57,7 +57,7 @@ The runner is shaped like the old offline match, so the players' views read it u
 | `deployPoint` | `{kind='deployPoint', points={...}, unit=}` | `{point=}` |
 | `deployArea` | `{kind='deployArea', squares={'x,y'...}, unit=, area=}` (also `near`, `anywhere`) | `{square=}` |
 | `placeHero` | `{kind='placeHero', hero=, squares={...}}` (Rebels; heroes start anywhere or in the interior) | `{square=}` |
-| `square` | `{kind='square', squares={...}, text=}`: where a token or figure goes (a neutral figure moved, a token placed) | `{square=}` |
+| `square` | `{kind='square', squares={...}, text=}`: where a token or figure goes (a neutral figure moved, a token placed, a figure placed in an area) | `{square=}` |
 | `threat` | `{kind='threat', points=, hand=, anywhere=, reinforce=false, groups=n, optional=true}`: the status phase's deploy and reinforce, or an optional deployment | `{actions={{kind='reinforce', group=, point= or at=}, {kind='deploy', unit=, card=, point= or at=}}}` |
 
 A decision with only one answer is made by the runner at once. An action in a threat plan the runner can't make (unaffordable, no room, a point not offered) is refused and counted in `r.stats.refused`; the rest go ahead. In the status phase the threat plan comes first, then the mission's end of round (control, then the `endOfRound` fact), as the Rules Reference orders them.
@@ -88,24 +88,32 @@ The tactics log (`r.s.log`) still holds attacks, rolls and the rest for a table 
 - **Effects:** see `effects.lua`. State effects are the tracker's; the runner mirrors those the table shows (doors, tokens, points, rules). Effects inside a `test` or `roll` go through `IAMission.applyEffects`, so their state effects reach the tracker.
 - **Facts:** every fact in `IARunner.REPORTS`, from the tactics log or the runner's own rules.
 
-## Emulated until the tactics have them
+## The tactics' mission hooks
 
-Each switches to the tactics primitive when it exists:
+Since ia-tactics' 890c4dd (13 November 2026) the runner uses the tactics' own hooks. Each still has an emulation in the runner, used only with a tactics that lacks the hook:
 
-| Rule | Hook the runner checks | Emulation meanwhile |
+| Rule | Tactics hook the runner calls | Emulation for an older tactics |
 |---|---|---|
-| `incapacitate` | `IATactics.incapacitate(s, id, {actions=, only=})` | The figure is put back at its last point of health; legal choices allow it one action (only a move where the rule says). |
-| `actsAfter` | `IATactics.actsAfter(s, {figure=, after=, actions=})` | Its group is exhausted each round; after each qualifying activation it gets an order (move with its speed, or attack). After the round's last activation, the order lands at the start of the next round. |
-| a locked door an `interact` rule opens with a test | `IATactics.openWithTest` | A mission action (`mission='doorTest'`) that spends an action, takes the test and opens the door on a pass. |
-| `doorNoBlock` | `IATactics.doorNoBlock` (`s.doorNoBlock[side]`) | While a figure of that side acts, the closed doors beside it stand open, quietly. |
-| `terrain` | `IATactics.setTerrain(s, 'x,y', kind)` | The runner's own copy of the built map, copied again on each change. |
-| `immune` | `f.immune` honoured by the tactics | Conditions cleared after each choice. |
-| `spendThreat` block | a block bonus | An attack bonus of minus that much damage while the Empire has the threat, paid when an attack on the figure resolves. |
+| `incapacitate` | `IATactics.addIncapacitation(s, rule)`, `removeIncapacitation(s, id)`; the tactics log `incapacitated` and the runner reports `heroWithdrawn` for a hero | The figure put back at its last point of health; one action (only a move where the rule says) |
+| `actsAfter` | `IATactics.addActsAfter(s, rule)`, `removeActsAfter(s, id)` | Its group exhausted each round; an order after each qualifying activation |
+| `interact` with a `test` | `IATactics.addTest(s, {id='rule|target', target=, by=, attributes=, successes=, opens=})`, one per door or token the rule names (a hidden colour picks the `byColour` test); the tactics offer the test as `interact` choices with `option=attribute` and log `test` with its `rule` | A mission action (`mission='doorTest'`) that takes the test itself |
+| `doorNoBlock` | `s.doorNoBlock[side] = true` | Doors beside the acting figure stand open, quietly |
+| `terrain` | `IATactics.setTerrain(s, 'x,y', kind)` | The runner's own copy of the built map |
+| `immune` | `f.immune = true` | Conditions cleared after each choice |
+| `spendThreat` block | `IATactics.addBonus(s, {id, target=, block=})` | (none needed) |
+| neutral figures | groups with `side='neutral'`, `IATactics.setSide` | Tokens until they change side |
+| doors the mission changes | `IATactics.openDoor`, `closeDoor` (logged, so the runner reports `doorOpened`, `doorClosed`) | The door state set directly |
+
+A test with a `modifier` (Incoming) stays the runner's own: the tactics' tests have no modifier.
+
+When an interrupt the mission gives defeats the last ready figure of the side whose turn it is, the runner passes the turn as the tactics would (or ends the round when nobody is ready); `IATactics.nextTurn`, if the tactics export it, is used instead.
 
 ## Reading the format where it is loose
 
 - An `interact` rule's test with `modifier` adds it to the successes while a hostile figure is within 2 spaces of the tester (Incoming). `byColour` picks the test by the target's colour. A figure tests with the attribute it rolls best.
-- A face-down token is turned up when a figure passes an interaction with it. A figure doesn't repeat an interaction it has completed with the same target.
+- A face-down token is turned up when a figure passes an interaction with it. It shows its kind when every face-down token of the mission shares it (Friends of Old's mission tokens), and hides it when they differ (The Spice Job's decoys and keycard). A mission token the grid already holds as a point takes the mission's kind, colour and side.
+- Repeating an interaction: a terminal that opens a door may be used again (the door may shut again); a tested, revealed, destroyed, unlocked or taken objective once; a plain interaction (each hero's own items) once for each figure.
+- `interact` may carry `takes=true` (the token leaves the map) or `takes='carry'` (the figure carries it), `destroys=true`, `unlocks`, `effects` (done once the interaction is, with `'self'` for the figure) and `options` (the interacting side picks one). A carry rule's token is taken only once a test on it has passed, and its `keepIf` is read as it is taken: where it doesn't hold, the token is discarded.
 - `interact` with a figure as its target (Brushfire's AT-ST, Chain of Command's Weiss) is a mission action next to that figure; a carried token handed over is reported as `tokenDelivered`.
 - `spendThreat` whose `for` names an event leaves it to that event; otherwise `block` (or `+n block` in its `for`) and `recovers n damage` are read.
 - Phrases in an effect's target, figure or who: `attacker`, `that hero`, `active-hero`, `the chosen ...`, `revealed-trooper`, `each X` (a unit by name), `hero carrying an X`, `one/an/any ... figure` (the side picks), and `within n spaces of the door / the chosen ...`. An effect whose target names nobody on the map does nothing; a phrase the runner can't read is counted in `r.stats.unresolved`.
