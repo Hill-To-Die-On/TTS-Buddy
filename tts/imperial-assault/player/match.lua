@@ -167,7 +167,6 @@ function M.notify(m, fact) return R.fact(m, fact) end
 -- Rebels can bring about, read from data a player at the table doesn't see. Areas a Rebel figure must enter, and the
 -- Imperial figures whose defeat moves the mission on. Used to check an ending can be reached; never in benchmarks.
 function M.hints(m)
-  if m.hintList then return m.hintList end
   local out = {}
   local function walk(c)
     if type(c)~='table' then return end
@@ -179,6 +178,20 @@ function M.hints(m)
       for _,at in ipairs((m.grid.areas or {})[mt.area] or {}) do local x, y = R.xy(at); squares[#squares+1] = {x, y, id=mt.area} end
       out[#out+1] = {squares=squares}
     end
+    if c.on=='doorOpened' and (c.door or mt.door) then
+      local squares = {}
+      local door = c.door or mt.door
+      for _,sq in ipairs(R.squaresOf(m, door)) do squares[#squares+1] = {sq[1], sq[2], id=door} end
+      -- only the figures the door lets through go to it (Sorry About the Mess: Han)
+      local by = nil
+      local a = m.s.allow[door]
+      if type(a)=='table' and a.figures then by = {}; for fid in pairs(a.figures) do by[#by+1] = fid end end
+      -- a door still locked to the Rebels (and no test opens it) is no place to wait
+      local shut = a==false or (type(a)=='table' and a.rebel==false and not a.figures)
+      local tested = false
+      for _,t in ipairs(m.s.tests or {}) do if t.target==door then tested = true end end
+      if not (m.s.doors[door] and m.s.doors[door].open) and (not shut or tested) then out[#out+1] = {squares=squares, by=by, target=door} end
+    end
     if c.on=='defeated' then
       local u = mt.unit and T.UNITS[mt.unit]
       local mf = mt.named and R.missionFigure(m, mt.named)
@@ -187,7 +200,6 @@ function M.hints(m)
   end
   for _,e in ipairs(m.mission.events or {}) do walk(e.when) end
   for _,e in ipairs(m.mission.endings or {}) do if e.winner=='rebel' then walk(e.when) end end
-  m.hintList = out
   return out
 end
 

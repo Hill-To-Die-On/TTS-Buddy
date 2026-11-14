@@ -260,7 +260,11 @@ local function permits(r, rule, f, target)
   if not matches(r, f, rule.by) then return false end
   if not carrying(f, rule.carrying) then return false end
   if rule.unless and IAMission.holds(r.tracker, rule.unless, {figure=f.id, target=target}) then return false end
-  if r.doneBy[f.id..'|'..target] and not rule.repeatable then return false end
+  -- A terminal that opens a door may be used again (the door may shut again); a tested or one-off objective is done once
+  -- spent; a plain interaction (each hero's own items) once for each figure.
+  if rule.opens or rule.repeatable then return true end
+  if rule.test or rule.reveal or rule.destroys or rule.unlocks or rule.takes then return not r.done[target] end
+  if r.doneBy[f.id..'|'..target] then return false end
   return true
 end
 R.permits = permits
@@ -310,7 +314,9 @@ function R.syncTests(r)
       local targets = {}
       if on then
         for id in pairs(s.map.doors) do if not s.doors[id].open and listHas(rule.target, id) or (listHas(rule.target, 'door') and s.doors[id] and not s.doors[id].open) then targets[#targets+1] = id end end
-        for tid,t in pairs(s.tokens) do if t.active and tokenMatches(r, rule.target, tid) and not r.everCarried[tid] then targets[#targets+1] = tid end end
+        for tid,t in pairs(s.tokens) do
+          if t.active and tokenMatches(r, rule.target, tid) and not r.everCarried[tid] and (rule.opens or not r.done[tid]) then targets[#targets+1] = tid end
+        end
       end
       local want = {}
       for _,id in ipairs(targets) do
@@ -379,6 +385,15 @@ RULES.interact = {
     local a = r.s.active
     if not f or not a or a.actions<1 or r.s.pending or f.side~=side then return {} end
     local out = {}
+    -- a door the rule lets this figure open with no test, though it is locked (Wanted's Office door, with the keycard)
+    if not rule.test then
+      for id,door in pairs(r.s.map.doors) do
+        if not r.s.doors[id].open and not r.removedDoors[id] and listHas(rule.target, id) and permits(r, rule, f, id) and besideDoor(r, f, id)
+          and shutTo(r, f, id) then
+          out[#out+1] = {type='interact', target=id, mission='doorOpen', rule=rule.id, key='mission|doorOpen|'..id..'|'..rule.id}
+        end
+      end
+    end
     if rule.test and not nativeTests(rule) then
       for id,door in pairs(r.s.map.doors) do
         if not r.s.doors[id].open and not r.removedDoors[id] and ruleTargets(r, rule, id) and permits(r, rule, f, id) and besideDoor(r, f, id) then
@@ -426,7 +441,14 @@ function R.missionAction(r, c)
   a.did = a.did or {}
   a.did.interacted = true
   local round = s.round
-  if c.mission=='doorTest' then
+  if c.mission=='doorOpen' then
+    R.unlockDoor(r, c.target)
+    if T.openDoor then T.openDoor(s, c.target, 'mission') else
+      s.doors[c.target].open = true
+      s.log[#s.log+1] = {event='doorOpened', door=c.target, figure=f.id, round=round}
+    end
+    r.pendingFacts[#r.pendingFacts+1] = R.figureFact(r, f, {on='interacted', target=c.target, kind='door', round=round})
+  elseif c.mission=='doorTest' then
     local passed, got, attribute = R.takeTest(r, f, rule.test, c.target)
     if passed then
       s.doors[c.target].open = true
@@ -516,9 +538,18 @@ function R.interacted(r, f, tid, kind, round, given)
           local unlocks = rule.unlocks
           for _,d in ipairs(type(unlocks)=='table' and unlocks or {unlocks}) do if s.doors[d] then R.unlockDoor(r, d) end end
           if rule.destroys then R.destroyTarget(r, tid, round) end
+          if rule.takes and not took and s.tokens[tid] and s.tokens[tid].active~=false then
+            took = true
+            if rule.takes=='carry' then
+              T.carry(s, f.id, tid); r.carried[tid] = {figure=f.id}; r.everCarried[tid] = true
+            else R.emit(r, {kind='tokenRemoved', token=tid, why='taken'}) end
+            s.tokens[tid].active = false
+            r.pendingFacts[#r.pendingFacts+1] = {on='tokenTaken', token=tid, kind=(r.hidden[tid] and r.hidden[tid].kind) or s.tokens[tid].kind,
+              colour=s.tokens[tid].colour, figure=f.id, side=f.side, round=round}
+          end
           if rule.options then optionRule = rule end
           if rule.effects then effectRule = rule end
-          if rule.test or rule.opens or rule.unlocks or rule.reveal or rule.destroys then spent = true end
+          if rule.test or rule.opens or rule.unlocks or rule.reveal or rule.destroys or rule.takes then spent = true end
           if (rule.reveal or r.hidden[tid]) and not revealed then revealed = true; R.revealToken(r, tid, f.side, round) end
         end
       end

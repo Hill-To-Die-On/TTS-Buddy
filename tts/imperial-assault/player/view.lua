@@ -60,6 +60,16 @@ local function goalsFor(match, side)
       end
     end
     g.destroy = mine
+    -- and what its endings want an Imperial figure to interact with (The Source's captured officer)
+    g.interact = {}
+    for _,e in ipairs(m.endings) do
+      if e.winner=='imperial' and e.when then
+        walk(e.when, function(c)
+          local mt = c.match or {}
+          if c.on=='interacted' and (mt.side==nil or mt.side=='imperial') and (mt.target or mt.kind) then g.interact[mt.target or mt.kind] = true end
+        end)
+      end
+    end
   end
   return g
 end

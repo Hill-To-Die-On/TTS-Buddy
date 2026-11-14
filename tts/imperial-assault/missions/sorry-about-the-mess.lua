@@ -66,7 +66,7 @@ IAMissions['sorry-about-the-mess'] = {
     {id='old-friends', when={on='doorOpened', door='garage-door'},
       text='When the Garage door opens, Gerrin is found inside.',
       effects={
-        {kind='deploy', group='officerElite', named='gerrin', to={point='yellow'}, text='The reserved elite Imperial Officer, Gerrin, deploys at the yellow point.'},
+        {kind='deploy', group='officerElite', figure='gerrin', to={point='yellow'}, text='The reserved elite Imperial Officer, Gerrin, deploys at the yellow point.'},
         {kind='threat', amount={threatLevel=1}, text='The Imperial player gains threat equal to the threat level.'},
         {kind='optionalDeployment', at='red', text='The Imperial player may make an optional deployment at the red point.'},
         {kind='modify', figure='gerrin', mods={health={threatLevel=2}}, text='Gerrin gains health equal to twice the threat level.'},

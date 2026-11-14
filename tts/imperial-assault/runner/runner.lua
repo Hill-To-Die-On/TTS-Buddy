@@ -514,12 +514,37 @@ local function settle(r)
       if not ok then error('the runner could not settle a '..tostring(d.kind)..' decision: '..tostring(why), 0) end
     else
       R.popOrder(r)
+      R.fixTurn(r)
       R.hook(r, 'idle')
       if not R.decision(r) and r.seen>=#r.s.log and not (r.statusDue and #r.statusDue>0) then return end
     end
   end
 end
 R.settle = settle
+
+-- A figure defeated outside its side's activation (by an interrupt the mission gave, say) can leave the side whose turn
+-- it is with nothing ready: the turn passes as the tactics would pass it, and with nobody ready on either side the round
+-- ends (IATactics.nextTurn when the tactics export it; otherwise its status phase, step by step).
+function R.fixTurn(r)
+  local s = r.s
+  if s.active or s.pending or s.stalled or s.phase~='activation' then return end
+  if T.hasReady(s, s.turn) then return end
+  if T.nextTurn then T.nextTurn(s) return end
+  local other = T.opposite(s.turn)
+  if T.hasReady(s, other) then s.turn = other return end
+  local anyone = false
+  for _,gid in ipairs(s.groupOrder) do
+    for _,fid in ipairs(s.groups[gid].figures) do if s.figures[fid].alive then anyone = true end end
+  end
+  if not anyone then return end
+  s.phase = 'status'
+  s.log[#s.log+1] = {event='roundEnd', round=s.round}
+  if s.threatLevel and s.mode~='skirmish' then s.threat = math.min(20, (s.threat or 0)+s.threatLevel) end
+  for _,gid in ipairs(s.groupOrder) do s.groups[gid].used = 0 end
+  for k in pairs(s.exhausted or {}) do if k:sub(1, 9)=='imperial:' then s.exhausted[k] = nil end end
+  if T.openWindow and T.openWindow(s, 'endOfRound', {sides={'imperial', 'rebel'}}) then return end
+  T.endOfRoundAbilities(s)
+end
 
 -- The one answer a decision allows, or nil when there is a real choice.
 function R.onlyAnswer(r, d)

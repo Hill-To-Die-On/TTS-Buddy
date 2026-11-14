@@ -87,7 +87,7 @@ M.EFFECTS = {
 M.RULES = {
   attackable = {'target', 'health'},          -- an object Rebel (or other) figures may attack: target, by, health, defence, block, blockNextTo, defencePer
   locked = {'to'},                            -- doors locked: doors ('all' or a list), to ('rebel', 'imperial', 'all'), except (a figure, or {carrier=token})
-  interact = {'target'},                      -- what a figure may interact with: target, by, test={attributes, successes, modifier}, actions, carrying, opens, unlocks, destroys, reveal, unless, effects, options
+  interact = {'target'},                      -- what a figure may interact with: target, by, test={attributes, successes, modifier}, actions, carrying, opens, unlocks, destroys, reveal, takes, unless, effects, options
   carry = {'tokens'},                         -- tokens a figure may pick up: tokens (ids, kind or colour), by, dropOnDefeat, penalty
   escape = {'via'},                           -- figures that may leave the map: via (a point id or 'entrance'), by, carrying, unless
   incapacitate = {'who'},                     -- withdrawing (or defeat) leaves the figure incapacitated: who, actions

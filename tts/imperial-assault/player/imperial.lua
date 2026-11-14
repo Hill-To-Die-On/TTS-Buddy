@@ -353,7 +353,11 @@ local function chooseAction(c, legal)
     elseif o.type=='recover' then
       v = posValue(c, f, f.x, f.y, a.actions>1)+(o.condition=='stunned' and set.stun or set.bleed)
     elseif o.type=='interact' then
-      v = -900 -- the Empire's tokens and doors are the mission's business; nothing here asks for them yet
+      -- what the Empire's own ending wants interacted with (a mission action on a figure, or a token); nothing else
+      local want = (c.view.goals or {}).interact or {}
+      local tk = s.tokens[o.target]
+      if want[o.target] or (tk and want[tk.kind]) then v = posValue(c, f, f.x, f.y, false)+50
+      else v = -900 end
     elseif o.type~='move' and o.type~='spend' then
       v = -1000
     end

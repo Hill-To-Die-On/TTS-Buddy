@@ -259,7 +259,10 @@ local function contextFor(s, view, set)
   end
   -- Hints (tests only, IAMatch hints=true): places and figures the mission's hidden events and endings name.
   for _,h in ipairs(view.hints or {}) do
-    if h.squares and #h.squares>0 then c.goals[#c.goals+1] = {kind='stand', squares=h.squares} end
+    if h.squares and #h.squares>0 then
+      if h.by then c.goals[#c.goals+1] = {kind='interact', squares=h.squares, by=h.by, target=h.target}
+      else c.goals[#c.goals+1] = {kind='stand', squares=h.squares} end
+    end
     if h.hunt then c.hunt[#c.hunt+1] = h.hunt end
   end
   -- Which objective each person's hero is nearest: the Buddy shares out the others.
