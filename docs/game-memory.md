@@ -87,7 +87,7 @@ Built on 11 November 2026 (`src/game-memory.js`, `src/game-packs.js`, `src/learn
 
 **History.** Each game's history now goes to `history.jsonl` in its folder. The old `tts-buddy-history.jsonl` is left in place and still read, and Buddy mentions it once at start-up.
 
-**Tuned settings.** The rules-based Flamme Rouge player's numbers are now settings: how far out each rider starts its run-in, which cards it holds back until then, and which rider it places and draws for first. `node test/bench/fr-tune.mjs` tries changes in the rules engine, keeping one only if it wins more often and the lower end of its 95% interval is above 50%. A kept result must win again on separate seeds before it is saved. Buddy loads the saved settings at start-up and says in one line which settings it is using and where they came from.
+**Tuned settings.** The rules-based Flamme Rouge player's numbers are now settings: how far out each rider starts its run-in, which cards it holds back until then, and which rider it places and draws for first. `node test/bench/fr-tune.mjs` tries changes in the rules engine, keeping one only if it wins more often and the lower end of its 95% interval is above 50%. A kept result must win again on separate seeds before it is saved. Buddy loads the saved settings at start-up and says in one line which settings it is using and where they came from. An optional `plan` setting (`true` or `false`, off when missing) turns on [the planned player](flamme-rouge.md#buddys-strategy-the-planned-player), whose run-in comes from the cards left. The tuner leaves it out.
 
 The first real tuning run, on the development PC, moved the Rouleur's run-in from 14 squares out to 30 and the Sprinteur's from 18 to 34. Checked on a third set of 1,000 races:
 

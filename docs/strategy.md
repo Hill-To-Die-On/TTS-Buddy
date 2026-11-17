@@ -1,6 +1,6 @@
 # Strategy: plans, roles, teamwork and reading the opponent
 
-Written 17 November 2026. A design and a phased plan; nothing in it is built yet. Asked for by Joel on 2026-11-17, after both Rebel Buddies in an all-Buddy run of Target of Opportunity spent six rounds trading shots with Stormtroopers and never went for the data core, the only way the Rebels could win.
+Written 17 November 2026. A design and a phased plan. Built so far: the shared core (S1, `tts/strategy/`, on toy games), the IA role profiles (S2) and the IA situation and objective graphs (S3, `tts/imperial-assault/strategy/`), with the differences from this design listed at the end of section 1.3; the Flamme Rouge adapter (S9), with its differences at the end of section 1.4. Asked for by Joel on 2026-11-17, after both Rebel Buddies in an all-Buddy run of Target of Opportunity spent six rounds trading shots with Stormtroopers and never went for the data core, the only way the Rebels could win.
 
 Joel wants Buddy to play with real depth in every game:
 - play the tactics that suit the piece it is moving;
@@ -116,6 +116,27 @@ Three layers. The bottom one exists; the middle one is new; the top one widens w
 - **Explanation parts.** Every plan carries structured reasons (goal, step, who does what and why, the clock, the main risk) that the explain layer turns into words.
 - **Opponent model store** (section 5): reads from the current public state, tendencies from memory, both given to the evaluation as bounded adjustments.
 
+**As built in S1 (17 November 2026).** The core is `tts/strategy/core.lua` and `explain.lua`; the full contract is in `core.lua`'s header and [its README](../tts/strategy/README.md). Where it differs from 1.1 to 1.3:
+- **`rate` gives three numbers and takes a fourth argument:** `rate(piece, objective, situation, from)` returns progress per activation once there, the activations to get there (from where the piece stands, or from objective `from` when it moves on along the plan), and the expected loss per round while there. Travel and risk had no call of their own in 1.2.
+- **A new optional call, `cover(piece, task, situation)`,** gives a support task's share of its target's risk and the supporter's own risk. It is how a `screen` lowers risk.
+- **Enablers are fields on the objective:** `enables = {{objective, add, factor}}`. Once an enabler is done inside a plan, the named objective's combined rate is multiplied by `factor` and gains `add` a round (freed allies working the door). An enabler already done before the plan is the adapter's to reflect in its rates and pieces (the freed Saboteurs become pieces).
+- **Templates** are `{id, name, goal, with, steps, support}`: the steps are the goal and all it needs, with the enablers in `with` first; `support` lists the non-objective tasks a piece may take.
+- **The plan** also carries `tasks` (each piece's task in piece order, with `because`), `score`, `risk` and `fixed` (tasks teammates have stated). `madeAt` is a revision number, `expect.finish` is in rounds from now (`math.huge` if not within the horizon), and the explanation parts are `plan.why`.
+- **`switchMargin`** is a share of the current plan's score, of at least 1 point (default 0.1, so a 3% better plan stays out).
+- **An intent's `because`** is a short code (`bottleneck`, `best`, `helps`, `fixed`, `support`, `reserve`) that `explain.lua` words, so it stays a few bytes when it crosses to the table (section 9).
+- **A stated intent** arrives as a trigger `{kind='intent', piece, task, target}` and fixes that piece's task until freed; one the current plan contradicts breaks it.
+
+**As built in S3 (17 November 2026), the IA adapter's reading half.** `tts/imperial-assault/strategy/situation.lua` (`IASituation`); the contract is its header and [the IA strategy README](../tts/imperial-assault/strategy/README.md). Where it differs from 1.2 and section 4:
+- **One adapter per side**, `IASituation.adapter(side)`. The Rebels' reads `IAView.rebel(...)`. The Imperial view (`IAView.of`) holds no board or endings, so the Empire's reads `IASituation.imperialView(match)`: that view, with `hidden`, plus copies of the board, the mission's endings (the hidden ones marked) and its rules.
+- **Pieces are groups** (a hero, an ally group, an Imperial group), so the Empire plans in groups and the search stays small.
+- **Objective ids are `kind:target`** (`interact:terminal`, `open:cell-door`, `destroy:archive-door`, `destroy:data-core`), with kinds for each way the Core missions are won, plus `protect` (an Imperial guard, an enabler on holding the clock) and `all` (a count of others). Every step on an ending's chain is worth a tenth of the ending, so progress counts before the ending is in reach.
+- **Doors are steps.** Distances count every door open, and an objective behind closed doors needs the last door on its way; how each door opens is read from the rules.
+- **Freed allies are an enabler on the door that frees them:** neutral figures of the side's own units behind a closed door, named by a public rule, add their rate to every objective they can work on once the door opens.
+- **Chains and reachability** are on `features.chains`; a step the public rules don't explain is guessed and marked `assumed`.
+- **Hold the clock** is an objective every Imperial group can work on at a rate that runs it out by the round limit, so more groups holding means a surer hold; guards raise it by `protectFactor`. S5 tunes this.
+- **The GM's part** is only what the Imperial view already holds (`features.gm`: reserved groups, unrevealed events, the hand, threat, open points); the timeline is S5b's.
+- **`steer` is a stub** (0) until S4; `observe` keeps public facts for S6.
+
 ### 1.4 How each game fits
 
 **Imperial Assault** is the full example (sections 2 to 4 and the notes). Both sides plan: the Rebels over objective chains with a hard round limit, the Empire over holding that clock and its own endings.
@@ -128,6 +149,15 @@ Three layers. The bottom one exists; the middle one is new; the top one widens w
 - **Evaluation:** the chance that the seat's best rider crosses first, estimated with short rollouts on the existing rules engine (`test/bench/fr-bench-engine.lua` shows it is cheap) against the opponent model.
 - **Opponent model:** positions, cards revealed each round and exhaustion taken are public. Tendencies: when this person starts sprinting, whether they follow a breakaway.
 - **Clock:** squares to the line against the cards left; re-planned every round after the reveal.
+
+**As built in S9 (17 November 2026).** The adapter and planner are `tts/flamme-rouge/strategy.lua` (`FRStrategy`), run on the Node side by `src/fr-strategy.js` (one Fengari state per seat) and wired into the floor in `src/flamme-rouge.js` behind the optional `plan` setting, off unless set. Details, results and limits are in [the Flamme Rouge notes](flamme-rouge.md#buddys-strategy-the-planned-player). Where it differs from the design above and from the core's contract:
+- **The core's plan search and event simulation aren't used.** Two riders and three templates fix each template's roles, so there is nothing to assign, and the core's margin curve can't see slipstream or exhaustion. The adapter supplies `pieces`, `objectives`, `features`, `clock`, `templates`, `steer`, `observe` and `explain` (there is no `rate` or `cover`); `StrategyCore.situation`, `intents` and `steer` are used as they are. Each template is scored instead by rollouts: its chance that the seat's best rider crosses first.
+- **A template is an energy schedule:** for each rider, the value it holds back (its top card) and the run-in, which is the held cards' total plus `alpha` squares a held card (a held card isn't always in hand when it is wanted). Sit in and sprint: `alpha` 3 for both. Protect the Sprinteur: the Rouleur 6 (it spends first and sets the pace), the Sprinteur 2 and follows (it picks the card that lands it right behind its teammate). Breakaway: the Rouleur plays its biggest card every round, the Sprinteur follows. With the full decks this gives 30 and 36 squares, close to the tuned rules player's 30 and 34, and it shrinks as the held cards are spent or recycled. Once a run-in starts it stays started.
+- **Rollouts use a lean copy of the engine's round** (`FRStrategy.simRound`), because the engine's own round costs about 0.35 ms in Fengari, so a rollout to the line would cost about 5 ms. The test checks it against `FR.resolveRound` on 3,000 random rounds, climbs, descents, crossings and slipstreams included. The preview uses the engine itself.
+- **The opponent model** is sit in and sprint, worked out from the other team's cards still to come: their decks, plus the exhaustion cards they took, less the cards they revealed. All of that is public. Their order is shuffled in each rollout, so their hand and deck order are never needed, and the view doesn't hold them anyway. Tendencies (section 5) aren't modelled.
+- **The seat's own draw pile** is worked out from its memory of the cards it revealed. With a round missing from that memory, it is fitted to the count the view gives, dropping the lowest cards first.
+- **Plans switch** only when another template's chance is `switchMargin` (0.1) better as a share. The plan's `score` is the chance in percent, so the core's "of at least 1" floor is one percentage point.
+- **The steer term** for a card is 100 times its chance from the rollouts (one point a percentage point), plus 1 times the intent's weight if the schedule picks it. The floor adds a point for its own pick, made with the plan's run-in and hold-back instead of the fixed `runIn` and `holdFrom`.
 
 **Horrified: co-op threat juggling and the item economy.**
 - **Pieces:** the Buddy heroes, with their action counts, special abilities, Perks and the items they hold. Every seat is a teammate and everything is public, so one team plan covers every Buddy hero, and proposes to the people.

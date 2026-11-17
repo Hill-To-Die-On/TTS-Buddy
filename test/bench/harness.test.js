@@ -137,3 +137,18 @@ test('the biggest-card reference player plays its biggest card and otherwise fol
   const draws = validateView({ ...base, legalActions: [{ id: '3:draw:S', type: 'draw', rider: 'S' }, { id: '3:draw:R', type: 'draw', rider: 'R' }] });
   assert.equal(await player.choose(draws), '3:draw:R');
 });
+
+test('the paired verdict counts only seeds won twice by one player', { skip }, async () => {
+  const { paired } = await load();
+  const race = (seed, subjectWon) => ({ seed, subjectWon });
+  const results = [];
+  for (let seed = 1; seed <= 30; seed++) results.push(race(seed, true), race(seed, seed > 25 ? false : true));
+  for (let seed = 31; seed <= 40; seed++) results.push(race(seed, seed % 2 === 0), race(seed, seed % 2 === 1));
+  for (let seed = 41; seed <= 44; seed++) results.push(race(seed, false), race(seed, false));
+  const v = paired(results);
+  assert.equal(v.swept, 25); assert.equal(v.split, 15); assert.equal(v.lost, 4); assert.equal(v.decisive, 29);
+  assert.ok(v.interval95[0] > 0.5 && v.keep, 'won 25 of 29 decisive seeds');
+  assert.equal(v.races, 88); assert.equal(v.wins, 55 + 10);
+  assert.equal(paired([race(1, true), race(1, false), race(2, true), race(2, false)]).keep, false, 'splits alone decide nothing');
+  assert.equal(paired([race(1, true)]).decisive, 0, 'a seed raced once is not a pair');
+});

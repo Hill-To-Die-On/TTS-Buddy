@@ -22,10 +22,12 @@ writeFileSync(iaBundle, agentBundle(iaManifest.files.map(file => readFileSync(fi
 
 const suites = [
   ['test/rules.lua', 'Rule preview checks passed'],
+  ['test/strategy-core.lua', 'Strategy core tests passed', JSON.parse(readFileSync('tts/strategy/files.json', 'utf8'))],
   ['test/table.lua', 'Signal Run tutorial table tests passed'],
   ['test/presentation.lua', 'Physical marker presentation tests passed'],
   ['test/tutorial.lua', 'Flamme Rouge tutorial tests passed'],
   ['test/flamme-rouge.lua', '20 seeded Flamme Rouge races passed'],
+  ['test/fr-strategy.lua', 'Flamme Rouge strategy tests passed', JSON.parse(readFileSync('tts/flamme-rouge/strategy-files.json', 'utf8'))],
   ['test/workshop.lua', 'Workshop geometry tests passed'],
   ['test/workshop-chat.lua', 'Workshop chat tests passed'],
   ['test/flamme-rouge-table.lua', 'Workshop seat and spot tests passed'],
@@ -47,6 +49,8 @@ const suites = [
   ['test/ia-tactics-classes.lua', 'Imperial Assault class card tests passed'],
   ['test/ia-tactics-mission-rules.lua', 'Imperial Assault mission rules tests passed'],
   ['test/ia-units.lua', 'Imperial Assault unit card tests passed'],
+  ['test/ia-roles.lua', 'Imperial Assault role profiles tests passed'],
+  ['test/ia-situation.lua', 'Imperial Assault situation tests passed'],
   ['test/ia-mission-format.lua', 'Imperial Assault mission format tests passed'],
   ['test/ia-mission-hidden-endings.lua', 'Imperial Assault hidden ending tests passed'],
   ['test/ia-missions.lua', 'Imperial Assault mission tests passed'],

@@ -1,4 +1,5 @@
 import { defaultResources } from './resources.js';
+import { FlammeRougePlanner } from './fr-strategy.js';
 
 // What Flamme Rouge needs from the PC once its Workshop table is loaded (docs/resource-awareness.md, decision 8).
 export const flammeRougeResources = Object.freeze({ ...defaultResources });
@@ -139,6 +140,8 @@ export function validateView(view) {
 // - runIn: how many squares from crossing the line each rider starts spending its biggest card.
 // - holdFrom: before the run-in, cards of this value or more are held back (the "highest below 7" rule).
 // - placeFirst, drawFirst: which rider takes the frontmost start square, and which is drawn for first.
+// - plan (optional, off unless true): the planned player (docs/strategy.md, section 1.4) steers the card choices. Its
+//   run-in and hold-back come from the plan, worked out from the cards left, instead of runIn and holdFrom.
 export const defaultFlammeRougeSettings = Object.freeze({
   runIn: Object.freeze({ R: 14, S: 18 }),
   holdFrom: Object.freeze({ R: 7, S: 7 }),
@@ -160,7 +163,8 @@ export function checkFlammeRougeSettings(value) {
   const runIn = pair('runIn');
   const holdFrom = pair('holdFrom');
   if (!runIn || !holdFrom || !kinds.includes(value.placeFirst) || !kinds.includes(value.drawFirst)) return null;
-  return Object.freeze({ runIn, holdFrom, placeFirst: value.placeFirst, drawFirst: value.drawFirst });
+  if (value.plan !== undefined && typeof value.plan !== 'boolean') return null;
+  return Object.freeze({ runIn, holdFrom, placeFirst: value.placeFirst, drawFirst: value.drawFirst, ...(value.plan !== undefined && { plan: value.plan }) });
 }
 
 // One plain phrase for the start-up line and the tuner.
@@ -170,27 +174,31 @@ export function describeFlammeRougeSettings(settings) {
   const first = settings.placeFirst === settings.drawFirst
     ? `the ${kindNames[settings.placeFirst]} placed and drawn for first`
     : `the ${kindNames[settings.placeFirst]} placed first and the ${kindNames[settings.drawFirst]} drawn for first`;
-  return `run-in from ${settings.runIn.R} squares out for the Rouleur and ${settings.runIn.S} for the Sprinteur, ${holding} until then, ${first}`;
+  const described = `run-in from ${settings.runIn.R} squares out for the Rouleur and ${settings.runIn.S} for the Sprinteur, ${holding} until then, ${first}`;
+  return settings.plan === true ? `the planned player, with its run-in worked out from the cards left; otherwise ${described}` : described;
 }
 
 const position = (view, id) => view.riders.find(rider => rider.id === id)?.pos ?? 0;
 const squaresToCross = (view, kind) => view.track.finishLine + 1 - position(view, 'buddy-' + kind);
 
-function chooseCard(view, options, settings) {
+// runIn and holdFrom are this rider's: the settings' fixed numbers, or the plan's from the cards left.
+function chooseCard(view, options, { runIn, holdFrom }) {
   const kind = options[0].rider;
   const lowest = list => list.reduce((best, option) => option.card < best.card ? option : best);
   const highest = list => list.reduce((best, option) => option.card > best.card ? option : best);
   const top = highest(options);
   const toCross = squaresToCross(view, kind);
-  if (top.card >= toCross || toCross <= settings.runIn[kind]) return top;
-  const small = options.filter(option => option.card < settings.holdFrom[kind]);
+  if (top.card >= toCross || toCross <= runIn) return top;
+  const small = options.filter(option => option.card < holdFrom);
   return small.length ? highest(small) : lowest(options);
 }
+const fixedNumbers = (settings, kind) => ({ runIn: settings.runIn[kind], holdFrom: settings.holdFrom[kind] });
 
 // Deterministic and sensible: the frontmost free start squares, one rider first; draws for one rider first;
 // big cards kept for the run-in; the biggest card once it crosses the line. The numbers come from its settings.
 // It only ever returns the ID of one of the offered actions.
 export function chooseRulesBased(view, settings = defaultFlammeRougeSettings) {
+  if (settings.plan === true) return choosePlanned(view, settings);
   const actions = view.legalActions;
   if (!actions.length) throw Error('No legal action');
   const order = first => rider => rider === first ? 0 : 1;
@@ -205,7 +213,40 @@ export function chooseRulesBased(view, settings = defaultFlammeRougeSettings) {
     return [...draws].sort((a, b) => rank(a.rider) - rank(b.rider))[0].id;
   }
   const commits = actions.filter(action => action.type === 'commit');
-  return commits.length ? chooseCard(view, commits, settings).id : actions[0].id;
+  return commits.length ? chooseCard(view, commits, fixedNumbers(settings, commits[0].rider)).id : actions[0].id;
+}
+
+// The planned player (docs/strategy.md, section 1.4; phase S9). Plans steer; the floor chooses: placement and draws
+// are the rules-based Buddy's, and for a card the floor scores each offered card as the rules-based Buddy would (a
+// point for its pick), with the run-in and hold-back from the plan's energy schedule instead of fixed numbers, and adds
+// the plan's steer term for that card (its chance of winning from the planner's rollouts, and a bonus if the schedule
+// picks it). The planner sees only this validated view. If it fails, the rules-based choice stands.
+let sharedPlanner = null;
+export function choosePlanned(view, settings = defaultFlammeRougeSettings, planner = null) {
+  const plain = { ...settings, plan: false };
+  const commits = view.legalActions.filter(action => action.type === 'commit');
+  if (!commits.length) return chooseRulesBased(view, plain);
+  let advice = null;
+  try {
+    planner ??= sharedPlanner ??= new FlammeRougePlanner();
+    advice = planner.advise(view);
+  } catch {
+    return chooseRulesBased(view, plain);
+  }
+  const kind = commits[0].rider;
+  const schedule = advice?.plan?.schedule?.[kind];
+  if (!schedule) return chooseRulesBased(view, plain);
+  // A run-in the plan leaves open (null) means the biggest card every round: a breakaway.
+  const numbers = { runIn: schedule.runIn ?? Infinity, holdFrom: schedule.hold };
+  const floorPick = chooseCard(view, commits, numbers);
+  const term = card => advice.cards.find(option => option.card === card)?.term ?? 0;
+  let best = null;
+  let bestScore = -Infinity;
+  for (const option of commits) {
+    const score = (option.id === floorPick.id ? 1 : 0) + term(option.card);
+    if (score > bestScore) { best = option; bestScore = score; }
+  }
+  return best.id;
 }
 
 const optionLetter = index => String.fromCharCode(65 + index);
