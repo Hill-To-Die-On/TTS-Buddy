@@ -17,8 +17,8 @@ import { RealImperialAssault } from './real-imperial-assault.mjs';
 const secrets = ['E-Web', 'reserve', 'picks one response', 'reseal', 'Every terminal now has 7', 'agendaHand', 'sideDeck'];
 const secretFree = (text, label) => { for (const secret of secrets) assert.ok(!text.includes(secret), `${label} gives away ${secret}: ${text.slice(0, 300)}`); };
 
-async function setup({ assign, seed = 4, failFirstAct = false, options = {}, pick = null, group = null, home = null } = {}) {
-  const real = await RealImperialAssault.create();
+async function setup({ assign, seed = 4, failFirstAct = false, options = {}, pick = null, group = null, home = null, table = {} } = {}) {
+  const real = await RealImperialAssault.create(table);
   const lines = [];
   const records = [];
   const sent = [];
@@ -218,6 +218,29 @@ test('the campaign: Buddy saves the play group\'s record and loads the next miss
   assert.ok(lines.some(l => l.startsWith('Red (Buddy, Gaarkhan): Gaarkhan takes') || l.startsWith('Red (Buddy, Gaarkhan) asks')), 'the Rebel Buddy said what and why for its hero, or asked first');
   for (const l of lines) secretFree(l, 'the Buddy window');
   assert.ok(!lines.some(l => /agenda/i.test(l)), 'the Empire\'s purchases stay secret');
+});
+
+// The mod's own campaign setup, through the session loop as it runs at the table: Buddy says each step, a Rebel Buddy
+// takes its hero, Black takes its class and builds its agenda deck, the person agrees the greens, and only then does
+// the seating (and start) come.
+test('Buddy guides the mod\'s own campaign setup and takes its part, before any start', async () => {
+  const run = await setup({ assign: { Blue: 'person', Red: 'buddy' }, table: { modSetup: 'choosing', unused: false } });
+  run.session.queue('options', { heroes: { Red: 'gaarkhan' }, campaign: { group: 'friday' } }, null);
+  for (let i = 0; i < 6; i++) await run.session.tick();
+  assert.ok(run.lines.some(l => l.startsWith('Setup: ')), run.lines.join('\n'));
+  assert.ok(!run.lines.some(l => /has not started yet/.test(l)), 'no seating or start before the setup is done');
+  assert.equal(run.real.eval("return tostring((IASetup.matAt(W.heroSheet['Gaarkhan'].pos)))"), 'Red', 'the Rebel Buddy put its hero on its organiser: ' + run.lines.join('\n'));
+  run.real.run("W.drag('Jyn Odan', 'Blue')");
+  for (let i = 0; i < 20 && !run.lines.some(l => /^Waiting for Blue to say yes or no/.test(l)); i++) await run.session.tick();
+  assert.ok(run.lines.some(l => /^Waiting for Blue to say yes or no/.test(l)), run.lines.join('\n'));
+  run.session.command('yes Blue');
+  for (let i = 0; i < 6; i++) await run.session.tick();
+  const pub = validateImperialAssaultPublic(run.real.public());
+  assert.equal(pub.phase, 'seating', pub.note);
+  assert.ok(run.lines.some(l => /has not started yet/.test(l)), 'now the seating line');
+  for (const set of ['Imperial Industry', 'Agents of the Empire', 'Retaliation']) {
+    for (const l of run.lines) assert.ok(!l.includes(set), `the Buddy window names an agenda set: ${l}`);
+  }
 });
 
 test('a mission\'s files are read for the table, and only Lua missions Buddy has', async () => {

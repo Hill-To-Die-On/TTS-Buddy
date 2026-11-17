@@ -1,7 +1,79 @@
 -- The Imperial Assault 3D table as the agent needs it, on the fake TTS (test/fake-tts.lua): the four objects the agent
--- checks for (Black's hand zone, the games master's fog of war, the Core Set bag, the dice tray), spawnObject for
+-- checks for (Black's hand zone, the games master's fog of war, the Imperial playmat, the dice tray), spawnObject for
 -- Buddy's own pieces (pawns, blocks, 3D text, its board of buttons), and the mod's tracker functions, which only
 -- answer the games master's colour, Black, as the mod's do. opts.bare leaves the mod's objects out.
+--
+-- opts.modSetup = 'menu', 'choosing' or 'done' adds the mod's own campaign setup, as surveyed live on 17 November 2026
+-- (positions measured there; names are the cards' printed names): the menu (78932d) with its expansion ticks or its
+-- help steps, the four Rebel organisers, the Core hero sheets and one an expansion adds, the Core Imperial class decks,
+-- the Core agenda sets and one more, the story decks and the red, green and grey side mission decks, and the mod's bag
+-- of hero class decks. With 'done' the menu is gone. opts.unused = false clears the laid-out hero sheets.
+local function decorateMade(obj)
+  obj.setName = function(n) obj.nickname = n; return true end
+  obj.setDescription = function(d) obj.description = d; return true end
+  obj.setLock = function(v) obj.locked = v; return true end
+  return obj
+end
+
+local function modSetup(W, opts)
+  local phase = opts.modSetup
+  if phase=='menu' then
+    local buttons = {}
+    for _,n in ipairs({'The Bespin Gambit', 'Return to Hoth', 'Jabbas Realm', 'Twin Shadows', 'Ally and Villain Packs', 'Heart of the Empire', 'Tyrants of Lothal', 'IACP'}) do
+      buttons[#buttons+1] = {label='[X] '..n}
+    end
+    buttons[#buttons+1] = {label='Use Which Expansions?'}
+    buttons[#buttons+1] = {label='Done'}
+    W.make{guid='78932d', type='Tile', nickname='Menu', pos={x=-2.2, y=2.2, z=2.5}, buttons=buttons, locked=true}
+    -- (before Done, nothing is laid out)
+  elseif phase=='choosing' then
+    local buttons = {{label='Friendly Help Menu'}}
+    for i=1,6 do buttons[#buttons+1] = {label='Step '..i}; buttons[#buttons+1] = {label='Done'} end
+    W.make{guid='78932d', type='Tile', nickname='Menu', pos={x=-2.2, y=2.2, z=2.5}, buttons=buttons, locked=true}
+  end
+  for colour,m in pairs(IASetup.MATS) do W.make{guid=m.guid, type='Model', nickname='Rebel '..colour, pos={x=m.x, y=-4.1, z=m.z}, locked=true} end
+  if phase=='menu' then return end
+  -- Hero sheets, in the mod's rows (z 10 and 1.5 for the Core six), and one from an expansion.
+  local heroes = {{'Gaarkhan', 17.5, 10}, {'Jyn Odan', 30, 10}, {'Mak Eshkarey', 42.5, 10}, {'Diala Passil', -45, 1.5},
+    {'Fenn Signis', -32.5, 1.5}, {'Gideon Argus', -20, 1.5}}
+  -- (the mod's z 27 row crosses the strip where Buddy's grid goes; Saska Teft lies at 7.5, 27 live)
+  if opts.unused~=false then heroes[#heroes+1] = {'Davith Elso', 7.5, 27} end
+  W.heroSheet = {}
+  for _,h in ipairs(heroes) do
+    local o = decorateMade(W.make{type='Tile', nickname=h[1], description=h[1]=='Davith Elso' and 'The Bespin Gambit' or 'The Core Set', pos={x=h[2], y=0.3, z=h[3]}})
+    W.heroSheet[h[1]] = o
+  end
+  local function deck(name, desc, x, z, cardNames, rotZ)
+    local ids = {}
+    for i=1,#cardNames do ids[i] = 900+i end
+    return decorateMade(W.make{type='Deck', nickname=name, description=desc, pos={x=x, y=0.3, z=z}, cards=ids, cardNames=cardNames, rot={x=0, y=180, z=rotZ or 0}})
+  end
+  local nine = {'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'}
+  W.classDeck = {mm=deck('Military Might', 'The Core Set', 30, -30, nine), ts=deck('Technological Superiority', 'The Core Set', 25, -30, nine),
+    st=deck('Subversive Tactics', 'The Core Set', 35, -30, nine)}
+  W.agendaDeck = {}
+  local sets = {{'Imperial Industry', 10, -14}, {'For the right price', 15, -14}, {'Agents of the Empire', 20, -14}, {'Imperial Discipline', 25, -14},
+    {'Imperial Security Bureau', 30, -14}, {'Lord Vader\'s Command', -35, -22}, {'Retaliation', -30, -22}}
+  for _,a in ipairs(sets) do W.agendaDeck[a[1]] = deck(a[1], 'The Core Set', a[2], a[3], {'1', '2', '3'}) end
+  W.storyDeck = deck('', 'Story Cards', 69.9, 2.3, {'Aftermath', 'A New Threat', 'Under Siege'})
+  deck('', 'Story Cards', 64.9, 2.3, {'Pieces of the Past', 'Hunted Down'})
+  local reds, greens = {}, {}
+  for _,sm in ipairs(IACampaignCards.core.sideMissions) do
+    if sm.deck=='red' then reds[#reds+1] = sm.name elseif sm.deck=='green' then greens[#greens+1] = sm.name end
+  end
+  reds[#reds+1] = 'Imperial Entanglements'
+  local greys = {}
+  for _,sm in ipairs(IACampaignCards.core.sideMissions) do if sm.deck=='grey' then greys[#greys+1] = sm.name end end
+  W.sideDeck = {red=deck('', 'Red Side Missions', 70, -4.8, reds), green=deck('', 'Green Side Missions', 70, -12.2, greens),
+    grey=deck('', 'Grey Side Missions', 69.9, -19.7, greys, 180)}
+  -- The mod's bag of hero class decks (a4c010), one deck per hero, named for it.
+  local contents = {}
+  for _,n in ipairs({'Gaarkhan', 'Jyn Odan', 'Mak Eshkarey', 'Diala Passil', 'Fenn Signis', 'Gideon Argus'}) do
+    contents[#contents+1] = {guid='cd-'..IASetup.norm(n), name=n, description='Class Deck', type='Tile'}
+  end
+  W.make{guid=IASetup.CLASS_BAG, type='Bag', nickname='Hero Class Decks', pos={x=-41.8, y=-2.7, z=3.2}, contents=contents}
+end
+
 function FakeTTS.imperialAssault(P, opts)
   opts = opts or {}
   opts.players = opts.players or {{color='Blue', host=true}}
@@ -9,8 +81,9 @@ function FakeTTS.imperialAssault(P, opts)
   if not opts.bare then
     W.make{guid=P.seats.Black.hand, type='Scripting', name='HandTrigger', pos={x=-28.48, y=3, z=-102.19}}
     W.make{guid=P.gmArea.fog, type='Scripting', name='FogOfWarTrigger', pos={x=35.36, y=3, z=-70.61}}
-    W.make{guid=P.campaignBags[1].guid, type='Bag', name='Custom_Model_Bag', pos={x=60, y=1, z=-60}, contents={}}
+    W.make{guid=IASetup.IMPERIAL.guid, type='Model', nickname='Imperial Playmat', pos={x=3.7, y=-4.1, z=-73.1}, locked=true}
     W.make{guid=P.pieces.diceTray, type='Tile', name='Custom_Tile', pos={x=40, y=1, z=-40}, locked=true}
+    if opts.modSetup then modSetup(W, opts) end
   end
   W.mod = {threat=0, round=1, level=2, calls={}}
   W.spawned = {}
@@ -28,6 +101,9 @@ function FakeTTS.imperialAssault(P, opts)
   end
   function W.installIA()
     W.install()
+    -- A deck made by group() is named and described like any other object.
+    local plainGroup = group
+    group = function(list) local out = plainGroup(list); for _,o in ipairs(out) do decorateMade(o) end return out end
     spawnObject = function(spec)
       local obj = decorate(W.make{type=spec.type, pos=spec.position, rot=spec.rotation})
       W.spawned[#W.spawned+1] = obj
@@ -50,6 +126,11 @@ function FakeTTS.imperialAssault(P, opts)
   -- Pieces Buddy spawned, by name.
   function W.named(name)
     for _,o in ipairs(W.objects) do if o.nickname==name then return o end end
+  end
+  -- A person drags a hero sheet onto a seat's organiser.
+  function W.drag(name, colour)
+    local m = IASetup.MATS[colour]
+    W.heroSheet[name].pos = {x=m.x-8, y=0.3, z=m.z}
   end
   return W
 end

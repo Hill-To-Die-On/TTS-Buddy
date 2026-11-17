@@ -228,7 +228,7 @@ export class MultiSeatSession {
           this.log('Say person, buddy or empty, for example seat Blue buddy.');
           return;
         }
-        if (this.view && this.view.phase !== 'seating') {
+        if (this.view && this.view.phase !== 'seating' && this.view.phase !== 'setup') {
           this.log('Seats are fixed once the game has started. Use takeover or release to swap a Buddy seat with the person at the computer.');
           return;
         }
@@ -350,7 +350,7 @@ export class MultiSeatSession {
     const seats = this.view?.seats;
     if (!seats?.length) return ['Buddy has not seen the seats yet.'];
     return section('Seats', seats.map(seat => {
-      const role = this.view.phase === 'seating' && this.assign[seat.colour] ? this.assign[seat.colour] : seat.controller;
+      const role = (this.view.phase === 'seating' || this.view.phase === 'setup') && this.assign[seat.colour] ? this.assign[seat.colour] : seat.controller;
       const who = role === 'buddy' ? 'Buddy' : role;
       return `${seat.colour}: ${who}${role !== 'empty' && seat.hero ? ` (${this.adapter.heroName(seat.hero)})` : ''}`;
     }));
@@ -374,14 +374,14 @@ export class MultiSeatSession {
         // "Started; these remembered Item numbers were not used: Rifle (no such Item)."
         const detail = reasonText(reply).slice(2).replace(/^Started;\s*/i, '').replace(/^these remembered Item numbers were not used:\s*/i, '').replace(/\.$/, '');
         this.log(`The table accepted start, but could not use these remembered Item numbers: ${detail}.`);
-      } else if (reply.ok && reply.result === 'applied') this.log(`The table accepted ${item.label}${about}.`);
+      } else if (reply.ok && reply.result === 'applied') { if (item.label) this.log(`The table accepted ${item.label}${about}.`); }
       else this.log(`The table turned down ${item.label}${about}${reasonText(reply)}.`);
     }
   }
 
   // Seats chosen at start-up or in the Buddy window go to the table before the game starts.
   async sendSeats() {
-    if (!this.assignPending || this.view?.phase !== 'seating') return;
+    if (!this.assignPending || (this.view?.phase !== 'seating' && this.view?.phase !== 'setup')) return;
     const reply = await this.exchange({ op: 'seats', assign: this.assign });
     if (!reply) return;
     this.assignPending = false;
@@ -513,7 +513,9 @@ export class MultiSeatSession {
   // The table stays busy through a guided game's Monster Phase previews, but a Buddy seat can still move on from one.
   canAct(view) {
     // Imperial Assault's stage between missions is played through the same loop as a mission.
-    return this.mode === 'running' && view.status === 'running' && (!view.busy || Boolean(view.guide)) && (view.phase === 'playing' || view.phase === 'campaign');
+    // So is the mod's own campaign setup before it (Black's class and agenda, a Rebel Buddy's hero, the greens).
+    return this.mode === 'running' && view.status === 'running' && (!view.busy || Boolean(view.guide)) &&
+      (view.phase === 'playing' || view.phase === 'campaign' || view.phase === 'setup');
   }
 
   // Buddy's note for the tutorial step or guided pause on screen, once each. The reading time at a Buddy seat's pause
@@ -562,6 +564,8 @@ export class MultiSeatSession {
       }
       return;
     }
+    // The mod's own setup (Imperial Assault): each new step the table names, once.
+    if (view.phase === 'setup' && view.note) this.once(`setup:${view.matchId}:${view.note}`, view.note);
     // After a game, a question between missions (Imperial Assault's campaign) waits for a person.
     if (view.phase === 'finished') for (const wait of view.waitingFor) if (wait.kind === 'campaign') this.tellPerson(view, wait.seat, 'campaign');
     if (!this.canAct(view)) return;
@@ -571,12 +575,26 @@ export class MultiSeatSession {
     const controllerOf = colour => view.seats.find(entry => entry.colour === colour)?.controller;
     // People hear what they're waited for first; that needs no request to the table.
     for (const wait of waits) if (controllerOf(wait.seat) === 'person') this.tellPerson(view, wait.seat, wait.kind);
+    // No board on the table during the mod's setup, so a person's setup choice is listed here, numbered.
+    if (view.phase === 'setup') {
+      for (const wait of waits) if (controllerOf(wait.seat) === 'person' && wait.kind === 'decision') await this.listChoices(view, wait.seat);
+    }
     for (const wait of waits) {
       const seat = view.seats.find(entry => entry.colour === wait.seat);
       if (!seat || seat.controller !== 'buddy' || wait.kind === 'learn') continue;
       const acted = await this.serve(seat.colour, wait, view);
       if (acted || this.mode !== 'running' || this.lost) return;
     }
+  }
+
+  // A person's choices, numbered for the answer command, once each revision.
+  async listChoices(view, colour) {
+    const key = `choices:${view.matchId}:${view.revision}:${colour}`;
+    if (this.said.has(key)) return;
+    const seen = await this.seatView(colour);
+    if (!seen?.legalActions?.length) return;
+    this.said.add(key);
+    say(this.log, section(`${colour}: type answer ${colour} and the number`, seen.legalActions.map((action, i) => `${i + 1}. ${action.label}`)));
   }
 
   // What a person is waited for, said once each time.

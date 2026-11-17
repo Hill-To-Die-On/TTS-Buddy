@@ -121,6 +121,23 @@ Started 12 November 2026.
   - With three heroes, the first Rebel seat is asked at setup which hero starts with the second activation token. At the end of each round the token's holder must give it to another hero; that is the tactics' own end-of-round window, a card choice for the holder's seat. The play's own end-of-round token question is gone. Before this, a Rebel decision with no seat left the table waiting for nobody, so a three-hero game would have stalled.
   - In a campaign each hero also brings its record's class cards and rewards (Rebel Elite's +3 health and the rest work as the tactics set them up).
   - The result goes to `IACampaign.applyResult` as the tracker gave it. Its effects are filtered by the campaign layer's own `IACampaign.CAMPAIGN_EFFECTS`; the agent's shorter list had dropped `forcedMission`, `rewardCard` and `winCampaign`. The tracker's counters go too, and a scored side mission may end with no winner (`none`, also accepted by Node).
+- **The mod's own campaign setup, 17 November 2026** (`agent/setup.lua`, `agent/setup-flow.lua`; tested offline on a fake of the surveyed table). The User found that Buddy joined before the mod's setup and then sat silent through it, as if the table were ready.
+  - **What the mod does** (read from the cached save and surveyed live, read only):
+    - Imperial Assault 3D opens with a "Use Which Expansions?" menu (object `78932d`). Its Done destroys every set's bag and lays out the chosen sets' cards: hero sheets in rows at z 27 to 1.5, the Imperial class decks at z -30, the agenda sets at z -6 to -22, and the story and red, green and grey side mission decks at x 55 to 70.
+    - The menu then becomes a six-step "Friendly Help Menu", whose own Done shuffles the decks and removes the menu.
+    - The Rebel organisers are the four coloured playmats at z 59 (Blue `336e97`, Red `639cc0`, Green `84301a`, Purple `04a641`). The Imperial playmat is `3a15c9` at z -73.
+  - **Buddy reads the phase from the table:** the expansion menu, the help menu, or neither. It never offers start and draws nothing (no grid, no board) until the setup is done, and it says each step once in the chat and the Buddy window.
+    - Before Done it recommends unticking all eight expansions for a Core campaign, says what each tick means, and lists what is ticked.
+    - The hero sheets on the organisers decide the Rebel seats and their heroes. `--seats` and `--heroes` are defaults, and a difference is said plainly. Buddy can join before the menu, mid-setup or after it.
+  - **Buddy takes its part through the mod's components:**
+    - A Rebel Buddy moves its hero sheet, and its class deck out of the mod's class deck bag, onto its organiser.
+    - Black takes an Imperial class (a lettered question; Military Might by default), and its deck goes face up onto the Imperial playmat, as the class is open information.
+    - Black builds its agenda deck from the six Core sets it knows, made one face-down deck. The Rules Reference doesn't list the chosen sets as open, and the deck may not be looked at, so the set names are never said or shown in a Rebel's view.
+    - The Rebels choose four green side missions, never two for one ally: a Rebel Buddy proposes and a person says yes or no, or a person picks from a numbered list.
+    - The campaign record is then started from the table (heroes, class, agenda sets, greens). Buddy deals the side mission deck face down from the record's own list: the red mission of each hero, the four greens, and four random greys nobody sees.
+    - Once the space for Buddy's grid and board is clear of laid-out cards (Buddy names any in the way), start lays out the story card from the Core story deck, then the grid.
+  - **The table check** now looks for the Imperial playmat, not the Core Set bag, which the mod's Done destroys. Before this, a Buddy joining after the expansion menu would have found the table "not matched".
+  - **Still to check live**, after telling the orchestrator: the moves themselves (a hero sheet, a class deck from the bag, the agenda deck built with `group`, the side deck dealt), and where the story card and side deck land.
 - **Still owed:**
   - offering those setup choices at the table, and trading items at mission setup;
   - the mod's tracker functions called as Black (not tried, at the orchestrator's request), and a live round with Buddy's Imperial bigger choices (the threat plan, a deployment), which round 1 didn't reach;

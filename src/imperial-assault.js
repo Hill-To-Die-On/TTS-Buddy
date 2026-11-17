@@ -18,11 +18,12 @@ export const imperialAssaultResources = Object.freeze({ ...defaultResources });
 
 const colours = new Set(['Black', 'Blue', 'Red', 'Green', 'Purple']);
 const controllers = new Set(['person', 'buddy', 'empty']);
-const phases = new Set(['seating', 'playing', 'campaign', 'finished']);
+// setup: the mod's own campaign setup is under way on the table (tts/imperial-assault/agent/setup.lua).
+const phases = new Set(['setup', 'seating', 'playing', 'campaign', 'finished']);
 const statuses = new Set(['running', 'paused']);
 const waitKinds = new Set(['turn', 'decision', 'campaign', 'consent']);
 const sides = new Set(['imperial', 'rebel']);
-const actionTypes = new Set(['activate', 'move', 'spend', 'strain', 'attack', 'interact', 'rest', 'recover', 'special',
+const actionTypes = new Set(['setup', 'activate', 'move', 'spend', 'strain', 'attack', 'interact', 'rest', 'recover', 'special',
   'surges', 'reroll', 'cleave', 'ordered', 'followAttack', 'endOfRound', 'end', 'decide', 'campaign', 'consent']);
 export const heroNames = { fenn: 'Fenn Signis', gaarkhan: 'Gaarkhan', diala: 'Diala Passil', jyn: 'Jyn Odan', mak: "Mak Eshka'rey", gideon: 'Gideon Argus' };
 export const imperialSeat = 'Black';

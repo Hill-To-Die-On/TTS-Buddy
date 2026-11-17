@@ -811,6 +811,9 @@ async function runImperialAssault({
     extraCommands: [['Imperial Assault', ['fact <destroyed|doorOpened> <id>', 'continue']]],
   });
   keeper.attach(session);
+  // What Buddy was started with goes to the table first: defaults and suggestions for the mod's own setup, where the
+  // heroes on the organisers have the last word (tts/imperial-assault/agent/setup-flow.lua).
+  session.queue('options', { ...(heroes && { heroes }), ...(options.campaign && { campaign: options.campaign }) }, null);
   setLine(line => {
     const text = line.trim();
     // stop ends the launcher and, through session.command, the table loop.

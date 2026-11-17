@@ -22,12 +22,13 @@ export class RealImperialAssault {
   }
 
   // players: who sits at the table in TTS (the host chooses the seats).
-  constructor({ players = [{ color: 'Blue', host: true }] } = {}) {
+  // modSetup and unused: the mod's own campaign setup on the fake table (test/fake-imperial-assault.lua).
+  constructor({ players = [{ color: 'Blue', host: true }], modSetup, unused } = {}) {
     this.L = lauxlib.luaL_newstate();
     lualib.luaL_openlibs(this.L);
     for (const file of ['test/fake-tts.lua', 'test/fake-imperial-assault.lua']) this.run(`dofile(${luaString(join(root, file).replaceAll('\\', '/'))})`);
     this.run(bundle);
-    this.run(`W = FakeTTS.imperialAssault(IAProfile, Workshop.json.decode(${luaString(JSON.stringify({ players }))}))
+    this.run(`W = FakeTTS.imperialAssault(IAProfile, Workshop.json.decode(${luaString(JSON.stringify({ players, ...(modSetup && { modSetup }), ...(unused === false && { unused }) }))}))
       W.installIA()
       TTSBuddy.imperialAssault = IAAgent.newState()`);
     this.calls = 0;

@@ -27,6 +27,8 @@
     "tts/imperial-assault/agent/play.lua",
     "tts/imperial-assault/agent/table.lua",
     "tts/imperial-assault/agent/stage.lua",
+    "tts/imperial-assault/agent/setup.lua",
+    "tts/imperial-assault/agent/setup-flow.lua",
     "tts/imperial-assault/agent/agent.lua",
     "tts/imperial-assault/agent/main.lua"
   ]

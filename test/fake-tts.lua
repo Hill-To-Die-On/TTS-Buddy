@@ -122,10 +122,13 @@ function FakeTTS.new(opts)
         elseif p.index then at = p.index+1 end
         if not at or not obj.cards[at] then error('no such card in this deck') end
         local id, guid = table.remove(obj.cards, at), table.remove(obj.cardGuids, at)
-        local card = W.make{guid=guid, type='Card', cardId=id, pos=p.position or obj.pos, rot=p.rotation or obj.rot}
+        -- A named card keeps its name out of the deck, and the deck's names stay in step with its cards.
+        local name = obj.cardNames and table.remove(obj.cardNames, at)
+        local card = W.make{guid=guid, type='Card', cardId=id, nickname=name, pos=p.position or obj.pos, rot=p.rotation or obj.rot}
         if #obj.cards==1 then
           -- As on the live table, the emptied deck is still listed until the next frame.
-          obj.remainder = W.make{guid=table.remove(obj.cardGuids, 1), type='Card', cardId=table.remove(obj.cards, 1), pos=obj.pos, rot=obj.rot}
+          local last = obj.cardNames and table.remove(obj.cardNames, 1)
+          obj.remainder = W.make{guid=table.remove(obj.cardGuids, 1), type='Card', cardId=table.remove(obj.cards, 1), nickname=last, pos=obj.pos, rot=obj.rot}
           W.dying[#W.dying+1] = obj
         end
         return card
