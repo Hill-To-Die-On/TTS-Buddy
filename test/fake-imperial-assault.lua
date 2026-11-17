@@ -92,6 +92,12 @@ function FakeTTS.imperialAssault(P, opts)
     W.make{guid=IASetup.IMPERIAL.guid, type='Model', nickname='Imperial Playmat', pos={x=3.7, y=-4.1, z=-73.1}, locked=true}
     W.make{guid=P.pieces.diceTray, type='Tile', name='Custom_Tile', pos={x=40, y=1, z=-40}, locked=true}
     if opts.modSetup then modSetup(W, opts) end
+    -- opts.filler: that many more of the mod's objects (cards, tokens, models) away from Buddy's areas, for the request
+    -- budget tests.
+    for i=1,(opts.filler or 0) do
+      local kind = ({'Card', 'Tile', 'Model'})[i%3+1]
+      W.make{type=kind, nickname='Filler '..i, description=i%2==0 and 'Supply Cards' or '', pos={x=100+(i%40)*3, y=1, z=-60+math.floor(i/40)*3}, cardId=kind=='Card' and i or nil}
+    end
   end
   W.mod = {threat=0, round=1, level=2, calls={}}
   W.spawned = {}

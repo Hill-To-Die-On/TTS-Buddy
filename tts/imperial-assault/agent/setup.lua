@@ -86,9 +86,64 @@ local function inAreas(p)
   for _,a in ipairs(S.AREAS) do if p.x>=a.x1 and p.x<=a.x2 and p.z>=a.z1 and p.z<=a.z2 then return true end end
 end
 
-function S.read(T, own)
+-- How often a full scan of the table comes round while the setup is under way, in seconds. Between scans only what can
+-- change is read: the hero sheets' positions (a person's drag), and the cached cards that stood in Buddy's areas.
+S.RESCAN = 20
+local function now(T) local ok, t = pcall(function() return T.now() end); return ok and tonumber(t) or 0 end
+
+-- The full scan: every object on the table, classified once by its name and description (and decks' contents read
+-- once). Seen live on 17 November 2026: doing this on every request pinned TTS at a core with every expansion laid
+-- out, as each request runs on TTS's main thread.
+local function scan(T, cache, own)
+  local n = names()
+  local items = {}
+  for _,obj in ipairs(T.objects()) do
+    local guid = T.guid(obj)
+    local name, desc = obj.getName(), obj.getDescription()
+    local deck = T.isDeck(obj)
+    local key = norm(name)
+    local it = nil
+    if SIDE[desc] then
+      local set = {}
+      for _,c in ipairs(contentNames(obj)) do set[norm(c.name)] = c.guid end
+      it = {kind='side', colour=SIDE[desc], names=set}
+    elseif desc=='Story Cards' then
+      local list = contentNames(obj)
+      local core = false
+      for _,c in ipairs(list) do if norm(c.name)=='aftermath' then core = true end end
+      it = {kind='story', names=list, core=core}
+    elseif desc=='Buddy: side mission deck' then it = {kind='sideDeck'}
+    elseif desc=='Buddy: agenda deck' then it = {kind='agendaDeck'}
+    elseif deck and n.hero[key] and desc=='Class Deck' then it = {kind='classDeck', id=n.hero[key]}
+    elseif not deck and n.hero[key] and desc~='Class Deck' and (SETS[desc] or S.matAt(T.position(obj))) then it = {kind='hero', id=n.hero[key]}
+    elseif deck and n.class[key] then it = {kind='class', id=n.class[key], imperial=S.onImperial(T.position(obj))}
+    elseif deck and n.set[key] then it = {kind='agenda', id=n.set[key], imperial=S.onImperial(T.position(obj)), count=T.count(obj)}
+    elseif not deck and SETS[desc] and string.match(obj.type or obj.tag or '', 'Tile') then it = {kind='unknown'}
+    end
+    -- Anything loose in Buddy's areas (the mod's laid-out cards) is watched between scans.
+    local watch = false
+    if not own[guid] then
+      local p = T.position(obj)
+      if inAreas(p) then
+        local locked = false
+        pcall(function() locked = obj.getLock() end)
+        watch = not locked
+      end
+    end
+    if it or watch then
+      it = it or {kind='other'}
+      it.guid, it.name, it.desc, it.watch = guid, name, desc, watch
+      items[#items+1] = it
+    end
+  end
+  cache.items, cache.at, cache.force = items, now(T), nil
+end
+
+-- A snapshot of the setup from the cache, scanning the table only when it must (see S.RESCAN). cache persists between
+-- requests (the agent keeps it in its state); own: Buddy's own objects' GUIDs.
+function S.read(T, own, cache)
   local snap = {phase='none', expansions={}, heroes={}, unknown={}, classes={}, agendas={}, story={}, side={}, onMat={},
-    loose={}, mats=false}
+    loose={}, mats=false, sideNames={}}
   for _,m in pairs(S.MATS) do if T.get(m.guid) then snap.mats = true end end
   local menu = T.get(S.MENU)
   if menu then
@@ -102,42 +157,36 @@ function S.read(T, own)
     end
   elseif snap.mats then snap.phase = 'done' end
   if snap.phase=='none' then return snap end
-  local n = names()
   own = own or {}
-  for _,obj in ipairs(T.objects()) do
-    local guid = T.guid(obj)
-    local name, desc = obj.getName(), obj.getDescription()
-    local p = T.position(obj)
-    local deck = T.isDeck(obj)
-    local key = norm(name)
-    if SIDE[desc] then snap.side[SIDE[desc]] = guid
-    elseif desc=='Story Cards' then
-      local list = contentNames(obj)
-      local core = false
-      for _,c in ipairs(list) do if norm(c.name)=='aftermath' then core = true end end
-      snap.story[#snap.story+1] = {guid=guid, names=list, core=core}
-    elseif desc=='Buddy: side mission deck' then snap.sideDeck = guid
-    elseif desc=='Buddy: agenda deck' then snap.agendaDeck = guid
-    elseif deck and n.hero[key] and desc=='Class Deck' then
-      snap.classDecks = snap.classDecks or {}
-      snap.classDecks[n.hero[key]] = {guid=guid, mat=S.matAt(p)}
-    elseif not deck and n.hero[key] and desc~='Class Deck' and (SETS[desc] or S.matAt(p)) then
-      local h = {id=n.hero[key], name=name, guid=guid, mat=S.matAt(p)}
-      snap.heroes[#snap.heroes+1] = h
-      if h.mat then snap.onMat[h.mat] = h.id end
-    elseif deck and n.class[key] then
-      snap.classes[#snap.classes+1] = {id=n.class[key], name=name, guid=guid, imperial=S.onImperial(p)}
-    elseif deck and n.set[key] then
-      snap.agendas[#snap.agendas+1] = {id=n.set[key], name=name, guid=guid, imperial=S.onImperial(p), count=T.count(obj)}
-    elseif not deck and SETS[desc] and string.match(obj.type or obj.tag or '', 'Tile') then
-      snap.unknown[#snap.unknown+1] = name
-      local mat = S.matAt(p)
-      if mat then snap.onMat[mat] = snap.onMat[mat] or ('unknown:'..name) end
-    end
-    if inAreas(p) and not own[guid] then
-      local locked = false
-      pcall(function() locked = obj.getLock() end)
-      if not locked then snap.loose[#snap.loose+1] = name~='' and name or desc end
+  cache = cache or {}
+  if not cache.items or cache.force or cache.phase~=snap.phase or now(T)-(cache.at or 0)>=S.RESCAN then
+    scan(T, cache, own)
+    cache.phase = snap.phase
+  end
+  for _,it in ipairs(cache.items) do
+    local obj = T.get(it.guid)
+    if not obj then cache.force = true -- gone (a deleted card, or merged into a deck): the next request scans again
+    else
+      local p = nil
+      if it.kind=='hero' or it.kind=='unknown' or it.kind=='classDeck' or (it.watch and not own[it.guid]) then p = T.position(obj) end
+      if it.kind=='hero' then
+        local h = {id=it.id, name=it.name, guid=it.guid, mat=S.matAt(p)}
+        snap.heroes[#snap.heroes+1] = h
+        if h.mat then snap.onMat[h.mat] = h.id end
+      elseif it.kind=='unknown' then
+        snap.unknown[#snap.unknown+1] = it.name
+        local mat = S.matAt(p)
+        if mat then snap.onMat[mat] = snap.onMat[mat] or ('unknown:'..it.name) end
+      elseif it.kind=='classDeck' then
+        snap.classDecks = snap.classDecks or {}
+        snap.classDecks[it.id] = {guid=it.guid, mat=S.matAt(p)}
+      elseif it.kind=='class' then snap.classes[#snap.classes+1] = {id=it.id, name=it.name, guid=it.guid, imperial=it.imperial}
+      elseif it.kind=='agenda' then snap.agendas[#snap.agendas+1] = {id=it.id, name=it.name, guid=it.guid, imperial=it.imperial, count=it.count}
+      elseif it.kind=='story' then snap.story[#snap.story+1] = {guid=it.guid, names=it.names, core=it.core}
+      elseif it.kind=='side' then snap.side[it.colour] = it.guid; snap.sideNames[it.colour] = it.names
+      elseif it.kind=='sideDeck' then snap.sideDeck = it.guid
+      elseif it.kind=='agendaDeck' then snap.agendaDeck = it.guid end
+      if it.watch and p and inAreas(p) and not own[it.guid] then snap.loose[#snap.loose+1] = it.name~='' and it.name or it.desc end
     end
   end
   table.sort(snap.heroes, function(a, b) return a.id<b.id end)
@@ -153,7 +202,10 @@ local function at(spot, dx, dz) return {x=spot.x+(dx or 0), y=S.Y, z=spot.z+(dz 
 -- A slot on a seat's organiser, from the organiser's own snap points: the world position (positionToWorld) and the
 -- rotation (the snap's plus the mat's). Without snap points it falls back to the slot's local position.
 local function vec3(v) if type(v)=='table' then return {x=v.x or v[1] or 0, y=v.y or v[2] or 0, z=v.z or v[3] or 0} end end
-function S.slot(T, colour, which)
+-- The organisers don't move (they are locked), so a slot is worked out once and kept in cache (the setup's cache).
+function S.slot(T, colour, which, cache)
+  local key = colour..':'..which
+  if cache and cache.slots and cache.slots[key] then return cache.slots[key].p, cache.slots[key].rotY end
   local m = S.MATS[colour]
   local mat = m and T.get(m.guid)
   local want = S.SLOTS[which]
@@ -173,7 +225,9 @@ function S.slot(T, colour, which)
   pcall(function() rotY = vec3(mat.getRotation()).y end)
   local srot = best and vec3(best.rotation)
   rotY = (rotY+(srot and srot.y or 0))%360
-  return {x=world.x, y=math.max(world.y, 0.2)+1.2, z=world.z}, rotY
+  local p = {x=world.x, y=math.max(world.y, 0.2)+1.2, z=world.z}
+  if cache then cache.slots = cache.slots or {}; cache.slots[key] = {p=p, rotY=rotY} end
+  return p, rotY
 end
 
 -- Is an object off its slot: more than a third of a unit away, or turned more than 5 degrees?
@@ -187,14 +241,14 @@ end
 -- Puts a seat's hero sheet (and, for Buddy's own seat, its class deck) into the organiser's slots when they are off
 -- them. A sheet anywhere on the organiser already counts as that seat's hero; this only tidies it. Anything being held
 -- or still moving is left alone. Returns true if it moved something.
-function S.seatHero(T, snap, colour, id, own)
+function S.seatHero(T, snap, colour, id, own, cache)
   local moved = false
   local h = find(snap.heroes, id)
   local sheet = h and T.get(h.guid)
-  local p, rotY = S.slot(T, colour, 'sheet')
+  local p, rotY = S.slot(T, colour, 'sheet', cache)
   if sheet and p and T.settled(sheet) and offSlot(T, sheet, p, rotY) then T.place(sheet, p, rotY, false, true); moved = true end
   if own then
-    local cp, crot = S.slot(T, colour, 'classDeck')
+    local cp, crot = S.slot(T, colour, 'classDeck', cache)
     local cd = snap.classDecks and snap.classDecks[id]
     local deck = cd and T.get(cd.guid)
     if deck and cp and T.settled(deck) and offSlot(T, deck, cp, crot) then T.place(deck, cp, crot, false, true); moved = true
@@ -213,12 +267,12 @@ end
 
 -- A Rebel Buddy's hero: its sheet into its organiser's hero sheet slot, and its class deck out of the mod's class deck
 -- bag into the class deck slot.
-function S.placeHero(T, snap, colour, id)
+function S.placeHero(T, snap, colour, id, cache)
   local h = find(snap.heroes, id)
   if not h then return nil, 'its hero sheet is not on the table' end
   if h.mat and h.mat~=colour then return nil, 'that hero is on '..h.mat..'\'s organiser' end
   if not T.get(h.guid) then return nil, 'its hero sheet has gone' end
-  S.seatHero(T, snap, colour, id, true)
+  S.seatHero(T, snap, colour, id, true, cache)
   return true
 end
 

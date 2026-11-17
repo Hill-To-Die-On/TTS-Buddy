@@ -8,6 +8,9 @@ J.null = setmetatable({}, {__tostring=function() return 'null' end})
 local ARRAY = {}
 -- Marks a table as an array, so an empty one encodes as [] rather than {}.
 function J.array(t) return setmetatable(t or {}, ARRAY) end
+-- Text that is already JSON, spliced in as it stands: a part of a reply that hasn't changed since it was last encoded.
+local RAW = {}
+function J.raw(text) return setmetatable({json=text}, RAW) end
 
 local escapes = {['"']='\\"', ['\\']='\\\\', ['\b']='\\b', ['\f']='\\f', ['\n']='\\n', ['\r']='\\r', ['\t']='\\t'}
 local function quote(s)
@@ -57,6 +60,7 @@ function encodeValue(v, seen)
   if kind=='boolean' then return v and 'true' or 'false' end
   if kind=='number' then return number(v) end
   if kind=='string' then return quote(v) end
+  if kind=='table' and getmetatable(v)==RAW then return v.json end
   if kind=='table' then return encodeTable(v, seen) end
   error('JSON cannot hold a '..kind)
 end

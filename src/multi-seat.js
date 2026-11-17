@@ -554,6 +554,11 @@ export class MultiSeatSession {
     }
     const view = await this.poll();
     if (!view) return;
+    // An idle table during the mod's setup (Imperial Assault): unchanged since the last poll and no Buddy seat to serve.
+    // run() then waits longer between polls, as each request runs on TTS's main thread.
+    const buddyWaits = (view.waitingFor ?? []).some(wait => view.seats?.find(entry => entry.colour === wait.seat)?.controller === 'buddy');
+    this.idle = view.phase === 'setup' && view.revision === this.lastRevision && !buddyWaits;
+    this.lastRevision = view.revision;
     await this.chat?.tick(this, view);
     await this.sendSeats();
     await this.explainLesson(view);
@@ -761,7 +766,7 @@ export class MultiSeatSession {
     while (!this.stopped && !this.lost) {
       await this.tick();
       if (this.stopped || this.lost) break;
-      await sleep(pollMs);
+      await sleep(this.idle ? Math.max(pollMs, 2000) : pollMs);
     }
     if (this.stopped && !this.lost) await this.poll();
     return this.lost ? 'lost' : 'stopped';

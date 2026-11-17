@@ -243,6 +243,22 @@ test('Buddy guides the mod\'s own campaign setup and takes its part, before any 
   }
 });
 
+// While the mod's setup waits on people (nothing changed, no Buddy seat to serve), Buddy polls less often: every request
+// runs on TTS's main thread.
+test('during the mod\'s setup, an idle table is polled every two seconds rather than every one', async () => {
+  const run = await setup({ assign: { Blue: 'person', Red: 'person' }, table: { modSetup: 'choosing', unused: false } });
+  const waits = [];
+  await run.session.run({ pollMs: 1000, sleep: async ms => { waits.push(ms); if (waits.length >= 6) run.session.stopped = true; } });
+  assert.equal(waits[0], 1000, 'the first poll after a change comes at the usual pace');
+  assert.ok(waits.slice(-3).every(ms => ms === 2000), `then, once the seats have settled, every two seconds: ${waits.join(', ')}`);
+  // People drag their heroes: the table changes, and the pace comes back.
+  run.real.run("W.drag('Fenn Signis', 'Blue')");
+  run.session.stopped = false;
+  waits.length = 0;
+  await run.session.run({ pollMs: 1000, sleep: async ms => { waits.push(ms); if (waits.length >= 1) run.session.stopped = true; } });
+  assert.equal(waits[0], 1000, 'a change brings back the usual pace');
+});
+
 test('a mission\'s files are read for the table, and only Lua missions Buddy has', async () => {
   const source = await missionSource('a-new-threat');
   assert.match(source, /^do\n/);

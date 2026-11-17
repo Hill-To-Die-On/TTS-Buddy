@@ -9,7 +9,8 @@ local function downOf(rot) local z=(rot.z or 0)%360; return z>90 and z<270 end
 
 function FakeTTS.new(opts)
   opts = opts or {}
-  local W = {objects={}, byGuid={}, time=0, said={}, lines=nil, xml=nil, reads={}, nextGuid=1, hands={}, players=opts.players or {{color='Red', host=true}}, waits={}}
+  -- calls: what the agent asked of the table, for the request budget tests (scan: getObjects; reads: object reads).
+  local W = {calls={scan=0, reads=0}, objects={}, byGuid={}, time=0, said={}, lines=nil, xml=nil, reads={}, nextGuid=1, hands={}, players=opts.players or {{color='Red', host=true}}, waits={}}
 
   function W.newGuid() W.nextGuid=W.nextGuid+1; return string.format('f%05d', W.nextGuid) end
   local function register(obj) W.objects[#W.objects+1]=obj; W.byGuid[obj.guid]=obj; return obj end
@@ -134,6 +135,11 @@ function FakeTTS.new(opts)
         return card
       end
     end
+    -- Each read of an object counts, as each is a call into TTS on its main thread.
+    for _,k in ipairs({'getPosition', 'getRotation', 'getName', 'getDescription', 'getButtons', 'getLock', 'getObjects', 'getQuantity', 'getSnapPoints'}) do
+      local fn = obj[k]
+      if fn then obj[k] = function(...) W.calls.reads = W.calls.reads+1; return fn(...) end end
+    end
     return register(obj)
   end
 
@@ -161,7 +167,7 @@ function FakeTTS.new(opts)
 
   function W.install()
     getObjectFromGUID = function(guid) return W.byGuid[guid] end
-    getObjects = function() local out={} for i,o in ipairs(W.objects) do out[i]=o end return out end
+    getObjects = function() W.calls.scan = W.calls.scan+1; local out={} for i,o in ipairs(W.objects) do out[i]=o end return out end
     getAllObjects = nil
     broadcastToAll = function(text) W.said[#W.said+1]={text=text, loud=true} end
     printToAll = function(text) W.said[#W.said+1]={text=text, loud=false} end

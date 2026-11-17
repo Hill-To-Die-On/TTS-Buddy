@@ -220,4 +220,51 @@ print('Imperial Assault setup after-setup tests passed')
 -- A table without the mod's setup objects keeps the old seating (the other suites rely on it) -----------------------------
 fresh()
 eq(call{op='public'}.phase, 'seating')
+
+-- The request budget: every request runs on TTS's main thread, so a steady request may not walk the table -----------------
+-- Seen live on 17 November 2026: with all eight expansions laid out, each request scanned every object and TTS was pinned
+-- at a core, too slow to drag a card. Against a table of 1,500 more objects: no getObjects scan per request after the
+-- first, a few dozen object reads at most, and little Lua time. (Time here is Fengari's, as a guide.)
+local function budget(label, req, n, maxReads, maxMs)
+  W.calls.scan, W.calls.reads = 0, 0
+  -- Only the table's side is timed: TTSBuddy.handle, as TTS runs it (not this test's encoding and decoding).
+  local spent = 0
+  for i=1,n do
+    calls = calls+1
+    req.protocol, req.callId = 2, calls
+    local text = J.encode(req)
+    local t0 = os.clock()
+    TTSBuddy.handle(text)
+    spent = spent+(os.clock()-t0)
+    W.frame()
+  end
+  local reads, ms = W.calls.reads/n, spent/n*1000
+  eq(W.calls.scan, 0, label..': no scan of every object per request')
+  assert(reads<=maxReads, label..': '..reads..' object reads a request (at most '..maxReads..')')
+  assert(ms<=maxMs, label..': '..string.format('%.1f', ms)..' ms of Lua a request (at most '..maxMs..')')
+end
+fresh({modSetup='choosing', filler=1500})
+call{op='seats', assign={Blue='person', Red='buddy'}}
+control('options', {heroes={Red='gaarkhan'}, campaign={group='budget'}})
+call{op='public'}
+budget('setup: public', {op='public'}, 10, 60, 15)
+budget('setup: Red\'s view', {op='view', seat='Red'}, 10, 60, 15)
+budget('setup: Black\'s view', {op='view', seat='Black'}, 10, 60, 15)
+-- Still seen at once: a person drags a hero sheet onto their organiser.
+W.drag('Jyn Odan', 'Blue')
+call{op='public'}
+eq(st().seats[2].hero, 'jyn', 'the drag is read without a scan')
+-- A full scan comes back now and then (new objects, deleted cards), never every request.
+W.calls.scan = 0
+W.advance(U.RESCAN+1)
+call{op='public'}
+eq(W.calls.scan, 1, 'one scan after the rescan interval')
+-- The play phase, with Buddy's grid, pawns and board out: answers come from the state, cached for an unchanged table.
+fresh({filler=1500})
+call{op='seats', assign={Blue='person', Red='buddy'}}
+eq(control('start', {seed=3}).result, 'applied')
+call{op='public'}
+budget('play: public', {op='public'}, 10, 20, 10)
+budget('play: Red\'s view', {op='view', seat='Red'}, 10, 20, 10)
+budget('play: Black\'s view', {op='view', seat='Black'}, 10, 20, 10)
 print('Imperial Assault setup tests passed')

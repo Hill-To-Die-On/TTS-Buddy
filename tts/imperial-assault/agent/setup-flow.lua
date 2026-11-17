@@ -199,8 +199,10 @@ function S.apply(st, T, colour, a)
   local su = S.state(st)
   local snap = st.setupSnap
   local ok, why = true, nil
+  -- Buddy's own moves make new objects (a class deck out of the bag, the agenda deck, the side deck): scan again next.
+  if st.setupCache then st.setupCache.force = true end
   if a.kind=='hero' then
-    ok, why = S.placeHero(T, snap, colour, a.hero)
+    ok, why = S.placeHero(T, snap, colour, a.hero, st.setupCache)
     if ok then
       Ag.seat(st, colour).hero = a.hero
       snap.onMat[colour] = a.hero
@@ -253,14 +255,9 @@ function S.tick(st, T)
   S.AREAS = S.areas(st)
   local own = {}
   for _,g in pairs(st.pieces or {}) do own[g] = true end
-  local snap = S.read(T, own)
-  snap.sideNames = {}
-  for colour,guid in pairs(snap.side) do
-    local set = {}
-    local obj = T.get(guid)
-    for _,c in ipairs(obj and S.contentNames(obj) or {}) do set[norm(c.name)] = c.guid end
-    snap.sideNames[colour] = set
-  end
+  -- The cache keeps the table scan between requests (agent/setup.lua): each request runs on TTS's main thread.
+  st.setupCache = st.setupCache or {}
+  local snap = S.read(T, own, st.setupCache)
   st.setupSnap = snap
   if snap.phase=='none' then if st.phase=='setup' then st.phase = 'seating'; Ag.bump(st) end return end
   local su = S.state(st)
@@ -286,7 +283,9 @@ function S.tick(st, T)
   -- seats' class decks too: this also re-seats anything of Buddy's left out of place before it joined.
   for _,c in ipairs(Ag.REBELS) do
     local on = snap.onMat[c]
-    if on and not string.find(on, '^unknown:') then S.seatHero(T, snap, c, on, Ag.controller(st, c)=='buddy') end
+    if on and not string.find(on, '^unknown:') and S.seatHero(T, snap, c, on, Ag.controller(st, c)=='buddy', st.setupCache) then
+      st.setupCache.force = true -- a class deck out of the bag is a new object: the next request scans for it
+    end
   end
   -- The mod's help menu covers the laid-out hero sheets: moved aside once (position only).
   if snap.phase=='choosing' and not su.menuMoved and S.moveMenu(T) then

@@ -399,6 +399,19 @@ local function campaignView(st)
     winner=r.winner or J.null, summary=S.summary(cs)}
 end
 
+-- The board's state, encoded once for each state of the play and then reused: each request runs on TTS's main thread,
+-- and encoding the figures and objects was most of a poll's work (measured on 17 November 2026). Anything that changes
+-- the state moves the revision or the tactics log, or the threat, the round or the news.
+function A.stateJson(st)
+  local p = st.play
+  if not p then return J.null end
+  local key = st.revision..'|'..#p.s.log..'|'..tostring(p.s.threat)..'|'..tostring(p.s.round)..'|'..#p.news..'|'..tostring(p.over and true)
+  if st.stateCache and st.stateCache.key==key and st.stateCache.play==p then return st.stateCache.raw end
+  local raw = J.raw(J.encode(stateView(st)))
+  st.stateCache = {key=key, raw=raw, play=p}
+  return raw
+end
+
 function A.public(st, T)
   local p = st.play
   local announcements = J.array({})
@@ -413,7 +426,7 @@ function A.public(st, T)
   end
   return {game='imperial-assault', mission=st.mission, matchId=st.matchId, revision=st.revision, phase=st.phase,
     status=st.status, busy=false, round=p and p.s.round or 0, note=note(st), seats=seatList(st), turn=turn, waitingFor=A.waitingFor(st),
-    missionInfo=missionView(st), state=stateView(st), announcements=announcements, winner=st.winner or J.null,
+    missionInfo=missionView(st), state=A.stateJson(st), announcements=announcements, winner=st.winner or J.null,
     result=st.result or J.null, campaign=campaignView(st)}
 end
 
