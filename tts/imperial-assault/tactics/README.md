@@ -236,7 +236,7 @@ Read on 12 November 2026 from the deployment cards and hero sheets in the mod's 
 | Elite Rebel Trooper | 3 | 9 (3) | 5 | 4 | white | ranged blue, yellow | pierce 2; +2 accuracy | Aim, Get Into Position (built) |
 | Rebel Saboteur | 2 | 5 (3) | 4 | 4 | white | ranged red, yellow, +2 accuracy | pierce 1; stun; blast 1 | Overload (built) |
 | Elite Rebel Saboteur | 2 | 7 (4) | 6 | 5 | white | ranged red, yellow, +3 accuracy | pierce 2; stun; blast 1 | Overload, Priority Target (built) |
-| Luke Skywalker | 1 | 10 | 10 | 5 | white, +1 block | ranged blue, blue, yellow | +2 damage; recover 2 damage; +2 accuracy | Saber Strike, Inspiring (built) |
+| Luke Skywalker | 1 | 10 | 10 | 5 | white, +1 block | ranged blue, green, yellow | +2 damage; recover 2 damage; +2 accuracy | Saber Strike, Inspiring (built) |
 | Han Solo | 1 | 12 | 12 | 4 | white | ranged blue, green, green | +2 accuracy and +1 damage; +2 damage | Return Fire, Distracting, Cunning (built) |
 | Chewbacca | 1 | 15 | 14 | 4 | black, white | ranged blue, red, yellow | +2 damage; stun; +2 accuracy | Slam, Protector (built) |
 | Fenn Signis | hero | | 12, endurance 4 | 4 | black | Infantry Rifle: ranged blue, green | +1 damage; +1 accuracy | Havoc Shot, Lone Wolf (healthy side only) (built) |
@@ -246,7 +246,7 @@ Read on 12 November 2026 from the deployment cards and hero sheets in the mod's 
 | Jyn Odan | hero | | 10, endurance 4 | 5 | white | Vintage Blaster: ranged green, green | +1 damage; +1 accuracy | Quick Draw, Opportunist (healthy side) (built) |
 | Mak Eshka'rey | hero | | 10, endurance 5 | 4 | white | Longblaster: ranged blue, blue | +1 damage; pierce 1 | Ambush, Covert (healthy side) (built) |
 
-Costs are the deployment cost with the reinforcement cost in brackets; a group of one has no reinforcement cost printed. Wounded sides: Fenn and Gaarkhan endurance 3, speed 3; Diala, Gideon and Mak endurance 4, speed 3; Jyn endurance 3, speed 4. The heroes' starting weapons and attribute dice (both sides, in `units.lua` and `test/ia-units.lua`) were read on cards.boardwars.eu on 12 November 2026. General Weiss's base is kept at 2 by 2 like the AT-ST's.
+Costs are the deployment cost with the reinforcement cost in brackets; a group of one has no reinforcement cost printed. Wounded sides: Fenn and Gaarkhan endurance 3, speed 3; Diala, Gideon and Mak endurance 4, speed 3; Jyn endurance 3, speed 4. The heroes' starting weapons and attribute dice (both sides, in `units.lua` and `test/ia-units.lua`) were read on cards.boardwars.eu on 12 November 2026. General Weiss's base is kept at 2 by 2 like the AT-ST's. Checked against the mod's unit table on 17 November 2026 (`docs/notes/imperial-assault-mod-features.md`): Luke Skywalker attacks with blue, green and yellow dice, as his card shows at full size (an earlier read of a small image had blue, blue, yellow); the regular Rebel Saboteur has no endurance, as no deployment card prints one, so the mod's 4 strain for it is a slip in its own table.
 
 What the first draft had wrong: the probe droid's speed, dice, surges and Self-Destruct (an end-of-round effect, not an action); the royal guard's health, speed, Reach, surges and abilities; the E-Web's cost, speed, passive accuracy, surges and Assault; the nexu's cost, dice, Mobile and surges; the AT-ST's second defence die, dice, passive accuracy and surges; the officer's focus surge; the elite stormtrooper's accuracy; Squad Training (the attacker must be next to another friendly Trooper, not the target); Gaarkhan's and Diala's health; reinforcement costs on groups of one.
 

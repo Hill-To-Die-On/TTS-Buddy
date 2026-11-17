@@ -64,7 +64,7 @@ local CARDS = {
     surges={'pierce 1', 'stun true', 'blast 1'}, abilities={'overload'}, traits='spy heavy-weapon'},
   rebelSaboteurElite = {side='rebel', figures=2, cost=7, reinforce=4, health=6, speed=5, defence='white', type='ranged', dice='red yellow', accuracy=3,
     surges={'pierce 2', 'stun true', 'blast 1'}, abilities={'overload', 'priority-target'}, traits='spy heavy-weapon', elite=true},
-  luke = {side='rebel', unique=true, figures=1, cost=10, health=10, speed=5, defence='white', type='ranged', dice='blue blue yellow', block=1,
+  luke = {side='rebel', unique=true, figures=1, cost=10, health=10, speed=5, defence='white', type='ranged', dice='blue green yellow', block=1,
     surges={'damage 2', 'heal 2', 'accuracy 2'}, abilities={'saber-strike', 'inspiring'}, traits='force-user', elite=true},
   han = {side='rebel', unique=true, figures=1, cost=12, health=12, speed=4, defence='white', type='ranged', dice='blue green green',
     surges={'damage 1 and accuracy 2', 'damage 2'}, abilities={'return-fire', 'distracting', 'cunning'}, traits='smuggler leader', elite=true},
