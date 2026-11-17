@@ -84,13 +84,12 @@ The private 0.1.0 ZIP contains the exact runtime and save that finished a script
   - a deterministic scan of the cached save: every script, every button and its owner, click function and colour checks, the XML UI, event handlers (`onChat`, drop, zones), destructs and shuffles;
   - a model-written study, by a desktop assistant or a strong local model, covering the feature map, the play flow step by step with its oddities, and a checklist.
 
-  Both are stored in game memory as a drafted "table interaction" part, used by the table agent and shown to the player. Asked for by The User on 2026-11-17 ([plan](../../docs/mod-study.md)). #post-mvp <!-- rm:learning-mod-study -->
+  Both are stored in game memory as a drafted "table interaction" part, used by the table agent and shown to the player. Asked for by The User on 2026-11-17 ([plan](../../docs/mod-study.md)). Built 2026-11-17 (`start-buddy.cmd --study`), tested with fakes and the cached saves; the model-written study is not yet run live, and the table agents have read helpers but do not use the study yet. #post-mvp <!-- rm:learning-mod-study -->
 - [ ] Imperial Assault · Before the first mission, Buddy offers the options the mod's author describes in its Notebook:
   - **The Tutorial mission** first: the Learn to Play tutorial, whose card is in the Core story deck. Buddy drafts the mission and uses it for a guided first game.
   - **Fog of War on or off,** only for missions whose map supports it. The play-flow study found the mod's fog doesn't apply to the Core 3D maps. Where it does apply, the map reveals gradually around the heroes. When it's on, Rebel Buddies and Buddy's public lines use only what has been revealed.
 
   Asked for by The User on 2026-11-17. #post-mvp <!-- rm:imperial-assault-notebook-options -->
-  Both are stored in game memory as a drafted "table interaction" part, used by the table agent and shown to the player. Asked for by The User on 2026-11-17 ([plan](../../docs/mod-study.md)). Built 2026-11-17 (`start-buddy.cmd --study`), tested with fakes and the cached saves; the model-written study is not yet run live, and the table agents have read helpers but do not use the study yet. #post-mvp <!-- rm:learning-mod-study -->
 - [ ] Models · Let thinking models answer, then benchmark larger models. #post-mvp <!-- rm:thinking-models -->
 - [ ] Models · Give each game its own start-up sample turns and a list of models that pass its benchmark. #post-mvp <!-- rm:per-game-sample-turns -->
 - [x] Assistants · Build the local tools for a desktop assistant on the player's subscription (Claude, ChatGPT) to play as Buddy, with the same restricted question a local model gets. Tested with fakes only. #post-mvp <!-- rm:assistant-brain-tools -->
