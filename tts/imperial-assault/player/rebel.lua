@@ -108,15 +108,22 @@ local function contextFor(s, view, set)
     local o = T.thing(s, id)
     if o and o.alive then c.targets[#c.targets+1] = o end
   end
-  -- A locked door the mission lets the Rebels attack is an objective too, while it stands.
-  for _,o in ipairs(E.objects(s)) do if o.door and (o.by=='rebel' or o.by=='any') then c.targets[#c.targets+1] = o end end
+  -- A locked door the mission lets the Rebels attack is an objective too, while it stands; so is any other object a rule
+  -- lets them attack (Drawn In's power stations): the mission made it attackable for a reason.
+  local seenT = {}
+  for _,o in ipairs(c.targets) do seenT[o.id] = true end
+  for _,o in ipairs(E.objects(s)) do
+    if (o.by=='rebel' or o.by=='any') and o.alive and not seenT[o.id] then c.targets[#c.targets+1] = o; seenT[o.id] = true end
+  end
   -- The doors in the way, and the doorways an Imperial figure could block.
   c.doorway = {}
   c.closedDoors = {}
+  local testable = {}
+  for _,t in ipairs(s.tests or {}) do testable[t.target] = true end
   for id,door in pairs(s.map.doors) do
     local rule = s.allow[id]
     if type(rule)=='table' then rule = rule.rebel end
-    if not s.doors[id].open and rule~=false then
+    if not s.doors[id].open and (rule~=false or testable[id]) then
       c.closedDoors[#c.closedDoors+1] = {id=id, door=door}
       for k in pairs(door.squares) do c.doorway[k] = true end
     end
@@ -150,13 +157,54 @@ local function contextFor(s, view, set)
     for tid,tk in pairs(s.tokens or {}) do
       if tk.active~=false then
         local hit = false
-        for _,t in ipairs(list) do if t==tid or t==tk.kind or (tk.colour and t==tk.colour) then hit = true end end
+        for _,t in ipairs(list) do
+          if t==tid or t==tk.kind or (tk.colour and t==tk.colour) then hit = true
+          elseif type(t)=='string' and t:find(' ') and tk.kind then
+            -- words naming a token's colour, kind and side ('red open passageway': a red passage on its Rebel side)
+            local words = {}
+            for w in t:gmatch('%a+') do words[w] = true end
+            local okColour = (tk.colour and words[tk.colour]) or not (words.red or words.blue or words.green or words.yellow)
+            local okKind = false
+            for w in pairs(words) do if tk.kind:sub(1, #w)==w or w:sub(1, #tk.kind)==tk.kind then okKind = true end end
+            local okSide = (not words.open or tk.side=='rebel') and (not words.closed or tk.side=='imperial')
+            if okColour and okKind and okSide then hit = true end
+          end
+        end
         if hit then out[#out+1] = {tk.x, tk.y, id=tid} end
       end
     end
     for _,q in ipairs(s.map.points or {}) do
       for _,t in ipairs(list) do
         if (q.id and t==q.id) or (t=='entrance' and q.kind=='entrance') then out[#out+1] = {q.x, q.y, id=q.id or 'entrance'} end
+      end
+    end
+    -- closed doors a rule names (by id, or every door): the squares beside them
+    for id,door in pairs(s.map.doors) do
+      if not s.doors[id].open then
+        for _,t in ipairs(list) do
+          if t==id or t=='door' then
+            for k in pairs(door.squares) do local x, y = T.parsePos(k); if s.map.squares[k] then out[#out+1] = {x, y, id=id} end end
+            break
+          end
+        end
+      end
+    end
+    -- figures a rule names (the AT-ST to plant on, the officer to lead): the squares next to them
+    for _,fid in ipairs(s.order or {}) do
+      local o = s.figures[fid]
+      if o.alive and not o.incapacitated then
+        for _,t in ipairs(list) do
+          if t==fid or t==o.group or (o.unit and o.unit.id==t) then
+            local seen = {}
+            for _,sq in ipairs(T.squaresOf(o)) do
+              for dx=-1,1 do for dy=-1,1 do
+                local k = (sq[1]+dx)..','..(sq[2]+dy)
+                if not seen[k] and s.map.squares[k] then seen[k] = true; out[#out+1] = {sq[1]+dx, sq[2]+dy, id=fid} end
+              end end
+            end
+            break
+          end
+        end
       end
     end
     return out
@@ -177,7 +225,15 @@ local function contextFor(s, view, set)
         end
         local squares = {}
         -- a terminal that opens a door counts again whenever that door is shut again (an alarm); others once used
-        for _,sq in ipairs(tokenSquares(r.target)) do if r.opens or not (view.done and view.done[sq.id]) then squares[#squares+1] = sq end end
+        for _,sq in ipairs(tokenSquares(r.target)) do
+          local useful = r.opens or not (view.done and view.done[sq.id])
+          -- a terminal with a door of its own is worth working on only while that door is shut
+          if type(r.opens)=='table' and r.opens[sq.id] then
+            useful = false
+            for _,dd in ipairs(type(r.opens[sq.id])=='table' and r.opens[sq.id] or {r.opens[sq.id]}) do if s.doors[dd] and not s.doors[dd].open then useful = true end end
+          end
+          if useful then squares[#squares+1] = sq end
+        end
         if not opened then c.goals[#c.goals+1] = {kind='interact', squares=squares, by=r.by, carrying=r.carrying, target=r.target, opens=r.opens} end
       elseif r.kind=='carry' and r.by~='imperial' then
         c.goals[#c.goals+1] = {kind='interact', squares=tokenSquares(r.tokens), by=r.by, target=r.tokens}
@@ -192,12 +248,30 @@ local function contextFor(s, view, set)
     if e.winner=='rebel' then
       walk(e.when, function(cd)
         local mt = cd.match or cd
-        if cd.on=='heroesAt' then c.goals[#c.goals+1] = {kind='stand', squares=tokenSquares(mt.target or mt.kind or mt.colour)} end
+        if cd.on=='heroesAt' then
+          -- every field it names must match (Captured: a passage, and a yellow one)
+          local squares = {}
+          if mt.target then squares = tokenSquares(mt.target)
+          else
+            for tid,tk in pairs(s.tokens or {}) do
+              if tk.active~=false and (mt.kind==nil or tk.kind==mt.kind) and (mt.colour==nil or tk.colour==mt.colour) then squares[#squares+1] = {tk.x, tk.y, id=tid} end
+            end
+          end
+          c.goals[#c.goals+1] = {kind='stand', squares=squares}
+        end
         if cd.on=='defeated' then for _,k in ipairs({'unit', 'group', 'named', 'figure'}) do if mt[k] then c.hunt[#c.hunt+1] = mt[k] end end end
         if cd.on=='endOfRound' then c.survive = true end
         if cd.on=='allDefeated' then c.hunt[#c.hunt+1] = '*' end
       end)
     end
+  end
+  -- Hints (tests only, IAMatch hints=true): places and figures the mission's hidden events and endings name.
+  for _,h in ipairs(view.hints or {}) do
+    if h.squares and #h.squares>0 then
+      if h.by then c.goals[#c.goals+1] = {kind='interact', squares=h.squares, by=h.by, target=h.target}
+      else c.goals[#c.goals+1] = {kind='stand', squares=h.squares} end
+    end
+    if h.hunt then c.hunt[#c.hunt+1] = h.hunt end
   end
   -- Which objective each person's hero is nearest: the Buddy shares out the others.
   c.claimed = {}
@@ -215,12 +289,21 @@ end
 local function worth(f) return (f.unit.cost or 3)/(f.unit.figures or 1) end
 
 -- May hero f pursue goal g: does the rule allow it (by), and does it carry what it needs?
-local function goalFor(f, g)
+local function goalFor(f, g, c)
   local function ok(b)
     if b==nil or b=='any' or b=='rebel' then return true end
-    if b=='hero' then return T.isHero(f) end
+    if b=='hero' or b=='heroes' then return T.isHero(f) end
     if b=='healthy hero' then return T.isHero(f) and not f.wounded end
-    return f.id==b or f.group==b
+    return f.id==b or f.group==b or (f.unit and f.unit.id==b)
+  end
+  if g.kind=='interact' and c and c.view.doneBy and #g.squares>0 then
+    g.doneFor = g.doneFor or {}
+    if g.doneFor[f.id]==nil then
+      local all = true
+      for _,sq in ipairs(g.squares) do if not c.view.doneBy[f.id..'|'..tostring(sq.id)] then all = false end end
+      g.doneFor[f.id] = all
+    end
+    if g.doneFor[f.id] then return false end
   end
   local allowed = false
   if type(g.by)=='table' then for _,b in ipairs(g.by) do if ok(b) then allowed = true end end else allowed = ok(g.by) end
@@ -323,7 +406,7 @@ local function goalDistance(c, f, x, y)
   end
   -- A hero carrying what an escape rule needs has one goal: the way out (counted double, so it hurries).
   for i,g in ipairs(c.goals or {}) do
-    if g.kind=='escape' and g.carrying and #g.squares>0 and goalFor(f, g) then
+    if g.kind=='escape' and g.carrying and #g.squares>0 and goalFor(f, g, c) then
       c.goalCounts = c.goalCounts or {}
       local counts = c.goalCounts[i]
       if not counts then counts = E.counts(c.s, g.squares); c.goalCounts[i] = counts end
@@ -333,7 +416,7 @@ local function goalDistance(c, f, x, y)
   end
   -- The other objectives: be next to the squares of an interaction, a way out, a target to control or gather at.
   for i,g in ipairs(c.goals or {}) do
-    if #g.squares>0 and goalFor(f, g) then
+    if #g.squares>0 and goalFor(f, g, c) then
       c.goalCounts = c.goalCounts or {}
       local counts = c.goalCounts[i]
       if not counts then counts = E.counts(c.s, g.squares); c.goalCounts[i] = counts end
@@ -473,17 +556,35 @@ local function chooseAction(c, legal)
       why = closed and 'Opening the door to reach the objective.' or 'Using it.'
       if not closed and s.tokens[o.target] and s.tokens[o.target].kind=='crate' then v = here+1; why = 'Taking the crate.' end
       local tk = s.tokens[o.target]
+      if o.mission=='figure' then
+        local tf = s.figures[o.target]
+        for _,g in ipairs(c.goals or {}) do
+          if g.kind=='interact' and goalFor(f, g, c) then
+            for _,t in ipairs(type(g.target)=='table' and g.target or {g.target}) do
+              if tf and (t==o.target or t==tf.group or (tf.unit and tf.unit.id==t)) then v = here+set.interactGoal; why = 'Working on the objective: '..tostring(o.target)..'.' end
+            end
+          end
+        end
+      end
+      if closed and (o.option or o.mission=='doorTest') then
+        -- a door opened with a test: the attribute it rolls best
+        local dice = f.unit.attributes and f.unit.attributes[o.option or ''] or {}
+        v = v+0.3*#dice
+      end
       for _,g in ipairs(c.goals or {}) do
-        if g.kind=='interact' and tk and goalFor(f, g) then
+        if g.kind=='interact' and tk and goalFor(f, g, c) then
           for _,t in ipairs(type(g.target)=='table' and g.target or {g.target}) do
-            local spent = (not g.opens) and c.view.done and c.view.done[o.target]
+            local spent = (not g.opens) and ((c.view.done and c.view.done[o.target]) or (c.view.doneBy and c.view.doneBy[f.id..'|'..o.target]))
             if g.opens and type(g.opens)=='table' and g.opens[o.target] then
               -- this terminal's own door: worth it only while that door is shut
               spent = true
               for _,d in ipairs(type(g.opens[o.target])=='table' and g.opens[o.target] or {g.opens[o.target]}) do if s.doors[d] and not s.doors[d].open then spent = false end end
             end
-            if (t==o.target or t==tk.kind or (tk.colour and t==tk.colour)) and not spent then
-              v = here+set.interactGoal; why = 'Working on the objective: '..tostring(o.target)..'.'
+            local phrase = false
+            if type(t)=='string' and t:find(' ') then for _,sq in ipairs(g.squares) do if sq.id==o.target then phrase = true end end end
+            if (t==o.target or t==tk.kind or (tk.colour and t==tk.colour) or phrase) and not spent then
+              local dice = o.option and f.unit.attributes and f.unit.attributes[o.option] or {}
+              v = here+set.interactGoal+0.3*#dice; why = 'Working on the objective: '..tostring(o.target)..'.'
             end
           end
         end
@@ -497,7 +598,7 @@ local function chooseAction(c, legal)
       why = 'Resting to recover strain and heal.'
     elseif o.type=='strain' then
       local need = goalDistance(c, f, f.x, f.y)
-      v = (need>a.mp and a.mp>0 and a.actions>0 and f.strain<T.stat(f, 'endurance')-2) and here+set.approach-set.strainCost or -50
+      v = (need>a.mp and need<99 and a.mp>0 and a.actions>0 and f.strain<T.stat(f, 'endurance')-2) and here+set.approach-set.strainCost or -500
       why = 'Pushing on: 1 strain for a space more.'
     elseif o.type=='special' then
       local ab = T.ability(f, o.ability)
@@ -527,6 +628,11 @@ local function chooseAction(c, legal)
       v = here-2*a.actions; why = 'Ending the activation here.'
     end
     if v then scored[#scored+1] = {o=o, v=v, why=why} end
+  end
+  if R.debug then
+    table.sort(scored, function(x, y) return x.v>y.v end)
+    for i=1,math.min(6, #scored) do local o = scored[i].o; R.debug(string.format('  %.1f %s %s %s', scored[i].v, o.type, tostring(o.to or o.target), tostring(o.option))) end
+    R.debug('  goals '..#(c.goals or {})..' targets '..#c.targets)
   end
   local choice, why = pick(scored)
   if choice and not why then
@@ -705,10 +811,36 @@ function R.choose(a, b, c, d)
 end
 
 -- Mission choices that fall to the Rebels: the first option, as a lettered question.
+-- What an option's effects would do now, for the Rebels: securing an objective next to a figure, opening a door
+-- next to it, moving; threat for the Empire counts against.
+local function optionScore(s, o)
+  local v = 0
+  for _,e in ipairs(o.effects or {}) do
+    if e.kind=='secure' then
+      local f = s and s.figures[e.near or '']
+      for _,t in pairs(s and s.tokens or {}) do
+        if t.active~=false and (t.kind==e.target or t.id==e.target) and (not f or (math.abs(t.x-f.x)<=1 and math.abs(t.y-f.y)<=1)) then v = v+100 end
+      end
+    elseif e.kind=='openDoor' and type(e.door)=='table' then
+      local f = s and s.figures[e.door.near or '']
+      for id,door in pairs(s and s.map.doors or {}) do
+        if f and not s.doors[id].open then
+          for k in pairs(door.squares) do local x, y = T.parsePos(k); if x==f.x and y==f.y then v = v+50 end end
+        end
+      end
+    elseif e.kind=='move' then v = v+10
+    elseif e.kind=='threat' and type(e.amount)=='number' and e.amount>0 then v = v-e.amount end
+  end
+  return v
+end
 function R.question(s, tracker, view, ask)
   local options = {}
-  for i,o in ipairs((ask.effect and ask.effect.options) or ask.choices or {}) do
-    options[i] = {id=o.id, text=o.text, effects=o.effects, letter=string.char(64+i)}
+  local list = {}
+  for i,o in ipairs((ask.effect and ask.effect.options) or ask.choices or {}) do list[i] = {o=o, i=i, v=optionScore(s, o)} end
+  table.sort(list, function(a, b) if a.v~=b.v then return a.v>b.v end return a.i<b.i end)
+  for i,x in ipairs(list) do
+    local o = x.o
+    options[i] = {id=o.id, text=o.text, effects=o.effects, square=o.square, letter=string.char(64+i)}
   end
   -- (the match lists choices best first, so the first is the scripted answer)
   return {kind=ask.kind, text='The Rebels choose', options=options, answer='A'}

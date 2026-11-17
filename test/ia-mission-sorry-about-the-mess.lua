@@ -99,7 +99,7 @@ do -- Old Friends: the door opens, Gerrin and the reserves arrive, Han fires, th
     eq(ids(out.events), 'old-friends')
     local fx = out.events[1].effects
     eq(kinds(fx), 'deploy threat optionalDeployment modify interrupt choose revealEnding')
-    eq(fx[1].group, 'officerElite'); eq(fx[1].to.point, 'yellow'); eq(fx[1].named, 'gerrin')
+    eq(fx[1].group, 'officerElite'); eq(fx[1].to.point, 'yellow'); eq(fx[1].figure, 'gerrin', 'Gerrin deploys as the mission figure he is')
     eq(M.amount(ms, fx[2].amount), 3, 'threat rises by the threat level')
     eq(fx[3].at, 'red', 'an optional deployment at the red point')
     eq(fx[4].figure, 'gerrin'); eq(M.amount(ms, fx[4].mods.health), 6, 'Gerrin: twice the threat level in extra health')

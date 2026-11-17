@@ -45,6 +45,7 @@ IAMissions.wanted = {
       trandoshan = {'4,3', '1,4'},
     },
     special = 'The Imperial player puts the keycard, face down, under one Trandoshan Hunter of his choosing.',
+    deal = {{tokens={'keycard'}, under={'trandoshan'}, by='imperial', secret=true, random=false}},
   },
 
   tokens = {

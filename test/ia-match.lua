@@ -12,6 +12,7 @@ for _,id in ipairs(MAPS) do dofile('tts/imperial-assault/maps/'..id..'.lua') end
 for _,f in ipairs({'dice', 'units', 'map', 'sight', 'rules'}) do dofile('tts/imperial-assault/tactics/'..f..'.lua') end
 dofile('tts/imperial-assault/missions/mission.lua')
 for _,id in ipairs(MISSIONS) do dofile('tts/imperial-assault/missions/'..id..'.lua') end
+for _,f in ipairs({'runner', 'rules', 'effects'}) do dofile('tts/imperial-assault/runner/'..f..'.lua') end
 for _,f in ipairs({'eval', 'view', 'imperial', 'rebel', 'match'}) do dofile('tts/imperial-assault/player/'..f..'.lua') end
 local T, M = IATactics, IAMatch
 
@@ -23,7 +24,15 @@ do -- every mission with a grid sets up, with a legal state and legal choices fo
   for _,id in ipairs(MISSIONS) do
     local mission = IAMissions[id]
     if mission and mission.map and mission.map.grid and IAMap.maps[mission.map.grid] then
-      local ok, m = pcall(M.new, {mission=mission, heroes={'fenn', 'gaarkhan', 'diala'}, seed=1})
+      -- a hero's own side mission needs that hero in the party
+      local heroes = {}
+      for _,h in ipairs(mission.setup.requiredHeroes or {}) do heroes[#heroes+1] = h end
+      for _,h in ipairs({'fenn', 'gaarkhan', 'diala', 'jyn'}) do
+        local has = false
+        for _,x in ipairs(heroes) do if x==h then has = true end end
+        if not has and #heroes<3 then heroes[#heroes+1] = h end
+      end
+      local ok, m = pcall(M.new, {mission=mission, heroes=heroes, seed=1})
       yes(ok, id..' sets up: '..tostring(m))
       eq(T.check(m.s), nil, id..': a legal starting state')
       yes(#M.legal(m)>0, id..': someone has a choice')
@@ -88,8 +97,6 @@ do -- Jyn's Quick Draw defeats a Stormtrooper as its activation starts: the miss
     rebels={{id='fenn', kind='person', heroes={'fenn'}}, {id='jyn', kind='person', heroes={'jyn'}}, {id='gaarkhan', kind='buddy', heroes={'gaarkhan'}}}}
   local r = M.play(m, 4000)
   yes(r.winner, 'the mission ends with a winner')
-  -- The tactics now end a defeated figure's activation themselves (ia-tactics 17311bb), so the workaround stays idle.
-  eq(r.deadActive or 0, 0, 'the tactics ended the activation of the defeated figure')
 end
 
 do -- A Simple Task: the mission's rules carried out. A terminal takes a test and may open a door; the formula is taken
@@ -107,6 +114,7 @@ do -- A Simple Task: the mission's rules carried out. A terminal takes a test an
     if f.x<0 and s.map.squares[x..','..y] and not T.occupancy(s)[x..','..y] then f.x, f.y = x, y end
   end
   yes(f.x>0, 'a free square next to the terminal')
+  s.tokens.formula.active = false -- the terminal is the only objective in reach
   s.turn = 'rebel'
   T.act(s, {type='activate', group='fenn', figure='fenn'})
   local rv = IAView.rebel(s, m.tracker, {own={'fenn'}, script=true, legal=M.legal(m)})

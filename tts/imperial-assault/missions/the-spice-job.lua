@@ -83,14 +83,14 @@ IAMissions['the-spice-job'] = {
     {id='hidden-tokens', kind='carry', tokens=HIDDEN, by='imperial',
       dropOnDefeat=true, facedown=true,
       text='The keycard and two decoys start in secret under both Trandoshan Hunters and the Probe Droid, one each. When one of them is defeated, its token goes face down in its square.'},
-    {id='retrieve-tokens', kind='interact', target=HIDDEN, by='rebel', reveal=true,
+    {id='retrieve-tokens', kind='interact', target=HIDDEN, by='rebel', reveal=true, takes='carry',
       text='A Rebel figure may interact with a dropped token to turn it over and take it.'},
     -- Whichever Rebel figure carries the keycard may open them.
     {id='doors-locked', kind='locked', to='all', doors='all', except={carrier='keycard'},
       allow={['spice-north']={carrier='keycard'}, ['spice-east']={carrier='keycard'}},
       text='Both doors are locked. A Rebel figure carrying the keycard may open them.'},
     {id='claim-spice', kind='interact', target='spice', by={'healthy hero', 'chewbacca'},
-      test={attributes={'strength'}, successes=1},
+      test={attributes={'strength'}, successes=1}, takes=true,
       text='A healthy hero, or Chewbacca, may interact with a spice barrel and test Strength to claim it. Wounded heroes may not.'},
   },
 

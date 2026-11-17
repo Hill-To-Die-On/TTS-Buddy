@@ -3,7 +3,7 @@
 -- clearly best move, the hook for the bigger choices, hidden information, and whole games of Aftermath.
 for _,f in ipairs({'maps/map.lua', 'maps/aftermath.lua', 'tactics/dice.lua', 'tactics/units.lua', 'tactics/map.lua',
   'tactics/sight.lua', 'tactics/rules.lua', 'missions/mission.lua', 'missions/aftermath.lua', 'player/eval.lua',
-  'player/view.lua', 'player/imperial.lua', 'player/rebel.lua', 'player/match.lua'}) do
+  'player/view.lua', 'player/imperial.lua', 'player/rebel.lua', 'runner/runner.lua', 'runner/rules.lua', 'runner/effects.lua', 'player/match.lua'}) do
   dofile('tts/imperial-assault/'..f)
 end
 local T, P, R, M, A = IATactics, IAImperial, IARebelBot, IAMatch, IAMissions.aftermath

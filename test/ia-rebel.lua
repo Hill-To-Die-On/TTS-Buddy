@@ -3,7 +3,7 @@
 -- person's hero, keeps out of their way, never sees the Empire's secrets, and makes its own stage choices.
 for _,f in ipairs({'maps/map.lua', 'maps/aftermath.lua', 'tactics/dice.lua', 'tactics/units.lua', 'tactics/map.lua',
   'tactics/sight.lua', 'tactics/rules.lua', 'missions/mission.lua', 'missions/aftermath.lua', 'campaign/cards.lua',
-  'player/eval.lua', 'player/view.lua', 'player/imperial.lua', 'player/rebel.lua', 'player/match.lua'}) do
+  'player/eval.lua', 'player/view.lua', 'player/imperial.lua', 'player/rebel.lua', 'runner/runner.lua', 'runner/rules.lua', 'runner/effects.lua', 'player/match.lua'}) do
   dofile('tts/imperial-assault/'..f)
 end
 local T, R, B, M = IATactics, IARebel, IARebelBot, IAMatch

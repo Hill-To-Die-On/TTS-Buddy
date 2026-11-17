@@ -9,6 +9,7 @@ for _,f in ipairs({'dice', 'units', 'map', 'sight', 'rules'}) do dofile(root..'t
 dofile(root..'tts/imperial-assault/missions/mission.lua')
 for _,f in ipairs(IABENCH_MISSIONS or {'aftermath.lua'}) do dofile(root..'tts/imperial-assault/missions/'..f) end
 for _,f in ipairs({'cards', 'record', 'upgrades'}) do dofile(root..'tts/imperial-assault/campaign/'..f..'.lua') end
+for _,f in ipairs({'runner', 'rules', 'effects'}) do dofile(root..'tts/imperial-assault/runner/'..f..'.lua') end
 for _,f in ipairs({'eval', 'view', 'imperial', 'rebel', 'match', 'campaign'}) do dofile(root..'tts/imperial-assault/player/'..f..'.lua') end
 
 local J = Workshop.json

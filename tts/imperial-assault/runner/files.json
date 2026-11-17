@@ -1,0 +1,5 @@
+[
+  "tts/imperial-assault/runner/runner.lua",
+  "tts/imperial-assault/runner/rules.lua",
+  "tts/imperial-assault/runner/effects.lua"
+]

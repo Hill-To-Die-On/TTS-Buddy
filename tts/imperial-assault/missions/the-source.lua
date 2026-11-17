@@ -58,8 +58,15 @@ IAMissions['the-source'] = {
     {id='doors-locked', kind='locked', to='all', doors='all', allow={['security-door']=false, ['inspection-door']=false, ['junk-door']=false},
       text='Every door is locked, to both sides.'},
     {id='lead-officer', kind='interact', target='captured-officer', by='rebel',
-      text='A Rebel figure may interact with the captured officer to do one of: the hero and the officer each move 2 spaces; open a door next to the officer; secure a terminal next to the officer.'},
+      text='A Rebel figure may interact with the captured officer to do one of: the hero and the officer each move 2 spaces; open a door next to the officer; secure a terminal next to the officer.',
+      options={
+        {id='move', text='The hero and the officer each move 2 spaces.',
+          effects={{kind='move', figure='captured-officer', spaces=2, by='rebel'}, {kind='move', figure='self', spaces=2}}},
+        {id='open', text='Open a door next to the officer.', effects={{kind='openDoor', door={near='captured-officer'}}}},
+        {id='secure', text='Secure a terminal next to the officer.', effects={{kind='secure', target='terminal', near='captured-officer', side='rebel'}}},
+      }},
     {id='free-officer', kind='interact', target='captured-officer', by='imperial',
+      unless={figures={side='rebel', healthy=true, near={target='captured-officer', spaces=3}}},
       text='While no healthy Rebel figure is within 3 spaces of the captured officer, an Imperial figure may interact with him to free him.'},
   },
 

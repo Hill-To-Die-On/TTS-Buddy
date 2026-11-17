@@ -10,7 +10,7 @@ for _,f in ipairs({'dice', 'units', 'map', 'sight', 'rules'}) do dofile('tts/imp
 dofile('tts/imperial-assault/missions/mission.lua')
 for _,f in ipairs(MISSIONS) do dofile('tts/imperial-assault/missions/'..f) end
 for _,f in ipairs({'missions/campaign.lua', 'missions/core-campaign.lua', 'campaign/cards.lua', 'campaign/record.lua',
-  'campaign/upgrades.lua', 'player/eval.lua', 'player/view.lua', 'player/imperial.lua', 'player/rebel.lua', 'player/match.lua'}) do
+  'campaign/upgrades.lua', 'player/eval.lua', 'player/view.lua', 'player/imperial.lua', 'player/rebel.lua', 'runner/runner.lua', 'runner/rules.lua', 'runner/effects.lua', 'player/match.lua'}) do
   dofile('tts/imperial-assault/'..f)
 end
 local T, E, V, P, R, M = IATactics, IAEval, IAView, IAImperial, IARebel, IAMatch

@@ -60,7 +60,7 @@ IAMissions['imperial-hospitality'] = {
       text='A Rebel figure may interact with a door and pass a 2-success Tech test to open it.'},
     {id='attack-terminal', kind='attackable', target='terminal', by='rebel', health=6, defence={'black'},
       text='A Rebel figure may attack the terminal (6 health, one black defence die) to destroy it.'},
-    {id='wreck-terminal', kind='interact', target='terminal', by='rebel', test={attributes={'tech'}, successes=2},
+    {id='wreck-terminal', kind='interact', target='terminal', by='rebel', test={attributes={'tech'}, successes=2}, destroys=true,
       text='A Rebel figure may interact with the terminal and pass a 2-success Tech test to destroy it.'},
     {id='transmission', text='At the end of round 4 the terminal sends its data unless it has been destroyed.'},
     {id='captive-ally', kind='ally', figure='captive', active=false,
