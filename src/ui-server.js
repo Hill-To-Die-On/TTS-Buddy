@@ -5,8 +5,9 @@
 // only; the page's script and style are files in src/ui/, served from here, with nothing from a CDN. No secret is
 // shown or stored: API keys stay in the environment, and log lines are redacted (src/buddy-status.js).
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { readStatus, statusPath } from './buddy-status.js';
@@ -21,6 +22,7 @@ import { defaultResources, hardwareLine, measureHardware } from './resources.js'
 import { checkGameDefaults, gameOptions, gameTitles, horrifiedMonsters, seatColours } from './saved-defaults.js';
 import { checkPlayer, defaultPlayer, modelProviders, playerFallbacks, playerPrimaries, readSettings, settingsPath, writeSettings } from './settings.js';
 import { JobRunner, jobCatalogue, maxWorkers } from './ui-jobs.js';
+import { tableInteractionView, tableInteractionsOf } from './mod-study/memory.js';
 
 export const defaultUiPort = 39996;
 const maxBodyBytes = 64 * 1024;
@@ -223,6 +225,7 @@ export class SettingsPage {
     }
     if (area === 'models' && !id && method === 'GET') return this.modelsView();
     if (area === 'status' && !id && method === 'GET') return readStatus(this.statusFile);
+    if (area === 'tables' && !id && method === 'GET') return { tables: this.tablesView() };
     if (area === 'games') {
       if (!id && method === 'GET') return { games: this.gamesView() };
       if (!gameTitles[id]) return undefined;
@@ -341,11 +344,34 @@ export class SettingsPage {
           ? { exists: true, folder: memory.folder, learned: memory.learnedParts().map(part => part.title), history: memory.historyCount() }
           : { exists: false, folder: gameFolder(this.home, id), learned: [], history: 0 },
         tuned: tunedView,
+        // What Buddy knows about this game's tables (docs/mod-study.md): a summary of each scan and study, read-only.
+        tables: tableInteractionsOf(memory).map(tableInteractionView),
         ...(id === 'imperial-assault' && { campaigns: listCampaigns({ home: this.home }) }),
         ...(id === 'horrified' && { monsters: horrifiedMonsters }),
         ...(gameOptions[id].includes('seats') && { colours: seatColours }),
       };
     });
+  }
+
+  // Every table Buddy has scanned, in every game's memory, including mods with no game of their own yet.
+  tablesView() {
+    let folders = [];
+    try {
+      folders = readdirSync(join(this.home, 'games'), { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
+    } catch {
+      return [];
+    }
+    const tables = [];
+    for (const game of folders) {
+      let memory = null;
+      try {
+        memory = GameMemory.open({ home: this.home, pack: packFor(game, gameTitles[game] ?? game) });
+      } catch {
+        continue;
+      }
+      tables.push(...tableInteractionsOf(memory).map(tableInteractionView));
+    }
+    return tables;
   }
 
   saveDefaults(game, body) {

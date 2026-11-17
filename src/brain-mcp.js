@@ -16,7 +16,8 @@ const notRunning = "Buddy isn't running, or isn't ready for a desktop assistant.
 const instructions = 'You can play a board game in Tabletop Simulator as Buddy. Call wait_for_decision, read the question, ' +
   'then call choose_move with its question_id and one of the offered letters. Repeat until the player says the game is over. ' +
   "You only choose among the letters Buddy offers; Buddy's rules engine checks each move and its table agent moves the pieces. " +
-  'Sometimes, in a cooperative game, wait_for_decision gives you a chat message instead: answer it with say_in_chat.';
+  'Sometimes, in a cooperative game, wait_for_decision gives you a chat message instead: answer it with say_in_chat. ' +
+  "When Buddy is learning a Workshop mod, wait_for_decision may give you a study question about the mod's scripts instead: answer it with answer_study.";
 
 export const tools = [
   {
@@ -72,6 +73,23 @@ export const tools = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   {
+    name: 'answer_study',
+    title: "Answer Buddy's study of a mod",
+    description: 'Answers a study question from wait_for_decision (docs/mod-study.md): Buddy is learning a Tabletop Simulator Workshop ' +
+      "mod and asks you to read part of its scripts. Send the JSON the question asks for, in exactly its shape, as text. Use your own " +
+      "words and never copy the mod's code. Buddy checks the shape and may ask again once if it can't use the answer.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        question_id: { type: 'string', description: 'The question_id of the study question from wait_for_decision.' },
+        json: { type: 'string', minLength: 2, maxLength: 400000, description: 'The JSON answer, as text.' },
+      },
+      required: ['question_id', 'json'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
     name: 'get_status',
     title: "Buddy's status",
     description: 'Says whether Buddy is running, which game it is playing and whether a decision is waiting. It never changes anything.',
@@ -114,6 +132,16 @@ export function createHelper({ file = brainFilePath(), fetchImpl = globalThis.fe
       if (!asked.waiting) {
         return textResult('Buddy has no decision waiting yet. Call wait_for_decision again to keep playing.', { structured: { waiting: false } });
       }
+      if (asked.kind === 'study') {
+        return textResult([
+          `Buddy is studying a Workshop mod's scripts and asks you to read part ${asked.part} of ${asked.of}.`,
+          `Question ID: ${asked.id}`,
+          '',
+          asked.prompt,
+          '',
+          `Answer by calling answer_study with question_id "${asked.id}" and your JSON, then call wait_for_decision again for the next part.`,
+        ].join('\n'), { structured: { waiting: true, kind: 'study', questionId: asked.id, part: asked.part, of: asked.of } });
+      }
       if (asked.kind === 'chat') {
         return textResult([
           `A person at the table said something to Buddy${asked.game ? ' in ' + asked.game : ''}.`,
@@ -155,6 +183,16 @@ export function createHelper({ file = brainFilePath(), fetchImpl = globalThis.fe
       if (!reply) return textResult(notRunning, { isError: true });
       if (reply.status === 200) return textResult('Buddy will say it in the table chat. Call wait_for_decision to carry on.');
       return textResult(reply.body?.error ?? 'Buddy did not take that line.', { isError: true });
+    },
+
+    async answer_study(args) {
+      if (typeof args.question_id !== 'string' || typeof args.json !== 'string') {
+        return textResult('Give the question_id of the study question and the JSON answer as text.', { isError: true });
+      }
+      const reply = await brain('/api/study', { method: 'POST', body: { id: args.question_id, text: args.json }, timeoutMs: 30_000 });
+      if (!reply) return textResult(notRunning, { isError: true });
+      if (reply.status === 200) return textResult('Buddy has the answer and is checking it. Call wait_for_decision for the next part.');
+      return textResult(reply.body?.error ?? 'Buddy did not take that answer.', { isError: true });
     },
 
     async get_status() {

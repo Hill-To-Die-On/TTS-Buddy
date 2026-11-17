@@ -40,3 +40,38 @@ Imperial Assault 3D, done by hand so far:
 - the play flow and checklist are `docs/notes/imperial-assault-mod-playflow.md`, in progress.
 
 These are the worked examples the built study should reproduce. Horrified and Flamme Rouge get theirs next, then every new game before Buddy plays it.
+
+## What was built
+
+Built on 17 November 2026 (`src/mod-study/`), test-first, with fakes and the cached saves on the development PC. The model-written study has not been run live yet: it uses The User's subscription assistant, so it waits for their go-ahead.
+
+**The scan** (`src/mod-study/scan.js`, Node built-ins only). `start-buddy.cmd --study <Workshop ID>` finds the cached save in Tabletop Simulator's mods folder: `TTS_BUDDY_TTS_MODS` if set, then the Documents folder Windows really uses (read from the registry, so a Documents folder moved into OneDrive is found), the usual Documents folders, and the game's own `Tabletop Simulator_Data\Mods`. `--study-file <path>` reads a save from anywhere. Lua is read by a small lexer that knows strings, escapes, comments and long brackets (`[[ ]]`, `[==[ ]==]`), then token patterns; there is no full parser. Scripts with the same text are scanned once and list every object that carries them. The index lists:
+- each script, global or per object (GUID, nickname, the bag it is in, its state), with its size and lines;
+- each global function, with its first and last line, including `_G['Menu' .. i .. 'Press']` and `Name = function` forms (dynamic names keep their literal parts: `Menu…Press`);
+- each `createButton` and `editButton`, inline or through a table variable (with fields set on it before the call), and button tables kept for later: label, click function, function owner, width and height (a plain local such as `width = w` takes the last number given to it in the function), the enclosing function, and flags for a tiny clickable area (under 50 either way) or a label only (width or height 0);
+- player colour checks either way round (`playerColor == 'Black'`, `'Red' == c.color`, `player.color ~= 'White'`), but not a die's or a name's;
+- XML UI elements with handlers, repeated elements counted once (Imperial Assault's 911 handlers become 26 entries);
+- event handlers (`onLoad` or `onload`, `onSave`, `onChat`, drop, zone and container events and the rest);
+- `destruct`, `destroy` and `destroyObject`, `shuffle`, `takeObject`, `setPositionSmooth`, `Global.call` and `object.call` (with the function each names), counted per function.
+
+The index holds names, GUIDs, line numbers and labels cut to 60 characters, never the mod's code; a test checks for code in it.
+
+**The study** (`src/mod-study/study.js`). The sections sent to the model are the functions behind every button, UI handler, event and named call, plus the functions those call in the same script; a small object script (under 6,000 characters) goes whole. They go in chunks within the writer's budget (60,000 characters for a desktop assistant; for a local model, three characters a token of its loaded context, less 9,000 tokens for the answer). Each chunk asks for the features in its sections, with the scan's findings for those scripts; one last question gives the whole feature map and the scan and asks for the play flow and the checklist. Replies are read as JSON (a code fence is fine) and checked against the fixed shape: decision `use`, `wrap` or `own`, required fields, each text within a fixed length, steps numbered 1, 2, 3 and each check after a real step. Extra fields are dropped. A bad reply is asked again once, with the problem; a second bad reply stops the study and keeps the scan. The same feature from two chunks is kept once.
+
+**Who writes it** (`src/mod-study/route.js`). By default a desktop assistant first: the command opens the brain port as `--assistant` does and waits up to two minutes for one to connect. A study question is a new kind on the brain port: a long prompt that takes one long JSON answer (up to 400,000 characters), handed out only when no move or chat question is waiting, through the tool helper's new `answer_study` tool. If no assistant connects, a local model that is already loaded writes it, if it is about 14B or more and Tabletop Simulator is not running; the study never loads or unloads a model. `--study-with assistant` or `--study-with local` chooses. If another Buddy is running with its brain port, the study leaves that port alone. With neither writer, Buddy keeps the scan and says what is missing. For Imperial Assault 3D the study is 8 chunks for an assistant, about 416,000 characters of prompt in all; Horrified is 5.
+
+**Game memory** (`src/mod-study/memory.js`). The scan and the study are one learned part per Workshop ID, `table-<id>`, kind `table-interaction`, always drafted, in the game's folder (`games/imperial-assault/table-1595192931.json`, and so on). A mod with no game of its own gets `games/workshop-<id>/`. The basis says when it was scanned, by whom it was studied and that no person has checked it. `--scan-only` re-scans and keeps the study if the save has not changed; if it has, the old study is set aside with a note. The table agents read it with `loadTableInteraction` or `readTableInteraction`, and `featureFor`, `flowOf` and `checklistOf`. `--study-show <id>` prints it and `--study-forget <id>` removes it after a typed yes. `--reset-learnings <game>` removes it with the other learned parts, and `--forget-game <game>` deletes it with the folder.
+
+**Shown.** The settings page has a read-only "What Buddy knows about this table" in each game's card, and "Other mods Buddy has studied" for mods with no game yet (`GET /api/tables`). When Buddy joins a table it says one `Study:` line, which also goes to the settings page's status.
+
+**First runs** (scan only, into a throwaway memory folder, because Tabletop Simulator was running a live Imperial Assault session):
+
+| Mod | Scripts (objects) | Global functions | Buttons (tiny) | Colour checks | Event handlers | UI handlers |
+| --- | --- | --- | --- | --- | --- | --- |
+| Imperial Assault 3D (1595192931) | 103 (150) | 411 | 71 (2) | 23 | 123 | 911 |
+| Horrified (3455832020) | 26 (25) | 238 | 30 (0) | 0 | 31 | 0 |
+| Flamme Rouge (1203556563) | 1 (0) | 2 | 0 | 0 | 2 | 0 |
+
+`test/mod-scan-ia.test.js` sets the Imperial Assault scan against the hand-made feature map: the expansion toggles (`Menu…Press`, height 5, tiny) and the help steps (height 5) on `78932d`, `Done` and `Done1` with what each calls, `Start` taking objects out of the bags, the `Spawn` and `LoadMap` buttons made in `onObjectLeaveContainer`, the hero sheet's buttons, `clearmap` and the other global UI handlers, `onChat`, the five silent setters, `Spawn` refusing White and the threat clickers wanting Black. It is skipped on a PC that has not downloaded the mod. Flamme Rouge's mod has only a stub global script, so its study has nothing to read: its table is all objects.
+
+**Still to do:** run the model-written study live on Imperial Assault with The User's assistant and compare it with the hand-made feature map and play flow; have the table agents read the study; and store the first scans in the real memory folder (`start-buddy.cmd --study <id> --scan-only`).
