@@ -449,9 +449,12 @@ export class MultiSeatSession {
   }
 
   observe(view) {
+    // A new match on the same table (start, or the next mission) keeps numbering the table's lines on, so what the
+    // window has said stays said. Only lines numbered from the start again (a table agent installed afresh) are new.
     if (view.matchId !== this.matchId) {
       this.matchId = view.matchId;
-      this.lastSeq = -Infinity;
+      const newest = Math.max(-Infinity, ...view.announcements.map(item => item.seq));
+      if (!(newest >= this.lastSeq)) this.lastSeq = -Infinity;
     }
     const said = [];
     for (const item of [...view.announcements].sort((a, b) => a.seq - b.seq)) {

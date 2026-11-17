@@ -692,7 +692,7 @@ local function decide(p, option, news)
   local o = q.options[option]
   local s = p.s
   if d.kind=='choose' then
-    news[#news+1] = 'The '..(d.by=='imperial' and 'Empire' or 'Rebels')..' choose: '..o.text
+    news[#news+1] = (d.by=='imperial' and 'The Empire chooses: ' or 'The Rebels choose: ')..o.text
     p.chosen[#p.chosen+1] = o.id
     if d.ref then
       local out, why = IAMission.choose(p.tracker, d.ref, o.id)

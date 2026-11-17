@@ -105,6 +105,24 @@ function M.start(st, T, p)
   return true
 end
 
+-- Where a mission's door stands on the table: the middle of its edges ('c,r E' is the edge between square c,r and the
+-- square east of it).
+local STEP = {E={1, 0}, W={-1, 0}, S={0, 1}, N={0, -1}}
+local function doorPoint(L, grid, o)
+  local sx, sz, n = 0, 0, 0
+  for _,e in ipairs(type(o.at)=='table' and o.at or {o.at}) do
+    local x, y, side = string.match(tostring(e), '^(%d+),(%d+)%s*(%a?)$')
+    x, y = tonumber(x), tonumber(y)
+    if x then
+      local d = STEP[side] or {0, 0}
+      local a, b = IATable.centre(L, grid, x, y), IATable.centre(L, grid, x+d[1], y+d[2])
+      sx, sz, n = sx+(a.x+b.x)/2, sz+(a.z+b.z)/2, n+1
+    end
+  end
+  if n==0 then return nil end
+  return {x=sx/n, z=sz/n}
+end
+
 -- The mod's detached markers against the grid, under a layout: every terminal and crate of the mission must stand on a
 -- square of the same kind, and the doors on their edges. Returns ok, a line about it, and {[object id]=guid} for the
 -- mod's own terminals, crates and doors.
@@ -122,9 +140,16 @@ function M.check(T, p, L)
       local kind = (string.find(name, 'Terminal', 1, true) and 'terminal') or (string.find(name, 'Crate', 1, true) and 'crate')
         or (string.find(name, 'Door', 1, true) and 'door') or nil
       if kind=='door' then
+        -- Each of the mod's doors is the mission's door nearest it that has none yet.
         doors = doors+1
-        local x, y = IATable.squareAt(L, grid, T.position(obj))
-        for _,o in ipairs(p.mission.map.objects or {}) do if o.kind=='door' and not pieces[o.id] then pieces[o.id] = T.guid(obj) end end
+        local at = T.position(obj)
+        local best, bestD = nil, nil
+        for _,o in ipairs(p.mission.map.objects or {}) do
+          local q = o.kind=='door' and not pieces[o.id] and doorPoint(L, grid, o)
+          local d = q and ((q.x-at.x)^2+(q.z-at.z)^2) or nil
+          if d and (not bestD or d<bestD) then best, bestD = o, d end
+        end
+        if best then pieces[best.id] = T.guid(obj) end
       elseif kind then
         local x, y = IATable.squareAt(L, grid, T.position(obj))
         local at = x and (x..','..y) or nil
@@ -150,6 +175,7 @@ function M.tick(st, T)
   load.done = true
   local L = M.layout(load.grid)
   local ok, line, pieces = M.check(T, p, L)
+  st.modAside = nil
   if ok then
     p.layout = L
     st.modPieces = pieces
@@ -163,6 +189,39 @@ function M.tick(st, T)
 end
 
 function M.waiting(st) return st.mapLoad~=nil and not st.mapLoad.done end
+
+-- Where Buddy puts the mod's pieces the mission has taken off the map (a destroyed terminal, a collected crate, an open
+-- door), in a row south of the map; a door shut again goes back where it stood.
+M.ASIDE = {x=-20, z=-52, step=3}
+
+-- The mod's own terminals, crates and doors follow the mission (each request IATable.sync runs; a piece is moved only
+-- when what the mission says of it changes).
+function M.pushPieces(st, T, p)
+  local pieces = st.modPieces
+  if not pieces then return 0 end
+  st.modAside = st.modAside or {}
+  local off = {}
+  for _,ob in ipairs(IAPlay.objectsView(p)) do off[ob.id] = (ob.destroyed or ob.open) and true or false end
+  local moved = 0
+  for id,guid in pairs(pieces) do
+    local now, was = off[id]==true, st.modAside[id]
+    if now~=(was~=nil) then
+      local obj = T.get(guid)
+      if obj then
+        if now then
+          local n = 0 for _ in pairs(st.modAside) do n = n+1 end
+          st.modAside[id] = T.position(obj)
+          T.move(obj, {x=M.ASIDE.x+n*M.ASIDE.step, y=st.modAside[id].y or 2, z=M.ASIDE.z})
+        else
+          T.move(obj, was)
+          st.modAside[id] = nil
+        end
+        moved = moved+1
+      end
+    end
+  end
+  return moved
+end
 
 -- Before the next mission: the last mission's map off the table through the mod's own Clear Map (audit D4). It takes
 -- every object described "Current Map" (the map, its markers and the Imperial figures), puts the deployment cards back
@@ -179,7 +238,7 @@ function M.clearPrevious(st, T)
     end
     if not was then return false end
   end
-  st.modMapOut = nil
+  st.modMapOut, st.modAside = nil, nil
   local ok = IATable.callMod('clearmap')
   if st.setupCache then st.setupCache.force = true end
   IAAgent.say(st, T, ok and ('Buddy cleared '..was..' from the table with the mod\'s Clear Map: its map, markers and Imperial figures are gone, the deployment cards are back by their deck and the heroes are back on their sheets.')

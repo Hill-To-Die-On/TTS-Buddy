@@ -150,6 +150,13 @@ Started 12 November 2026.
   - **The campaign log** is left for later.
 - **The overnight all-Buddy run's blockers, 18 November 2026** (tested offline).
   - **The next mission now loads.** A Simple Task, a grey side mission, never reached the mod's table: Buddy looked for the mission's card only in the story decks and gave up without a word, leaving Aftermath's map out. As a mission begins, Buddy now clears the last one with the mod's own Clear Map, then finds the new card in its own side mission deck (or a story deck, or the mod's side mission decks) and loads it with the same placement check. A card it can't find is said, and Buddy draws its own grid. A deployment card Clear Map put back beside its deck is used again, counting only the figures on the table now.
+  - **The window, the words and the stage, 18 November 2026** (tested offline):
+    - A new match (start, or the next mission) no longer replays the table's earlier lines in the Buddy window; only a table agent installed afresh, whose lines are numbered from the start again, is read from the start.
+    - The setup's note is given only for a step that asks something of a person (Buddy's own steps are said once, in the table's chat), Buddy seats are no longer told to drag their sheets, and once the mod's setup is done the window says the mission is ready to start, not "choose the seats". A setup core typed after the expansions were chosen is accepted with nothing to do.
+    - Names, not ids: where the campaign stands ("Now: the Rebel upgrades"), a Rebel Buddy's class card and next mission by their printed names, and "The Empire chooses".
+    - The mod's Rebel Credits and Rebel XP trackers follow the record between missions (`setCredits`, `setXP`).
+    - The mod's terminals, crates and doors follow the mission: destroyed, collected or open, they are moved off the map; a door shut again goes back.
+    - In the Rebel upgrades a Rebel Buddy waits with done while another Rebel Buddy's hero still has a class card or an Item to take (Fenn's done had closed the class cards before Gaarkhan took his), and a done in the class card part says it moves on to the Items.
   - **A hero's class card choices now read in Node.** Fenn's Tactical Movement is a choice of kind `card`, which Node's seat-view check didn't know, so Blue's whole view was refused and Buddy took no actions. Node now knows every kind of choice the tactics make (`card`, `choose`, `push`, `place` were missing), takes a word as a card's option (Wookiee Fortitude's heal) and passes the card's name on. A view it can't read is said once for that seat, with the reason, until it reads again; it was said on every poll.
 - **Still owed:**
   - offering those setup choices at the table, and trading items at mission setup;

@@ -142,11 +142,27 @@ local function stageFor(st, colour)
   local cs = st.campaign
   local mine = seat(st, colour)
   if not mine then return out end
-  for _,ch in ipairs(S.choices(cs)) do
+  local all = S.choices(cs)
+  -- A done ends that part of the Rebel upgrades for every hero, so a Rebel Buddy waits with it while another Rebel
+  -- Buddy's hero still has a class card or an Item to take (the overnight run: Fenn's done closed the class cards
+  -- before Gaarkhan took his). A person may still say done whenever they like.
+  local othersBusy = false
+  if mine.side=='rebel' and mine.controller=='buddy' then
+    for _,s in ipairs(st.seats) do
+      if s.side=='rebel' and s.controller=='buddy' and s.colour~=colour and s.hero then
+        for _,ch in ipairs(all) do
+          if ch.hero==s.hero and (ch.kind=='classCard' or ch.kind=='buy') then othersBusy = true end
+        end
+      end
+    end
+  end
+  for _,ch in ipairs(all) do
     if mine.side=='imperial' then
       if ch.side=='imperial' then out[#out+1] = ch end
     elseif ch.side=='rebel' then
       if ch.hero and ch.hero==mine.hero then out[#out+1] = ch
+      elseif ch.kind=='done' and othersBusy then
+        -- (held back: another Rebel Buddy's hero is still choosing)
       elseif ch.shared or not ch.hero then out[#out+1] = ch end
     end
   end
@@ -376,6 +392,7 @@ local function note(st)
   if st.pending then return st.pending.prompt end
   if st.phase=='setup' then return IASetup.note(st) or '' end
   if IAModMap.waiting(st) then return 'The mod lays out '..tostring(st.mapLoad.name)..'\'s map; Buddy checks it before play.' end
+  if st.phase=='seating' and st.setupSnap and st.setupSnap.phase~='none' then return 'The setup is done: type start in the Buddy window, or press Start the mission on Buddy\'s board.' end
   if st.phase=='seating' then return 'Choose who plays each Rebel seat and its hero, then Start. Black is Buddy, the Empire and games master.' end
   if st.phase=='finished' then return st.resultText or 'The mission is over.' end
   if st.phase=='campaign' then
@@ -441,7 +458,9 @@ function A.public(st, T)
   return {game='imperial-assault', mission=st.mission, matchId=st.matchId, revision=st.revision, phase=st.phase,
     status=st.status, busy=false, round=p and p.s.round or 0, note=note(st), seats=seatList(st), turn=turn, waitingFor=A.waitingFor(st),
     missionInfo=missionView(st), state=A.stateJson(st), announcements=announcements, winner=st.winner or J.null,
-    result=st.result or J.null, campaign=campaignView(st)}
+    result=st.result or J.null, campaign=campaignView(st),
+    -- The mod's own campaign setup is on the table: its organisers decide the seats, so the window says start.
+    modSetup=(st.setupSnap~=nil and st.setupSnap.phase~='none')}
 end
 
 -- What only the Imperial seat knows: the reserves, unrevealed events, and the whole campaign record (for saving).
@@ -729,6 +748,7 @@ local function finishMission(st, T)
       return
     end
     say(st, T, 'The result is in the campaign log. '..S.summary(st.campaign))
+    IT.syncCampaign(st)
     enterStage(st, T)
   else
     st.phase = 'finished'
@@ -810,6 +830,7 @@ local function applyStage(st, T, colour, a)
   say(st, T, line)
   st.declined = {}
   bump(st)
+  IT.syncCampaign(st)
   if st.campaign.record.step~='rebelUpgrade' and st.campaign.record.step~='imperialUpgrade' and st.campaign.record.step~='mission' then enterStage(st, T) end
   return true
 end

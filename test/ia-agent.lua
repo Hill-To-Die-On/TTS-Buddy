@@ -527,6 +527,17 @@ eq(pub.phase, 'campaign'); assert(pub.campaign.need, 'the next mission is waitin
 local stageChat = table.concat((function() local t = {} for i,s in ipairs(W.said) do t[i] = s.text end return t end)(), '\n')
 hasnt(stageChat, 'agenda card', 'the Empire\'s purchases stay secret')
 hasnt(stageChat, 'nothing to buy', 'the Empire\'s last step reads as a choice, whether or not it had any')
+-- Names, never ids, for the people at the table: no step, card or mission id (camelCase or a hyphenated mission id).
+for line in string.gmatch(stageChat, '[^\n]+') do
+  assert(not string.find(line, '%f[%w]%l+%u%l'), 'an id in the chat: '..line)
+  assert(not string.find(line, 'mission: %l+%-%l'), 'a mission id in the chat: '..line)
+end
+has(stageChat, 'Now: the Rebel upgrades', 'where the campaign stands, in words')
+-- The mod's Rebel Credits and Rebel XP trackers follow the record through the stage (setCredits, setXP; the mod's XP
+-- is one number for the party: the heroes' unspent XP together).
+local rec = st().campaign.record
+local partyXP = 0 for _,h in ipairs(rec.heroes) do partyXP = partyXP+(h.xp or 0) end
+eq(W.mod.credits, rec.credits, 'the mod\'s credits tracker'); eq(W.mod.xp, partyXP, 'the mod\'s XP tracker')
 -- Imperial class cards are open information (Rules Reference Guide): each one Black takes is said, and the class, XP
 -- and class cards of the Empire are in the public campaign view. Agenda cards are not.
 local classTaken = 0
@@ -601,6 +612,29 @@ local L2 = IATable.layoutFor(st().play)
 local px, py = IATable.squareAt(L2, grid, pawn('stormtrooper-1').pos)
 eq(px, 2); eq(py, 4)
 eq(control('layout', {square=2}).result, 'rejected', 'not during a mission')
+-- An all-Buddy stage between missions (the overnight run): each Rebel Buddy takes its own hero's class cards before the
+-- class card part ends (a done there ends it for every hero), and says what its done means.
+fresh()
+call{op='seats', assign={Blue='buddy', Red='buddy'}}
+eq(control('start', {campaign={group='allbuddy'}, heroes={Blue='fenn', Red='gaarkhan'}}).result, 'applied')
+do
+  local r = st().campaign.record
+  IATable.clear(st(), Workshop.tts())
+  st().play, st().phase = nil, 'campaign'
+  r.step, r.part, r.current = 'rebelUpgrade', 'rebelUpgrade', nil
+  r.upgrade = {side='rebel', phase='class'}
+  for _,h in ipairs(r.heroes) do h.xp = 1 end
+  A.bump(st())
+  for _=1,20 do
+    if not (r.upgrade and r.upgrade.phase=='class') then break end
+    local w = call{op='public'}.waitingFor[1]
+    if not w then break end
+    local v = view(w.seat)
+    eq(act(w.seat, v.suggested, v).result, 'applied')
+  end
+  for _,h in ipairs(r.heroes) do eq(h.xp, 0, h.id..' took a class card before the class card part ended') end
+  assert(said('No more class cards for me: on to the Items.'), 'a done in the class card part says so')
+end
 -- Without the mod's tracker functions nothing breaks.
 fresh({noTrackers=true})
 call{op='seats', assign={Blue='person', Red='person'}}

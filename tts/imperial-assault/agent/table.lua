@@ -168,6 +168,8 @@ function IT.sync(st, T, p)
   -- On the mod's map, the mod's own figures (agent/modfigures.lua): Buddy's numbers pushed to them first.
   local MF = IAModFigures
   if MF then MF.push(st, T, p) end
+  -- The mod's terminals, crates and doors on its map, likewise (agent/modmap.lua).
+  if IAModMap then changed = changed+IAModMap.pushPieces(st, T, p) end
   local function mods(k) return MF~=nil and MF.owned(st, k) end
   local function place(k, pos, make, name, description, tint)
     local obj = piece(st, T, k)
@@ -322,10 +324,27 @@ function IT.syncTrackers(st, T, p)
   end
   set('setThreatLevel', 'getThreatLevel', s.threatLevel)
   set('setThreat', 'getThreat', math.max(0, math.min(20, s.threat or 0)))
+  for _,d in ipairs(IT.syncCampaign(st)) do did[#did+1] = d end
+  return did
+end
+
+-- The mod's Rebel Credits and Rebel XP trackers from the campaign record, through its quiet setters (setCredits,
+-- setXP; the mod keeps one XP number for the party, so it shows the heroes' unspent XP together). Called whenever the
+-- record moves on: after a mission's result, each choice between missions, and with the other trackers.
+function IT.syncCampaign(st)
+  local did = {}
   local cs = st.campaign
-  if cs and cs.record and cs.record.credits and st.creditsShown~=cs.record.credits and call('setCredits', cs.record.credits) then
-    st.creditsShown = cs.record.credits
+  local r = cs and cs.record
+  if not r or st.trackers==false then return did end
+  if r.credits and st.creditsShown~=r.credits and call('setCredits', r.credits) then
+    st.creditsShown = r.credits
     did[#did+1] = 'setCredits'
+  end
+  local xp = 0
+  for _,h in ipairs(r.heroes or {}) do xp = xp+(h.xp or 0) end
+  if st.xpShown~=xp and call('setXP', xp) then
+    st.xpShown = xp
+    did[#did+1] = 'setXP'
   end
   return did
 end

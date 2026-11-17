@@ -88,7 +88,7 @@ assert(said('Buddy unticked all eight expansions on the mod\'s menu and pressed 
 call{op='public'}
 eq(st().setupSnap.phase, 'choosing', 'the mod\'s help menu is next')
 local again = control('setupCore')
-eq(again.result, 'rejected'); has(again.reason, 'already chosen')
+eq(again.result, 'applied', 'nothing left to do once the expansions are chosen'); eq(W.menuDone, 1, 'and Done is not pressed again')
 print('Imperial Assault setup core tests passed')
 
 -- The Buddy window's setup core does the same.
@@ -106,6 +106,12 @@ call{op='public'}
 call{op='public'}
 eq(W.menuDone, 1, 'Buddy pressed Done itself, once')
 assert(said('Nobody at this table is a person, so Buddy sets up a Core campaign itself'), chat())
+-- With nobody to tell, the setup's note is empty (the table's chat says each step), and no Buddy seat is told to drag.
+local allBuddyPub = call{op='public'}
+eq(allBuddyPub.note, '', 'no note for steps only Buddy takes')
+assert(not said('drag your hero sheet'), 'Buddy seats are not told to drag their sheets: '..chat())
+-- A setup core typed after Buddy did it is no trouble.
+eq(control('setupCore').result, 'applied', 'nothing left to do, and nothing turned down')
 print('Imperial Assault setup all-Buddy menu tests passed')
 
 -- The cards laid out: heroes on the organisers, the Empire's class and agenda, the greens, the side deck -----------------
@@ -226,6 +232,8 @@ eq(n, 0, 'nobody is asked to clear it')
 eq(pub.phase, 'seating', 'the setup is done')
 assert(said('The setup is done'), chat())
 assert(st().board, 'Buddy\'s board appears now')
+eq(pub.modSetup, true, 'the public view says the mod\'s setup is on the table, so the window says start, not choose seats')
+has(pub.note, 'The setup is done', 'and the note says start')
 -- Start: the campaign the setup built, Aftermath's story card out of the Core story deck, then the grid.
 local started = control('start', {campaign={group='friday'}})
 eq(started.result, 'applied', tostring(started.reason))

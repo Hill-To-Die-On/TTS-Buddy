@@ -733,6 +733,15 @@ local function itemValue(cards, hero, id, cost)
   return v
 end
 local function heroName(id) return T.UNITS[id] and T.UNITS[id].name or tostring(id) end
+-- A class card's and a mission's printed names, for what Buddy says (never their ids).
+local function classCardName(cards, hero, id)
+  for _,c in ipairs((cards and cards.heroClasses and cards.heroClasses[hero]) or {}) do if c.id==id then return c.name end end
+  return tostring(id)
+end
+local function missionName(ch)
+  local m = IACampaigns and IACampaigns.core and IACampaigns.core.missions and IACampaigns.core.missions[ch.mission]
+  return ch.name or (m and m.name) or tostring(ch.mission)
+end
 
 function R.stage(cards, sv, a, b)
   local choices, settings = nil, nil
@@ -767,7 +776,7 @@ function R.stage(cards, sv, a, b)
     end
   end
   if best then
-    return best, heroName(best.hero)..' takes '..tostring(best.card)..' for '..tostring(best.cost)..' experience.'
+    return best, heroName(best.hero)..' takes '..classCardName(cards, best.hero, best.card)..' for '..tostring(best.cost)..' XP.'
   end
   if buy then
     local it = itemOf(cards, buy.card)
@@ -775,11 +784,13 @@ function R.stage(cards, sv, a, b)
     return {type='propose', about='credits', choice=buy, reason=why, text=why..' Agreed?'}, why
   end
   if mission then
-    local why = 'Next mission: '..tostring(mission.mission)..(mission.forced and ' (forced).' or '.')
+    local why = 'Next mission: '..missionName(mission)..(mission.forced and ' (forced).' or '.')
     return {type='propose', about='mission', choice=mission, reason=why, text=why..' Shall we?'}, why
   end
   if done then
-    local why = 'Nothing more I need this stage.'
+    -- A done in the class card part only moves the stage on to the Items.
+    local upgrade = view.record and view.record.upgrade
+    local why = (upgrade and upgrade.phase=='class') and 'No more class cards for me: on to the Items.' or 'Nothing more I need this stage.'
     return {type='propose', about='stage', choice=done, reason=why, text=why..' Shall we move on?'}, why
   end
   return nil, 'No choice open to me.'

@@ -344,3 +344,17 @@ test('a seat view Buddy can\'t read is said once, with the reason, until it read
   await session.seatView('Blue');
   assert.equal(lines.length, 2, 'said again once it had read in between');
 });
+
+test('a new match on the same table doesn\'t replay what the window has already said; a restarted table agent does', async () => {
+  const lines = [];
+  const session = new MultiSeatSession({ call: async () => ({ ok: true }) }, { label: () => '' }, { playerFor: () => null, log: line => lines.push(line) });
+  const view = (matchId, seqs) => ({ matchId, phase: 'playing', status: 'running', waitingFor: [], seats: [], state: null,
+    announcements: seqs.map(seq => ({ seq, text: `line ${seq}` })) });
+  session.observe(view('setup', [1, 2, 3]));
+  // start (and continue) begin a new match: the table still holds the earlier lines, numbered on from them.
+  session.observe(view('aftermath', [1, 2, 3, 4, 5]));
+  assert.deepEqual(lines, ['line 1', 'line 2', 'line 3', 'line 4', 'line 5']);
+  // A table agent installed afresh numbers its lines from the start again: those are new.
+  session.observe(view('fresh', [1, 2]));
+  assert.deepEqual(lines.slice(5), ['line 1', 'line 2']);
+});

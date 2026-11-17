@@ -260,7 +260,10 @@ test('Buddy guides the mod\'s own campaign setup and takes its part, before any 
   for (let i = 0; i < 6; i++) await run.session.tick();
   const pub = validateImperialAssaultPublic(run.real.public());
   assert.equal(pub.phase, 'seating', pub.note);
-  assert.ok(run.lines.some(l => /has not started yet/.test(l)), 'now the seating line');
+  // The organisers decided the seats: the window says start, not "choose the seats".
+  assert.equal(pub.modSetup, true);
+  assert.ok(run.lines.some(l => /^Aftermath is ready to start\.$/.test(l)), 'now the start line: ' + run.lines.join('\n'));
+  assert.ok(!run.lines.some(l => /has not started yet|Type start when the seats are set/.test(l)), 'not the seating lines');
   for (const set of ['Imperial Industry', 'Agents of the Empire', 'Retaliation']) {
     for (const l of run.lines) assert.ok(!l.includes(set), `the Buddy window names an agenda set: ${l}`);
   }

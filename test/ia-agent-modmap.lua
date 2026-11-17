@@ -76,6 +76,22 @@ assert(math.abs(fenn.pos.x-c.x)<0.01 and math.abs(fenn.pos.z-c.z)<0.01, 'on its 
 local blocks = 0 for _,o in ipairs(W.spawned) do if o.type=='BlockSquare' and string.find(o.nickname or '', 'terminal') then blocks = blocks+1 end end
 eq(blocks, 0, 'no markers of Buddy\'s: the mod\'s terminals are there')
 eq(#(W.lines or {}), 0, 'no grid lines of Buddy\'s')
+-- The mod's own pieces follow the mission: a destroyed terminal and an open door go off the map; a door shut again
+-- comes back where it stood. The door is matched to the mission's door by where it stands.
+local p0 = st().play
+eq(st().modPieces['atrium-door']~=nil, true, 'the mod\'s door is the Atrium door')
+local term, door = W.byGuid[st().modPieces['terminal-1']], W.byGuid[st().modPieces['atrium-door']]
+local termAt, doorAt = {x=term.pos.x, z=term.pos.z}, {x=door.pos.x, z=door.pos.z}
+local function away(o, at) return math.abs(o.pos.x-at.x)+math.abs(o.pos.z-at.z)>10 end
+p0.s.objects['terminal-1'].alive = false
+p0.s.doors['atrium-door'].open = true
+IATable.sync(st(), Workshop.tts(), p0)
+assert(away(term, termAt), 'the destroyed terminal is off the map')
+assert(away(door, doorAt), 'the open door is off the map')
+p0.s.doors['atrium-door'].open = false
+IATable.sync(st(), Workshop.tts(), p0)
+assert(not away(door, doorAt) and math.abs(door.pos.x-doorAt.x)<0.01, 'the door shut again stands where it stood')
+assert(away(term, termAt), 'a destroyed terminal stays off')
 print('Imperial Assault mod map load tests passed')
 
 -- When the mod's map doesn't line up, Buddy's own grid ----------------------------------------------------------------------

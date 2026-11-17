@@ -155,6 +155,8 @@ export function validateImperialAssaultPublic(view) {
     announcements: list(view.announcements, 60).map(item => int(item?.seq) ? { seq: item.seq, text: line(item.text, 400) } : invalid()),
     winner: ['rebels', 'empire', 'none'].includes(view.winner) ? view.winner : view.winner == null ? null : invalid(),
     result: validateResult(view.result), campaign: validateCampaign(view.campaign),
+    // The mod's own campaign setup is on the table (its organisers decide the seats).
+    modSetup: view.modSetup === true,
     // Read by the version 2 loop; Imperial Assault has no tutorial or guided pauses yet.
     guide: null, tutorial: null, guided: null,
   };
@@ -345,9 +347,12 @@ export const imperialAssaultAdapter = {
   actionText: describeImperialAssaultAction,
   consentText: (view, action) => lowerFirst(action.label),
   // A blank line, the mission, and what to do about it, one short line each (src/console-format.js).
-  seatingLine: view => ['', `${view.missionInfo?.name ?? 'The mission'} has not started yet.`,
-    '  Choose the Rebel seats and heroes on the table, or with seat <colour> <role>.', '  Black is Buddy, the Empire and games master.',
-    '  Type start when the seats are set.'],
+  // After the mod's own setup the organisers have decided the seats and heroes: only start is left.
+  seatingLine: view => view.modSetup
+    ? ['', `${view.missionInfo?.name ?? 'The mission'} is ready to start.`, "  Type start, or press Start the mission on Buddy's board."]
+    : ['', `${view.missionInfo?.name ?? 'The mission'} has not started yet.`,
+      '  Choose the Rebel seats and heroes on the table, or with seat <colour> <role>.', '  Black is Buddy, the Empire and games master.',
+      '  Type start when the seats are set.'],
   finishLine: view => view.campaign?.winner
     ? `The campaign is over: the ${view.campaign.winner === 'rebel' ? 'Rebels' : 'Empire'} won.`
     : view.winner === 'rebels' ? `${view.missionInfo?.name ?? 'The mission'} is over: the Rebels won.`

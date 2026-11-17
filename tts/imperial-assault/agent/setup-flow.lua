@@ -70,19 +70,34 @@ function S.greenChoice(snap, chosen)
   return out
 end
 
--- What is left of the setup, in the mod's order. Each step: {id=, done=, text=} (text says what is needed now).
+-- An all-Buddy table: at least one Rebel Buddy, and no seat a person's. Nobody is there to ask.
+local function allBuddy(st)
+  local Ag = IAAgent
+  local buddies = 0
+  for _,c in ipairs(Ag.REBELS) do
+    local ctl = Ag.controller(st, c)
+    if ctl=='person' then return false end
+    if ctl=='buddy' then buddies = buddies+1 end
+  end
+  return buddies>0
+end
+
+-- What is left of the setup, in the mod's order. Each step: {id=, done=, text=, person=} (text says what is needed now;
+-- person: it asks something of a person at the table, so it is the setup's note; Buddy's own steps are said in the
+-- table's chat only).
 function S.steps(st, snap)
   local Ag = IAAgent
   local su = S.state(st)
   local out = {}
-  local function step(id, done, text) out[#out+1] = {id=id, done=done and true or false, text=text} end
-  step('expansions', snap.phase~='menu', 'Choose the expansions on the mod\'s menu, then press Done (or type setup core for a Core campaign).')
-  local missing, count = {}, 0
+  local function step(id, done, text, person) out[#out+1] = {id=id, done=done and true or false, text=text, person=person and true or false} end
+  step('expansions', snap.phase~='menu', 'Choose the expansions on the mod\'s menu, then press Done (or type setup core for a Core campaign).', not allBuddy(st))
+  local missing, count, buddyMissing = {}, 0, false
   for _,c in ipairs(Ag.REBELS) do
     local s = Ag.seat(st, c)
     local on = snap.onMat[c]
     if on and not string.find(on, '^unknown:') then count = count+1
-    elseif s.controller~='empty' then missing[#missing+1] = c end
+    elseif s.controller=='person' then missing[#missing+1] = c
+    elseif s.controller=='buddy' then buddyMissing = true end
   end
   local unready, buddyUnready = {}, false
   for _,c in ipairs(Ag.REBELS) do
@@ -91,9 +106,10 @@ function S.steps(st, snap)
   end
   local heroesText = #missing>0 and (list(missing)..': drag your hero sheet onto your organiser (the coloured mat above the map).')
     or #unready>0 and (list(unready)..': press the button with your hero\'s name on your hero sheet.')
-    or buddyUnready and 'Buddy is setting out its heroes.'
+    or (buddyMissing or buddyUnready) and 'Buddy is setting out its heroes.'
     or 'Two to four heroes play: drag a hero sheet onto each player\'s organiser.'
-  step('heroes', #missing==0 and count>=2 and #unready==0 and not buddyUnready, heroesText)
+  step('heroes', #missing==0 and not buddyMissing and count>=2 and #unready==0 and not buddyUnready, heroesText,
+    #missing>0 or #unready>0 or not (buddyMissing or buddyUnready))
   local camp = wanted(st)
   if camp then
     local saved = camp.record~=nil
@@ -101,7 +117,7 @@ function S.steps(st, snap)
     for _,c in ipairs(snap.classes) do if c.imperial then classOn = true end end
     step('class', saved or classOn, 'Black (Buddy) chooses the Imperial class.')
     step('agenda', saved or su.agenda~=nil or snap.agendaDeck~=nil, 'Black (Buddy) builds its agenda deck from six agenda sets.')
-    step('side', saved or su.campaign~=nil, 'The Rebels choose four green side missions, and Buddy deals the side mission deck.')
+    step('side', saved or su.campaign~=nil, 'The Rebels choose four green side missions, and Buddy deals the side mission deck.', not allBuddy(st))
   end
   step('clear', #snap.loose==0, 'Buddy moves the unused '..list(snap.loose)..' out of the way of its map and board.')
   return out
@@ -252,18 +268,6 @@ local function expansionAdvice(snap)
   return out
 end
 
--- An all-Buddy table: at least one Rebel Buddy, and no seat a person's. Nobody is there to ask.
-local function allBuddy(st)
-  local Ag = IAAgent
-  local buddies = 0
-  for _,c in ipairs(Ag.REBELS) do
-    local ctl = Ag.controller(st, c)
-    if ctl=='person' then return false end
-    if ctl=='buddy' then buddies = buddies+1 end
-  end
-  return buddies>0
-end
-
 -- A Core campaign on the mod's expansions menu, done by Buddy: asked for (the Buddy window's setup core, or the board's
 -- button), or by itself at an all-Buddy table. Only ticked sets are unticked, then the menu's own Done lays the Core
 -- Set out. Buddy's board goes first, as the mod lays cards out where it stands.
@@ -271,7 +275,8 @@ function S.core(st, T, why)
   local Ag = IAAgent
   local snap = st.setupSnap
   if not snap or snap.phase=='none' then return false, 'The mod\'s expansions menu isn\'t on the table.' end
-  if snap.phase~='menu' then return false, 'The expansions are already chosen: the mod laid its cards out.' end
+  -- Typed after Buddy (or someone) already did it: nothing left to do, and nothing to turn down.
+  if snap.phase~='menu' then return true end
   local ok, n, whyNot = S.untickAll(T)
   if not ok then return false, 'Buddy could not set up a Core campaign: '..whyNot..'. Please untick the expansions and press Done on the mod\'s menu.' end
   Ag.dropBoard(st, T)
@@ -387,7 +392,9 @@ function S.tick(st, T)
   if not cur then tell('ready', 'The setup is done. Type start in the Buddy window, or press Start the mission on Buddy\'s board.') end
 end
 
+-- The setup's note: only a step that asks something of a person (the Buddy window says it; Buddy's own steps are in
+-- the table's chat already).
 function S.note(st)
   local cur = S.current(st, st.setupSnap)
-  return cur and ('Setup: '..cur.text) or nil
+  return cur and cur.person and ('Setup: '..cur.text) or nil
 end
