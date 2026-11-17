@@ -1,6 +1,6 @@
 # Strategy: plans, roles, teamwork and reading the opponent
 
-Written 17 November 2026. A design and a phased plan; nothing in it is built yet. Asked for by Joel on 2026-11-17, after both Rebel Buddies in an all-Buddy run of Target of Opportunity spent six rounds trading shots with Stormtroopers and never went for the data core, the only way the Rebels could win.
+Written 17 November 2026. A design and a phased plan. Built so far: the shared core (S1, `tts/strategy/`, on toy games), with the differences from this design listed at the end of section 1.3. Asked for by Joel on 2026-11-17, after both Rebel Buddies in an all-Buddy run of Target of Opportunity spent six rounds trading shots with Stormtroopers and never went for the data core, the only way the Rebels could win.
 
 Joel wants Buddy to play with real depth in every game:
 - play the tactics that suit the piece it is moving;
@@ -115,6 +115,16 @@ Three layers. The bottom one exists; the middle one is new; the top one widens w
   A new plan replaces the old only when it scores better by `switchMargin`, so Buddy doesn't dither, but a trigger that breaks the current plan (its step is impossible) always re-plans.
 - **Explanation parts.** Every plan carries structured reasons (goal, step, who does what and why, the clock, the main risk) that the explain layer turns into words.
 - **Opponent model store** (section 5): reads from the current public state, tendencies from memory, both given to the evaluation as bounded adjustments.
+
+**As built in S1 (17 November 2026).** The core is `tts/strategy/core.lua` and `explain.lua`; the full contract is in `core.lua`'s header and [its README](../tts/strategy/README.md). Where it differs from 1.1 to 1.3:
+- **`rate` gives three numbers and takes a fourth argument:** `rate(piece, objective, situation, from)` returns progress per activation once there, the activations to get there (from where the piece stands, or from objective `from` when it moves on along the plan), and the expected loss per round while there. Travel and risk had no call of their own in 1.2.
+- **A new optional call, `cover(piece, task, situation)`,** gives a support task's share of its target's risk and the supporter's own risk. It is how a `screen` lowers risk.
+- **Enablers are fields on the objective:** `enables = {{objective, add, factor}}`. Once an enabler is done inside a plan, the named objective's combined rate is multiplied by `factor` and gains `add` a round (freed allies working the door). An enabler already done before the plan is the adapter's to reflect in its rates and pieces (the freed Saboteurs become pieces).
+- **Templates** are `{id, name, goal, with, steps, support}`: the steps are the goal and all it needs, with the enablers in `with` first; `support` lists the non-objective tasks a piece may take.
+- **The plan** also carries `tasks` (each piece's task in piece order, with `because`), `score`, `risk` and `fixed` (tasks teammates have stated). `madeAt` is a revision number, `expect.finish` is in rounds from now (`math.huge` if not within the horizon), and the explanation parts are `plan.why`.
+- **`switchMargin`** is a share of the current plan's score, of at least 1 point (default 0.1, so a 3% better plan stays out).
+- **An intent's `because`** is a short code (`bottleneck`, `best`, `helps`, `fixed`, `support`, `reserve`) that `explain.lua` words, so it stays a few bytes when it crosses to the table (section 9).
+- **A stated intent** arrives as a trigger `{kind='intent', piece, task, target}` and fixes that piece's task until freed; one the current plan contradicts breaks it.
 
 ### 1.4 How each game fits
 

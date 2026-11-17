@@ -1,0 +1,4 @@
+[
+  "tts/strategy/core.lua",
+  "tts/strategy/explain.lua"
+]

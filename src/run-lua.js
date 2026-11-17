@@ -22,6 +22,7 @@ writeFileSync(iaBundle, agentBundle(iaManifest.files.map(file => readFileSync(fi
 
 const suites = [
   ['test/rules.lua', 'Rule preview checks passed'],
+  ['test/strategy-core.lua', 'Strategy core tests passed', JSON.parse(readFileSync('tts/strategy/files.json', 'utf8'))],
   ['test/table.lua', 'Signal Run tutorial table tests passed'],
   ['test/presentation.lua', 'Physical marker presentation tests passed'],
   ['test/tutorial.lua', 'Flamme Rouge tutorial tests passed'],
