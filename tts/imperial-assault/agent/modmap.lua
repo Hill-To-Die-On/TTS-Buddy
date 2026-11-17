@@ -42,23 +42,31 @@ end
 
 local function norm(s) return string.lower(string.gsub(tostring(s or ''), '[^%w]', '')) end
 
--- The mission's card: one already out (a story card, or a side mission card), or taken out of a story deck by name.
+-- The decks a mission's card may be in: the story decks, Buddy's side mission deck, and the mod's side mission decks.
+local function missionDeck(desc)
+  return desc=='Story Cards' or desc=='Buddy: side mission deck' or string.find(desc, 'Side Missions', 1, true)~=nil
+end
+
+-- The mission's card: one already out (a story card, or a side mission card), or taken out of a story deck or a side
+-- mission deck by name (the mod's LoadMap reads only the card's name). One look over the table, at a mission's start.
 local function findCard(T, name, st)
   local want = norm(name)
+  local decks = {}
   for _,obj in ipairs(T.objects()) do
     -- A loose card of that name (Buddy may have laid the story card out already); never the map model itself.
     local desc = obj.getDescription()
     if T.isCard(obj) and norm(obj.getName())==want and desc~='Current Map' then return obj end
+    -- Buddy's own side mission deck first: the campaign's side missions are dealt into it.
+    if T.isDeck(obj) and missionDeck(desc) then table.insert(decks, desc=='Buddy: side mission deck' and 1 or #decks+1, obj) end
   end
-  local snap = st.setupSnap
-  for _,deck in ipairs(snap and snap.story or {}) do
-    local src = T.get(deck.guid)
-    for _,c in ipairs(deck.names or {}) do
-      if src and norm(c.name)==want then
-        local ok, card = pcall(function()
+  for _,src in ipairs(decks) do
+    local ok, names = pcall(function() return src.getObjects() end)
+    for _,c in ipairs(ok and names or {}) do
+      if norm(c.name)==want then
+        local took, card = pcall(function()
           return src.takeObject({guid=c.guid, position={x=IASetup.SPOTS.story.x, y=IASetup.Y, z=IASetup.SPOTS.story.z}, rotation={x=0, y=0, z=0}, smooth=false})
         end)
-        if ok and card then return card end
+        if took and card then return card end
       end
     end
   end
@@ -83,12 +91,14 @@ function M.start(st, T, p)
   if alreadyOut(T, name) then
     load.reused = true
   else
-    if type(LoadMap)~='function' then return false end
+    if type(LoadMap)~='function' then IAAgent.say(st, T, 'The mod\'s LoadMap isn\'t there, so Buddy draws its own grid for '..name..'.'); return false end
     local card = findCard(T, name, st)
-    if not card then return false end
+    if not card then IAAgent.say(st, T, 'Buddy can\'t find '..name..'\'s mission card on the table, so it draws its own grid.'); return false end
     local ok, why = pcall(LoadMap, card, 'Black')
     if not ok then IAAgent.say(st, T, 'The mod could not load '..name..'\'s map ('..tostring(why)..'), so Buddy draws its own grid.'); return false end
   end
+  -- What is on the table now: the next mission clears it first (M.clearPrevious).
+  st.modMapOut = name
   st.mapLoad = load
   IAAgent.say(st, T, load.reused and (name..'\'s map is already on the table: Buddy checks it against its grid.')
     or ('The mod lays out '..name..'\'s map. Buddy checks it against its grid in a few seconds.'))
@@ -153,3 +163,18 @@ function M.tick(st, T)
 end
 
 function M.waiting(st) return st.mapLoad~=nil and not st.mapLoad.done end
+
+-- Before the next mission: the last mission's map off the table through the mod's own Clear Map (audit D4). It takes
+-- every object described "Current Map" (the map, its markers and the Imperial figures), puts the deployment cards back
+-- face down by their deck, hides the mod's bars, resets its round and threat (Buddy sets its own again after) and puts
+-- each hero's figure back on its sheet, unwounded. Buddy's own pieces are gone by then (IATable.clear).
+function M.clearPrevious(st, T)
+  local was = st.modMapOut
+  if not was then return false end
+  st.modMapOut = nil
+  local ok = IATable.callMod('clearmap')
+  if st.setupCache then st.setupCache.force = true end
+  IAAgent.say(st, T, ok and ('Buddy cleared '..was..' from the table with the mod\'s Clear Map: its map, markers and Imperial figures are gone, the deployment cards are back by their deck and the heroes are back on their sheets.')
+    or ('Buddy could not clear '..was..'\'s map with the mod\'s Clear Map: please type ClearMap in the chat.'))
+  return ok
+end

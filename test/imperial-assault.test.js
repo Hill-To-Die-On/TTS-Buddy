@@ -78,6 +78,26 @@ test('the public and seat views are whitelisted, and Black alone gets the Empire
   assert.match(describeImperialAssaultPublic(pub), /^Aftermath, round 1\. Threat 0, threat level 2\. Terminals left: 4 of 4\./);
 });
 
+test('a hero\'s class card choices read in its seat view (the overnight run\'s Tactical Movement)', async () => {
+  const real = await RealImperialAssault.create();
+  real.handle({ op: 'seats', protocol: 2, assign: { Blue: 'person', Red: 'person' } });
+  assert.equal(real.handle({ op: 'control', protocol: 2, requestId: 's1', command: 'start', seed: 2, heroes: { Blue: 'fenn', Red: 'gaarkhan' } }).result, 'applied');
+  // Fenn holds Tactical Movement and Gaarkhan Wookiee Fortitude, as heroes do after a campaign stage.
+  real.run("local s = TTSBuddy.imperialAssault.play.s; s.figures.fenn.cards = {tacticalMovement=true}; s.figures.gaarkhan.cards = {wookieeFortitude=true}; s.figures.gaarkhan.damage = 2");
+  const activate = validateImperialAssaultSeatView(real.view('Blue'), 'Blue').legalActions.findIndex(a => a.type === 'activate' && /Fenn/.test(a.label));
+  assert.equal(real.handle({ op: 'control', protocol: 2, requestId: 'a1', command: 'answer', seat: 'Blue', option: activate + 1 }).result, 'applied');
+  const blue = validateImperialAssaultSeatView(real.view('Blue'), 'Blue');
+  const card = blue.legalActions.find(a => a.type === 'card');
+  assert.ok(card, `Tactical Movement is offered: ${blue.legalActions.map(a => a.type).join(', ')}`);
+  assert.equal(card.card, 'tacticalMovement');
+  // Every kind of choice the tactics make is one Node reads, and a card's option may be a word (Wookiee Fortitude's heal).
+  for (const type of ['card', 'choose', 'push', 'place']) {
+    assert.equal(validateImperialAssaultSeatView({ ...real.view('Blue'), legalActions: [{ id: 'x:1', type, label: type, card: 'wookieeFortitude', option: 'heal' }] }, 'Blue').legalActions[0].type, type);
+  }
+  // A view that can't be read says why.
+  assert.throws(() => validateImperialAssaultSeatView({ ...real.view('Blue'), legalActions: [{ id: 'x:1', type: 'teleport', label: 'x' }] }, 'Blue'), /an action of a kind Buddy doesn't know \(teleport\)/);
+});
+
 test('Black plays its player\'s pick, and puts a bigger choice to a stronger model, never off the list', async () => {
   const view = { legalActions: [{ id: '1:1', type: 'move' }, { id: '1:2', type: 'attack' }], suggested: '1:2' };
   assert.equal(chooseSuggested(view), '1:2');

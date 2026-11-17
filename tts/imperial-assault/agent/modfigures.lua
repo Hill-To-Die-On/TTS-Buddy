@@ -106,19 +106,30 @@ local function draw(st, T, p, gid, g)
   end
   local f = p.s.figures[p.s.groups[gid].figures[1]]
   local want = F.key(f.unit.name)
+  local at = {x=F.ROW.x+m.drawn*F.ROW.step, y=F.ROW.y, z=F.ROW.z}
+  local function took(card)
+    m.drawn = m.drawn+1
+    m.groups[gid] = {state='drawn', card=T.guid(card), at=T.now(), name=f.unit.name}
+    if not m.told then
+      m.told = true
+      IAAgent.say(st, T, 'The Empire\'s figures come from the mod\'s deployment cards, one card at a time; Buddy moves them onto their squares.')
+    end
+    return true
+  end
   for _,c in ipairs(d.getObjects() or {}) do
     if F.key(c.name)==want then
-      local at = {x=F.ROW.x+m.drawn*F.ROW.step, y=F.ROW.y, z=F.ROW.z}
       local ok, card = pcall(function() return d.takeObject({guid=c.guid, position=at, rotation={x=0, y=180, z=0}, smooth=false}) end)
-      if ok and card then
-        m.drawn = m.drawn+1
-        m.groups[gid] = {state='drawn', card=T.guid(card), at=T.now(), name=f.unit.name}
-        if not m.told then
-          m.told = true
-          IAAgent.say(st, T, 'The Empire\'s figures come from the mod\'s deployment cards, one card at a time; Buddy moves them onto their squares.')
-        end
-        return true
-      end
+      if ok and card then return took(card) end
+    end
+  end
+  -- A card already out of the deck: after a mission the mod's Clear Map leaves the cards it used face down beside the
+  -- deck, not in it. One not already standing for another group of this mission.
+  local used = {}
+  for _,g in pairs(m.groups) do if g.card then used[g.card] = true end end
+  for _,obj in ipairs(T.objects()) do
+    if T.isCard(obj) and obj.getDescription()==F.DECK and F.key(obj.getName())==want and not used[T.guid(obj)] then
+      T.place(obj, at, 180, false, false)
+      return took(obj)
     end
   end
   m.groups[gid] = {state='failed'}
@@ -131,12 +142,13 @@ local function details(card)
   return ok and type(d)=='table' and d or nil
 end
 
--- The tokens this card's spawn has reported, in the mod's order (U1, U2, U3).
-local function tokensOf(card, guid)
+-- The tokens this card's spawn has reported, in the mod's order (U1, U2, U3): only those on the table now, as a card
+-- used in an earlier mission still lists the figures the mod's Clear Map took off.
+local function tokensOf(T, card, guid)
   local d = details(card)
   local out = {}
   for _,e in ipairs(d and d[13] or {}) do
-    if type(e)=='table' and e[2]==guid then out[#out+1] = {guid=e[1], prefix=tostring(e[3] or '')} end
+    if type(e)=='table' and e[2]==guid and T.get(e[1]) then out[#out+1] = {guid=e[1], prefix=tostring(e[3] or '')} end
   end
   table.sort(out, function(a, b) return (tonumber(string.match(a.prefix, 'U(%d+)$')) or 0)<(tonumber(string.match(b.prefix, 'U(%d+)$')) or 0) end)
   return out, d
@@ -167,7 +179,7 @@ local function advance(st, T, p, gid, g)
     return false
   end
   if g.state=='spawned' then
-    local tokens, d = tokensOf(card, g.card)
+    local tokens, d = tokensOf(T, card, g.card)
     local want = (d and tonumber(d[6])) or #p.s.groups[gid].figures
     if #tokens<want and T.now()-g.at<=F.GIVEUP then return false end
     local figs = p.s.groups[gid].figures

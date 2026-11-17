@@ -113,7 +113,7 @@ local function modSetup(W, opts)
   W.deployDrawn = 0
   if opts.noDeployDeck then return end
   local d = deck('', 'Imperial Deployment Cards', -71.25, -19.42, {'Darth Vader', 'Imperial Officer', 'Stormtrooper Elite',
-    'Stormtrooper', 'Probe Droid', 'E-Web Engineer (1x2)', 'Imperial Officer', 'Stormtrooper'})
+    'Stormtrooper', 'Probe Droid', 'E-Web Engineer (1x2)', 'Imperial Officer', 'Stormtrooper', 'Trandoshan Hunter Elite'})
   d.rot = {x=180, y=0, z=0}
   local take = d.takeObject
   d.takeObject = function(p)
@@ -141,7 +141,7 @@ function FakeTTS.imperialAssault(P, opts)
   local W = FakeTTS.new(opts)
   -- The numbers the mod's rows hold for the cards these tests draw (health, figures), and the rows themselves.
   W.cardData = {['Imperial Officer']={hp=3, n=1}, ['Probe Droid']={hp=5, n=1}, ['Stormtrooper']={hp=3, n=3},
-    ['Stormtrooper Elite']={hp=5, n=3}, ['E-Web Engineer (1x2)']={hp=5, n=1}, ['Darth Vader']={hp=16, n=1}}
+    ['Stormtrooper Elite']={hp=5, n=3}, ['E-Web Engineer (1x2)']={hp=5, n=1}, ['Darth Vader']={hp=16, n=1}, ['Trandoshan Hunter Elite']={hp=8, n=2}}
   W.cardRows = {}
   W.wounds = {}
   -- getTable and setTable on an object, as TTS keeps a script table: a copy each way.
@@ -228,6 +228,34 @@ function FakeTTS.imperialAssault(P, opts)
         for _,sq in ipairs({{7, 2}, {6, 4}, {3, 7}, {10, 8}}) do W.make{type='Model', nickname='Terminal', description='Current Map', pos=at(sq[1], sq[2])} end
         for _,sq in ipairs({{5, 2}, {4, 7}, {11, 8}}) do W.make{type='Model', nickname='Grey Crate', description='Current Map', pos=at(sq[1], sq[2])} end
         W.make{type='Model', nickname='Door', description='Current Map', pos={x=-2.8+off, y=1.5, z=-12.3}}
+      end
+      -- Any other mission: its terminals and crates on their squares under its D3 layout (agent/modmap.lua), worked out
+      -- from Buddy's own mission and map files, as a self-consistent stand-in for the mod's model.
+      local aftermathLoad = LoadMap
+      LoadMap = function(card, colour)
+        if card.nickname=='Aftermath' then return aftermathLoad(card, colour) end
+        W.loadMaps[#W.loadMaps+1] = {name=card.nickname, colour=colour}
+        local m = nil
+        for _,x in pairs(IAMissions) do if x.name==card.nickname then m = x end end
+        local L, grid = IAModMap.layout(m.map.grid), IAMap.maps[m.map.grid]
+        W.make{type='Model', nickname=card.nickname, description='Current Map', pos={x=L.origin.x, y=1.37, z=L.origin.z}, locked=true}
+        for _,o in ipairs(m.map.objects or {}) do
+          if o.kind=='terminal' or o.kind=='crate' then
+            local x, y = string.match(o.at, '^(%d+),(%d+)$')
+            local c = IATable.centre(L, grid, tonumber(x), tonumber(y))
+            W.make{type='Model', nickname=o.kind=='terminal' and 'Terminal' or 'Grey Crate', description='Current Map', pos={x=c.x, y=1.5, z=c.z}}
+          end
+        end
+      end
+      -- The mod's Clear Map (audit D4): every object described "Current Map" goes (the map, its markers and the Imperial
+      -- figures), and every deployment card is turned face down and put back where its deck lies (not into it).
+      W.clears = 0
+      clearmap = function()
+        W.clears = W.clears+1
+        for _,o in ipairs(W.objects) do if o.description=='Current Map' then W.dying[#W.dying+1] = o end end
+        for _,o in ipairs(W.objects) do
+          if o.description=='Imperial Deployment Cards' and o.type=='Card' then o.pos = {x=-71.24, y=0.54, z=-19.42}; o.rot = {x=0, y=180, z=180} end
+        end
       end
       Spawn = function(object, colour, reloaded)
         if colour=='White' then return end

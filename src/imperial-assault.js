@@ -23,13 +23,18 @@ const phases = new Set(['setup', 'seating', 'playing', 'campaign', 'finished']);
 const statuses = new Set(['running', 'paused']);
 const waitKinds = new Set(['turn', 'decision', 'campaign', 'consent']);
 const sides = new Set(['imperial', 'rebel']);
+// Every kind of choice the tactics make (tactics/rules.lua, T.legal), the mission's decisions, the stage and the setup.
+// card: a class card or ability card used (Tactical Movement, Wookiee Fortitude); choose, push and place: answers to an
+// ability's prompt.
 const actionTypes = new Set(['setup', 'activate', 'move', 'spend', 'strain', 'attack', 'interact', 'rest', 'recover', 'special',
-  'surges', 'reroll', 'cleave', 'ordered', 'followAttack', 'endOfRound', 'end', 'decide', 'campaign', 'consent']);
+  'surges', 'reroll', 'cleave', 'ordered', 'followAttack', 'endOfRound', 'end', 'decide', 'campaign', 'consent', 'card', 'choose',
+  'push', 'place']);
 export const heroNames = { fenn: 'Fenn Signis', gaarkhan: 'Gaarkhan', diala: 'Diala Passil', jyn: 'Jyn Odan', mak: "Mak Eshka'rey", gideon: 'Gideon Argus' };
 export const imperialSeat = 'Black';
 
-function invalid() {
-  throw Error('Invalid table view');
+// why: what could not be read, said in the Buddy window once (src/multi-seat.js).
+function invalid(why) {
+  throw Error(why ? `Invalid table view: ${why}` : 'Invalid table view');
 }
 const int = (value, min = 0, max = 100000) => Number.isSafeInteger(value) && value >= min && value <= max;
 const id = value => typeof value === 'string' && /^[A-Za-z~][A-Za-z0-9 ._:,|~'-]{0,79}$/.test(value);
@@ -156,14 +161,18 @@ export function validateImperialAssaultPublic(view) {
 }
 
 function validateAction(action) {
-  if (!action || typeof action.id !== 'string' || !/^[\x21-\x7e]{1,60}$/.test(action.id) || !actionTypes.has(action.type)) invalid();
+  if (!action || typeof action.id !== 'string' || !/^[\x21-\x7e]{1,60}$/.test(action.id)) invalid('a choice without a proper id');
+  if (!actionTypes.has(action.type)) invalid(`an action of a kind Buddy doesn't know (${String(action.type).replace(/[^\w-]/g, '').slice(0, 30)})`);
   const out = { id: action.id, type: action.type, label: line(action.label, 160) };
   const copy = (field, check) => { if (action[field] !== undefined && action[field] !== null) out[field] = check(action[field]); };
   copy('figure', asId); copy('group', asId); copy('target', asId); copy('hero', asKey);
   copy('to', value => square(value) ? value : invalid()); copy('square', value => square(value) ? value : invalid());
   copy('space', value => square(value) ? value : invalid());
   copy('condition', asKey); copy('ability', asKey); copy('with', asKey); copy('kind', asKey);
-  copy('option', value => int(value, 1, 40) ? value : invalid()); copy('letter', value => letter(value) ? value : invalid());
+  copy('card', asKey);
+  // A number in a list, or a word a card or prompt answers with (Wookiee Fortitude's heal, a condition's name).
+  copy('option', value => int(value, 1, 40) || (typeof value === 'string' && /^[A-Za-z][A-Za-z0-9 _-]{0,39}$/.test(value)) ? value : invalid(`a choice's option ${typeof value}`));
+  copy('letter', value => letter(value) ? value : invalid());
   copy('cost', value => count(value)); copy('answer', value => value === 'yes' || value === 'no' ? value : invalid());
   copy('needsConsentFrom', asColour);
   copy('spend', value => list(value, 10).map(n => int(n, 1, 20) ? n : invalid()));

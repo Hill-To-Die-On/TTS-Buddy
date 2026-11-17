@@ -268,7 +268,7 @@ local function viewAction(a)
   local v = {id=a.id, type=a.type, label=a.label, needsConsentFrom=a.needsConsentFrom}
   local c = a.rules
   if c then
-    for _,k in ipairs({'figure', 'group', 'to', 'target', 'space', 'condition', 'ability', 'with', 'option', 'letter'}) do if c[k]~=nil then v[k] = c[k] end end
+    for _,k in ipairs({'figure', 'group', 'to', 'target', 'space', 'condition', 'ability', 'with', 'option', 'letter', 'card'}) do if c[k]~=nil then v[k] = c[k] end end
     if c.to then v.square = P.squareName(c.to) end
     if c.spend then v.spend = arr(c.spend) end
   end
@@ -674,6 +674,8 @@ local function beginMission(st, T, mission, threatLevel)
   if not ok then return false, 'The mission could not be set up: '..tostring(p) end
   p.layout = st.layout
   if st.play then IT.clear(st, T) end
+  -- The last mission's map off the table first, through the mod's own Clear Map (agent/modmap.lua).
+  IAModMap.clearPrevious(st, T)
   st.play, st.mission, st.winner, st.result, st.resultText = p, mission, nil, nil, nil
   st.matchId = 'imperial-assault-'..tostring(math.floor(T.now()*1000))..'-'..tostring(math.random(100000, 999999))
   -- The mission's story card, out of the mod's Core story deck, when the mod's setup laid the decks out.
@@ -696,6 +698,8 @@ local function beginMission(st, T, mission, threatLevel)
   IT.syncTrackers(st, T, p)
   return true
 end
+
+A.beginMission = beginMission
 
 local function finishMission(st, T)
   local p = st.play

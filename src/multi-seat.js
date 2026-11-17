@@ -430,10 +430,19 @@ export class MultiSeatSession {
       if (agentMissing(error)) this.lost = true;
       return null;
     }
+    // A seat view that can't be read is said once for that seat, with what could not be read (the public view reads
+    // fine on every poll, so this.unreadable alone would let it be said again each time), until it reads again.
+    this.unreadableSeats ??= new Map();
     try {
-      return this.adapter.validateSeatView(raw, colour);
-    } catch {
-      if (!this.unreadable) this.log(`The table sent a view for ${colour} that Buddy could not read, so Buddy is taking no actions.`);
+      const view = this.adapter.validateSeatView(raw, colour);
+      this.unreadableSeats.delete(colour);
+      return view;
+    } catch (problem) {
+      const why = String(problem?.message ?? '').replace(/^Invalid table view:?\s*/, '').replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 160);
+      if (this.unreadableSeats.get(colour) !== why) {
+        this.log(`The table sent a view for ${colour} that Buddy could not read${why ? ` (${why})` : ''}, so Buddy is taking no actions.`);
+        this.unreadableSeats.set(colour, why);
+      }
       this.unreadable = true;
       return null;
     }

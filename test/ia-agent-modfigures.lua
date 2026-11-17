@@ -145,4 +145,50 @@ for _,id in ipairs(imperialIds()) do
   assert(obj and obj.type=='PlayerPawn', id..' is a pawn of Buddy\'s')
 end
 eq(piece('fenn').description, 'Token', 'the heroes are still the mod\'s figures')
+print('Imperial Assault mod figures fallback tests passed')
+
+-- The next mission of a campaign (the overnight run's A Simple Task, a grey side mission) -------------------------------------
+setUp({})
+for _=1,15 do call{op='public'} end
+eq(#W.loadMaps, 1, 'Aftermath on the mod\'s map')
+dofile('tts/imperial-assault/maps/a-simple-task.lua')
+dofile('tts/imperial-assault/missions/a-simple-task.lua')
+-- Buddy dealt the side mission deck at setup; A Simple Task is in it.
+local sideDeck = W.make{type='Deck', nickname='Side mission deck', description='Buddy: side mission deck', pos={x=62.5, y=1, z=-12.2},
+  rot={x=0, y=0, z=180}, cards={801, 802, 803}, cardNames={'Friends of Old', 'A Simple Task', 'Viper\'s Den'}}
+local spawnsBefore = #W.spawns
+local ok, why = A.beginMission(st(), Workshop.tts(), 'a-simple-task', 2)
+assert(ok, tostring(why))
+eq(W.clears, 1, 'the mod\'s Clear Map took Aftermath\'s map, markers and Imperial figures off first')
+assert(said('Buddy cleared Aftermath from the table with the mod\'s Clear Map'), chat())
+eq(#W.loadMaps, 2, 'then the mod laid out the next map'); eq(W.loadMaps[2].name, 'A Simple Task'); eq(W.loadMaps[2].colour, 'Black')
+eq(#sideDeck.cards, 2, 'from its card in Buddy\'s side mission deck')
+W.advance(MM.SETTLE+1)
+for _=1,15 do call{op='public'} end
+assert(said('A Simple Task is on the mod\'s own map: 7 of 7 terminals and crates on their squares'), chat())
+local newSpawns = 0
+for i=spawnsBefore+1,#W.spawns do if W.spawns[i].colour=='Black' then newSpawns = newSpawns+1 end end
+eq(newSpawns, 2, 'A Simple Task\'s two opening groups through the mod (the Stormtrooper card from Aftermath again, put back by Clear Map)')
+local L2, grid2 = st().play.layout, IAMap.maps['a-simple-task']
+for _,id in ipairs(imperialIds()) do
+  local obj = piece(id)
+  assert(obj and obj.description=='Current Map', id..' is the mod\'s own figure, one that exists now')
+  local f = st().play.s.figures[id]
+  local c = IATable.centre(L2, grid2, f.x, f.y, f.w, f.h)
+  assert(math.abs(obj.pos.x-c.x)<0.01 and math.abs(obj.pos.z-c.z)<0.01, id..' stands on its square of the new map')
+end
+print('Imperial Assault mod figures next mission tests passed')
+
+-- A mission whose card can't be found says so, and Buddy draws its own grid.
+setUp({})
+for _=1,15 do call{op='public'} end
+-- Its card in no deck on the table (the grey side mission deck the mod laid out had it).
+for _,o in ipairs(W.objects) do
+  for i=#(o.cardNames or {}),1,-1 do
+    if o.cardNames[i]=='A Simple Task' then table.remove(o.cardNames, i); table.remove(o.cards, i); table.remove(o.cardGuids, i) end
+  end
+end
+ok = A.beginMission(st(), Workshop.tts(), 'a-simple-task', 2)
+assert(ok)
+assert(said('Buddy can\'t find A Simple Task\'s mission card on the table, so it draws its own grid'), chat())
 print('Imperial Assault mod figures tests passed')

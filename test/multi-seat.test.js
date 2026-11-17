@@ -326,3 +326,21 @@ test('--seats and --monsters are read plainly, with clear reasons for mistakes',
   assert.throws(() => parseMonsters('dracula,dracula', known), /only be chosen once/);
   assert.throws(() => parseMonsters('', known), /Say which Monsters/);
 });
+
+test('a seat view Buddy can\'t read is said once, with the reason, until it reads again', async () => {
+  const views = [{ bad: true }, { bad: true }, { bad: true }, { good: true }, { bad: true }];
+  const lines = [];
+  const client = { call: async request => request.op === 'view' ? views.shift() : { ok: true } };
+  const adapter = {
+    validateSeatView: raw => { if (raw.bad) throw Error("Invalid table view: an action of a kind Buddy doesn't know (teleport)"); return raw; },
+  };
+  const session = new MultiSeatSession(client, adapter, { playerFor: () => null, log: line => lines.push(line) });
+  for (let i = 0; i < 3; i++) {
+    assert.equal(await session.seatView('Blue'), null);
+    session.unreadable = false; // a public view read fine in between, as each poll does
+  }
+  assert.deepEqual(lines, ["The table sent a view for Blue that Buddy could not read (an action of a kind Buddy doesn't know (teleport)), so Buddy is taking no actions."]);
+  assert.deepEqual(await session.seatView('Blue'), { good: true });
+  await session.seatView('Blue');
+  assert.equal(lines.length, 2, 'said again once it had read in between');
+});
