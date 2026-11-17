@@ -69,6 +69,10 @@ R.DEFAULTS = {
   hurry = 2,
   hurtFloor = 0.1,    -- expected damage below which a figure can't usefully attack an objective (a 5-block door)
   noHarm = 6,         -- spaces added to an objective the figure can't hurt, so it goes where it can help
+  woundRisk = 0.6,    -- a hero is at risk when everything in reach would expect to deal this share of its health left
+  hurryMove = 1,      -- how much of the clock's weight walking to an objective takes (against the danger on the way)
+  hurryCurve = 1,     -- the clock's shape: 1 grows evenly over the mission, 2 stays low early and climbs at the end
+  hurryInteract = 1,  -- how much of the clock's weight interactions and opening doors take
 }
 local WHOLE = {candidates=true, yieldBy=true}
 
@@ -157,9 +161,32 @@ local function contextFor(s, view, set)
     if type(cd.all)=='table' then for _,x in ipairs(cd.all) do walk(x, fn) end end
     if cd.on then fn(cd) end
   end
+  -- Secret face-down tokens go by neutral names in the view ('hidden-1' ...): a rule naming tokens the view doesn't
+  -- show by name (The Spice Job's keycard and decoys) means one of them, so every secret token stands for it.
+  local secret = {}
+  for tid in pairs(s.tokens or {}) do if type(tid)=='string' and tid:match('^hidden%-%d+$') then secret[#secret+1] = tid end end
+  table.sort(secret)
   local function tokenSquares(target)
     local out = {}
     local list = type(target)=='table' and target or {target}
+    if #secret>0 then
+      local named = false
+      for _,t in ipairs(list) do
+        if type(t)=='string' and not t:find(' ') and s.tokens[t]==nil and s.figures[t]==nil and s.doors[t]==nil and not s.groups[t] and not T.UNITS[t] then
+          local kindOrPoint = false
+          for _,tk in pairs(s.tokens) do if tk.kind==t or tk.colour==t then kindOrPoint = true end end
+          for _,q in ipairs(s.map.points or {}) do if q.id==t or (t=='entrance' and q.kind=='entrance') then kindOrPoint = true end end
+          if not kindOrPoint then named = true end
+        end
+      end
+      if named then
+        local more = {}
+        for _,t in ipairs(list) do more[#more+1] = t end
+        for _,tid in ipairs(secret) do more[#more+1] = tid end
+        list = more
+        c.secretNamed = true
+      end
+    end
     for tid,tk in pairs(s.tokens or {}) do
       if tk.active~=false then
         local hit = false
@@ -293,7 +320,16 @@ local function contextFor(s, view, set)
   end
   if c.limit and not c.survive then
     c.roundsLeft = math.max(1, c.limit-(s.round or 1)+1)
-    c.urgency = 1+(set.hurry or R.DEFAULTS.hurry)*math.max(0, 1-c.roundsLeft/c.limit)
+    c.urgency = 1+(set.hurry or R.DEFAULTS.hurry)*math.max(0, 1-c.roundsLeft/c.limit)^(set.hurryCurve or R.DEFAULTS.hurryCurve)
+  end
+  -- A secret token a rule names may be held by an Imperial figure: defeating the holder drops it.
+  if c.secretNamed then
+    for _,fid in ipairs(s.order or {}) do
+      local o = s.figures[fid]
+      if o.alive and o.side=='imperial' then
+        for tid in pairs(o.carrying or {}) do if type(tid)=='string' and tid:match('^hidden%-%d+$') then c.hunt[#c.hunt+1] = fid end end
+      end
+    end
   end
   -- Hints (tests only, IAMatch hints=true): places and figures the mission's hidden events and endings name.
   for _,h in ipairs(view.hints or {}) do
@@ -413,25 +449,34 @@ local function inTheWayOf(c, f, t)
   return false
 end
 
--- Could Imperial figure t wound a hero before it moves again: one in its reach whose health left it takes at least a
--- fifth of the time? (Heroes' wounds are what the Empire plays for; an ally is only one figure.)
+-- Could Imperial figure t help wound a hero before it moves again? It could if it reaches a hero it alone wounds at
+-- least a fifth of the time, or a hero at risk: one whom everything in reach would expect to deal at least
+-- woundRisk of the health it has left. (Heroes' wounds are what the Empire plays for; an ally is only one figure.)
 local function threatensWound(c, t)
-  c.threatens = c.threatens or {}
-  local v = c.threatens[t.id]
-  if v~=nil then return v end
-  v = false
-  local w = t.unit.attack
-  if w then
+  if not c.atRisk then
+    c.atRisk = {}
+    local share = setting(c, 'woundRisk')
     for _,h in ipairs(E.living(c.s, 'rebel')) do
-      if not v and T.isHero(h) then
-        local d = E.spaces(c, h.x, h.y, t)
-        local reach = (w.type=='melee' and d<=T.stat(t, 'speed')+1+(w.reach and 1 or 0)) or (w.type~='melee' and d<=7)
-        if reach and E.atLeast(E.dealt(c.s, t, h, w.type=='melee' and 1 or d), E.left(h))>=0.2 then v = true end
+      if T.isHero(h) then
+        local total, reachers = 0, {}
+        for _,foe in ipairs(c.foes) do
+          local w = foe.unit.attack
+          if w then
+            local d = E.spaces(c, h.x, h.y, foe)
+            local reach = (w.type=='melee' and d<=T.stat(foe, 'speed')+1+(w.reach and 1 or 0)) or (w.type~='melee' and d<=7)
+            if reach then
+              local dd = E.dealt(c.s, foe, h, w.type=='melee' and 1 or d)
+              total = total+dd.ev
+              reachers[#reachers+1] = {id=foe.id, alone=E.atLeast(dd, E.left(h))>=0.2}
+            end
+          end
+        end
+        local risky = total>=share*E.left(h)
+        for _,r in ipairs(reachers) do if risky or r.alone then c.atRisk[r.id] = true end end
       end
     end
   end
-  c.threatens[t.id] = v
-  return v
+  return c.atRisk[t.id]==true
 end
 
 local function attackValue(c, f, t, distance, o)
@@ -583,7 +628,7 @@ local function posValue(c, f, x, y, attackAvail)
   local k = f.id..'@'..x..','..y..(attackAvail and '+' or '-')
   c.pos = c.pos or {}
   if c.pos[k] then return c.pos[k] end
-  local v = -c.set.approach*(c.urgency or 1)*goalDistance(c, f, x, y)-danger(c, f, x, y)
+  local v = -c.set.approach*(1+((c.urgency or 1)-1)*setting(c, 'hurryMove'))*goalDistance(c, f, x, y)-danger(c, f, x, y)
   if attackAvail then v = v+bestAttackFrom(c, f, x, y) end
   if not c.script then
     if inTheWay(c, x, y) then v = v-c.set.blockPartner end
@@ -650,7 +695,7 @@ local function chooseAction(c, legal)
       why = string.format('Attacking %s: about %.1f damage expected.', nameOf(s, o.target), d.ev)
     elseif o.type=='interact' then
       local closed = s.doors[o.target] and not s.doors[o.target].open
-      v = here+(closed and ((#c.targets>0 or #(c.goals or {})>0) and set.door*(c.urgency or 1) or 2) or -5)
+      v = here+(closed and ((#c.targets>0 or #(c.goals or {})>0) and set.door*(1+((c.urgency or 1)-1)*setting(c, 'hurryInteract')) or 2) or -5)
       why = closed and 'Opening the door to reach the objective.' or 'Using it.'
       if not closed and s.tokens[o.target] and s.tokens[o.target].kind=='crate' then v = here+1; why = 'Taking the crate.' end
       local tk = s.tokens[o.target]
@@ -659,7 +704,7 @@ local function chooseAction(c, legal)
         for _,g in ipairs(c.goals or {}) do
           if g.kind=='interact' and goalFor(f, g, c) then
             for _,t in ipairs(type(g.target)=='table' and g.target or {g.target}) do
-              if tf and (t==o.target or t==tf.group or (tf.unit and tf.unit.id==t)) then v = here+set.interactGoal*(c.urgency or 1); why = 'Working on the objective: '..tostring(o.target)..'.' end
+              if tf and (t==o.target or t==tf.group or (tf.unit and tf.unit.id==t)) then v = here+set.interactGoal*(1+((c.urgency or 1)-1)*setting(c, 'hurryInteract')); why = 'Working on the objective: '..tostring(o.target)..'.' end
             end
           end
         end
@@ -678,11 +723,12 @@ local function chooseAction(c, legal)
               spent = true
               for _,d in ipairs(type(g.opens[o.target])=='table' and g.opens[o.target] or {g.opens[o.target]}) do if s.doors[d] and not s.doors[d].open then spent = false end end
             end
+            -- a token the goal found by words, or a secret token standing for one the rule names
             local phrase = false
-            if type(t)=='string' and t:find(' ') then for _,sq in ipairs(g.squares) do if sq.id==o.target then phrase = true end end end
+            for _,sq in ipairs(g.squares) do if sq.id==o.target and (type(t)=='string' and t:find(' ') or tostring(o.target):match('^hidden%-%d+$')) then phrase = true end end
             if (t==o.target or t==tk.kind or (tk.colour and t==tk.colour) or phrase) and not spent then
               local dice = o.option and f.unit.attributes and f.unit.attributes[o.option] or {}
-              v = here+set.interactGoal*(c.urgency or 1)+0.3*#dice; why = 'Working on the objective: '..tostring(o.target)..'.'
+              v = here+set.interactGoal*(1+((c.urgency or 1)-1)*setting(c, 'hurryInteract'))+0.3*#dice; why = 'Working on the objective: '..tostring(o.target)..'.'
             end
           end
         end
@@ -696,7 +742,7 @@ local function chooseAction(c, legal)
       why = 'Resting to recover strain and heal.'
     elseif o.type=='strain' then
       local need = goalDistance(c, f, f.x, f.y)
-      v = (need>a.mp and need<99 and a.mp>0 and a.actions>0 and f.strain<T.stat(f, 'endurance')-2) and here+set.approach*(c.urgency or 1)-set.strainCost or -500
+      v = (need>a.mp and need<99 and a.mp>0 and a.actions>0 and f.strain<T.stat(f, 'endurance')-2) and here+set.approach*(1+((c.urgency or 1)-1)*setting(c, 'hurryMove'))-set.strainCost or -500
       why = 'Pushing on: 1 strain for a space more.'
     elseif o.type=='special' then
       local ab = T.ability(f, o.ability)

@@ -120,8 +120,14 @@ end
 --   rv.revealed  the events revealed so far, {id=, text=} (opts.revealed, else tracker.revealed)
 --   rv.mission   its id and name
 --   rv.own, rv.partners, rv.declined, rv.mustAct, rv.script, rv.secret   from opts (the Rebels' own)
--- From the tracker it reads only the mission's id, name, endings and standing rules (the public briefing), which rules
--- apply now, and tracker.revealed: never its events (revealed or not), setup, reserves or history. Nothing of the match is read at all: the reserves, the hand, the Imperial settings
+-- From the tracker it reads only the mission's id, name, the endings the players know of (IAMission.endings: not a
+-- hidden one before it is revealed), the standing rules switched on now (the public briefing), and tracker.revealed:
+-- never its events (revealed or not), rules kept back, setup, reserves or history.
+-- opts.hidden ({[tokenId]=...}, the runner's r.hidden): face-down tokens whose identity is still secret (The Spice
+-- Job's keycard and decoys). In the view they go by neutral names, 'hidden-1', 'hidden-2' ..., numbered by where they
+-- are now (the figure holding one, or its square), in the state, the legal choices and done/doneBy alike, so neither
+-- their ids nor which figure holds which give them away. A caller acting on a choice from rv.legal uses the choice
+-- at the same place in its own legal list (IAMatch does). Nothing of the match is read at all: the reserves, the hand, the Imperial settings
 -- and the Imperial secrets are not passed in.
 local STATE_FIELDS = {'map', 'round', 'mode', 'initiative', 'turn', 'phase', 'threat', 'threatLevel', 'stalled',
   'figures', 'order', 'groups', 'groupOrder', 'doors', 'tokens', 'tokenOrder', 'objects', 'objectOrder', 'allow',
@@ -144,6 +150,45 @@ function V.redactState(s)
     o.unit = u
   end
   return c
+end
+
+-- The neutral names for secret face-down tokens: numbered by where each is now (the order of the figure holding it,
+-- or its square), never by id. A secret token neither held nor on the board is out of the view altogether.
+local function aliasesFor(s, hidden)
+  local list = {}
+  for tid in pairs(hidden or {}) do
+    local where = nil
+    for i,fid in ipairs(s.order or {}) do
+      local f = s.figures[fid]
+      if f and f.carrying and f.carrying[tid] then where = string.format('f%05d', i) end
+    end
+    local t = s.tokens and s.tokens[tid]
+    if not where and t and t.active~=false then where = string.format('s%05d%05d', t.y or 0, t.x or 0) end
+    list[#list+1] = {tid=tid, where=where}
+  end
+  table.sort(list, function(a, b) return (a.where or '~')<(b.where or '~') end)
+  local alias, out = {}, {}
+  local n = 0
+  for _,e in ipairs(list) do
+    if e.where then n = n+1; alias[e.tid] = 'hidden-'..n else alias[e.tid] = 'hidden-0'; out[e.tid] = true end
+  end
+  return alias, out
+end
+-- A copy with every secret token id renamed: as a key or value, and as a field of a key such as 'fenn|keycard'.
+local function rename(v, alias, k)
+  if type(v)=='string' then
+    if alias[v] then return alias[v] end
+    if v:find('|', 1, true) then
+      local parts = {}
+      for part in (v..'|'):gmatch('([^|]*)|') do parts[#parts+1] = alias[part] or part end
+      return table.concat(parts, '|')
+    end
+    return v
+  end
+  if type(v)~='table' or k=='map' or k=='unit' then return v end
+  local out = {}
+  for kk,x in pairs(v) do out[rename(kk, alias)] = rename(x, alias, kk) end
+  return out
 end
 
 local function copyChoice(o)
@@ -174,17 +219,47 @@ end
 function V.rebel(s, tracker, opts)
   opts = opts or {}
   local rs = V.redactState(s)
+  local alias, gone = aliasesFor(s, opts.hidden)
+  if next(alias) then
+    for tid in pairs(gone) do if rs.tokens then rs.tokens[tid] = nil end end
+    -- the token order: the others as they were, then the secret ones by their neutral names
+    local order, secret = {}, {}
+    for _,tid in ipairs(rs.tokenOrder or {}) do
+      if alias[tid] then if not gone[tid] then secret[#secret+1] = alias[tid] end else order[#order+1] = tid end
+    end
+    table.sort(secret, function(x, y) return tonumber(x:match('%d+'))<tonumber(y:match('%d+')) end)
+    for _,a in ipairs(secret) do order[#order+1] = a end
+    rs.tokenOrder = order
+    -- a rule naming a secret token (a door only the keycard's carrier opens) names no particular one in the view
+    local any = {}
+    for tid in pairs(alias) do any[tid] = 'hidden' end
+    rs.allow = rename(rs.allow, any)
+    local kept = rs.tokenOrder
+    rs = rename(rs, alias)
+    rs.tokenOrder = kept
+    for tid,t in pairs(rs.tokens or {}) do t.id = tid end
+  end
   local rv = {redacted=true, side='rebel', state=rs, round=rs.round, threat=rs.threat, threatLevel=rs.threatLevel,
     endings={}, revealed={}, objects={}, goals={}}
   local mission = tracker and tracker.mission
   if mission then
     rv.mission = {id=mission.id, name=mission.name}
-    for i,e in ipairs(mission.endings or {}) do rv.endings[i] = {id=e.id, winner=e.winner, text=e.text, when=deep(e.when)} end
-    -- The mission's standing rules are its public briefing (what may be interacted with, carried, escaped by,
-    -- controlled), and which apply now is on the table for all to see.
-    rv.rules = {}
-    for i,r in ipairs(mission.rules or {}) do rv.rules[i] = deep(r) end
-    rv.ruleOn = deep(tracker.rules or {})
+    -- the endings the players know of: a hidden one only once an event has revealed it
+    local known = {}
+    for _,e in ipairs(mission.endings or {}) do
+      if e.hidden~=true or (type(tracker.revealed)=='table' and tracker.revealed[e.id]==true) then known[#known+1] = e end
+    end
+    for i,e in ipairs(known) do rv.endings[i] = {id=e.id, winner=e.winner, text=e.text, when=deep(e.when)} end
+    -- The mission's standing rules switched on are its public briefing (what may be interacted with, carried,
+    -- escaped by, controlled), and which apply now is on the table for all to see. A rule kept back for an event
+    -- (active=false until enableRule) is the Empire's until it comes in.
+    rv.rules, rv.ruleOn = {}, {}
+    local on = tracker.rules or {}
+    for _,r in ipairs(mission.rules or {}) do
+      local now = on[r.id]
+      if now==nil then now = r.active~=false end
+      if now then rv.rules[#rv.rules+1] = deep(r); rv.ruleOn[r.id] = true end
+    end
   end
   rv.goals.destroy = rebelTargets(rv.endings, rs)
   for _,e in ipairs(rv.endings) do
@@ -201,7 +276,7 @@ function V.rebel(s, tracker, opts)
   end
   if opts.legal then
     rv.legal = {}
-    for i,o in ipairs(opts.legal) do rv.legal[i] = copyChoice(o) end
+    for i,o in ipairs(opts.legal) do rv.legal[i] = next(alias) and rename(o, alias) or copyChoice(o) end
   else
     rv.legal = IATactics.legal(rs)
   end
@@ -209,8 +284,8 @@ function V.rebel(s, tracker, opts)
   rv.partners = opts.partners and deep(opts.partners) or nil
   rv.declined = deep(opts.declined or {})
   rv.mustAct, rv.script = opts.mustAct, opts.script
-  rv.done = deep(opts.done or {}) -- targets already used to effect at the table (public)
-  rv.doneBy = deep(opts.doneBy or {}) -- 'figure|target': interactions each figure has made (public)
+  rv.done = rename(deep(opts.done or {}), alias) -- targets already used to effect at the table (public)
+  rv.doneBy = rename(deep(opts.doneBy or {}), alias) -- 'figure|target': interactions each figure has made (public)
   rv.hints = opts.hints and deep(opts.hints) or nil -- tests only: objectives from the mission's hidden events (IAMatch hints=true)
   rv.secret = opts.secret
   return rv

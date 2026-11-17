@@ -207,7 +207,7 @@ end
 -- players. Built from the state and the tracker only, never from the Empire's reserves, hand or secrets.
 local function rebelView(m, ctrl, legal, extra)
   local opts = {legal=legal, own={}, partners={}, script=ctrl.kind~='buddy', declined={}, revealed=m.revealed,
-    secret=m.secret.rebel, done=m.done, doneBy=m.doneBy, hints=m.useHints and M.hints(m) or nil}
+    secret=m.secret.rebel, done=m.done, doneBy=m.doneBy, hidden=m.hidden, hints=m.useHints and M.hints(m) or nil}
   for _,h in ipairs(ctrl.heroes) do opts.own[#opts.own+1] = h end
   for _,h in ipairs(m.heroes) do if m.controllerOf[h]~=ctrl then opts.partners[#opts.partners+1] = h end end
   -- allies the Rebels control are played by the first Rebel player
@@ -220,6 +220,7 @@ local function rebelView(m, ctrl, legal, extra)
   for k,v in pairs(extra or {}) do opts[k] = v end
   return IAView.rebel(m.s, m.tracker, opts)
 end
+M.rebelView = rebelView
 
 -- Ask one Rebel player. A proposal (the Rebel Buddy wanting to move or use another player's hero) goes to the player
 -- whose hero it is: a scripted person says yes unless the match was set up with accept=false, and a no means asking
@@ -230,16 +231,21 @@ local function askRebel(m, ctrl, legal, extra)
   local ok, out = xpcall(function()
     local view = rebelView(m, ctrl, legal, extra)
     local st = m.stats.byController[ctrl.id]
+    -- the view's choices are copies (secret tokens renamed): act on the one at the same place in the real list
+    local function real(ch)
+      for i,x in ipairs(view.legal or {}) do if x==ch then return legal[i] end end
+      return ch
+    end
     for _=1,#legal+1 do
       local r = ctrl.choose(view)
       st.choices = st.choices+1
       if r and r.type=='propose' then
         m.stats.proposals = m.stats.proposals+1; st.proposals = st.proposals+1
-        if m.accept then st.accepted = st.accepted+1; return r.choice end
+        if m.accept then st.accepted = st.accepted+1; return real(r.choice) end
         m.stats.declined = m.stats.declined+1
         view.declined[r.choice.key] = true
       else
-        return r
+        return real(r)
       end
     end
     return legal[#legal]

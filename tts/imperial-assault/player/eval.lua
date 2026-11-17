@@ -56,6 +56,8 @@ function E.use(who)
   return memos[current]
 end
 local function memo() return memos[current] or E.use(current) end
+-- The name of the memo in use, so a caller that switches memos can put the previous one back.
+function E.current() return current end
 function E.memoOf(who) return memos[who] end
 function E.forget(who) memos[who] = nil end
 -- For tests: put a table in place of a player's memo, and give back the one that was there.

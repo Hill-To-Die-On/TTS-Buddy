@@ -2,8 +2,8 @@
 -- The Rebel Buddy gets only a redacted copy (IAView.rebel), never the live tactics state or the mission tracker; any
 -- read of an Imperial secret during its decisions raises; the two players share no caches; neither draws random
 -- numbers; and between missions the Rebels see only the campaign's Rebel view (IAView.stage).
-local MAPS = {'aftermath.lua', 'brushfire.lua', 'homecoming.lua'}
-local MISSIONS = {'aftermath.lua', 'brushfire.lua', 'homecoming.lua'}
+local MAPS = {'aftermath.lua', 'brushfire.lua', 'homecoming.lua', 'the-spice-job.lua'}
+local MISSIONS = {'aftermath.lua', 'brushfire.lua', 'homecoming.lua', 'the-spice-job.lua'}
 dofile('tts/imperial-assault/maps/map.lua')
 for _,f in ipairs(MAPS) do dofile('tts/imperial-assault/maps/'..f) end
 for _,f in ipairs({'dice', 'units', 'map', 'sight', 'rules'}) do dofile('tts/imperial-assault/tactics/'..f..'.lua') end
@@ -287,6 +287,64 @@ do -- the stage, on a real record: the same output whatever the Imperial side of
   eq(b, a, 'the whole stage output, reasons included, is the same whatever the Empire holds')
   local sv = V.stage(K, CARDS, r1, {own={'gaarkhan'}})
   eq(sv.record.imperial, nil); eq(sv.record.influence, nil)
+end
+
+-- A plain rendering of a view's state and choices, keys sorted, for comparing two views.
+local function render(v, seen)
+  seen = seen or {}
+  if type(v)~='table' then return tostring(v) end
+  if seen[v] then return '<loop>' end
+  seen[v] = true
+  local ks = {}
+  for k in pairs(v) do if k~='map' and k~='unit' then ks[#ks+1] = k end end
+  table.sort(ks, function(a, b) return tostring(a)<tostring(b) end)
+  local out = {}
+  for _,k in ipairs(ks) do out[#out+1] = tostring(k)..'='..render(v[k], seen) end
+  seen[v] = nil
+  return '{'..table.concat(out, ',')..'}'
+end
+
+do -- the offline match's Rebel view holds no ending still hidden and no rule not switched on (as at the table)
+  local m = team(IAMissions.homecoming, 4)
+  local rv = M.rebelView(m, m.rebels[2], M.legal(m))
+  local hiddenEnding, keptRule = nil, nil
+  for _,e in ipairs(IAMissions.homecoming.endings) do if e.hidden then hiddenEnding = e.id end end
+  for _,r in ipairs(IAMissions.homecoming.rules) do if m.tracker.rules[r.id]==false then keptRule = r.id end end
+  yes(hiddenEnding and keptRule, 'Homecoming keeps an ending and a rule back at the start')
+  for _,e in ipairs(rv.endings) do yes(e.id~=hiddenEnding, 'the hidden ending '..hiddenEnding..' is in the Rebel view') end
+  for _,r in ipairs(rv.rules or {}) do yes(m.tracker.rules[r.id]~=false, 'the rule '..r.id..', not switched on, is in the Rebel view') end
+  eq((rv.ruleOn or {})[keptRule], nil, 'not even its id')
+end
+
+do -- The Spice Job: which figure holds the keycard and which a decoy is the Empire's secret
+  local function spice(swap)
+    local m = team(IAMissions['the-spice-job'], 5)
+    local holderOf = {}
+    for _,id in ipairs(m.s.order) do
+      for tid in pairs(m.s.figures[id].carrying or {}) do holderOf[tid] = id end
+    end
+    yes(holderOf.keycard and holderOf['decoy-1'], 'the keycard and a decoy are dealt under figures')
+    if swap then
+      local a, b = m.s.figures[holderOf.keycard], m.s.figures[holderOf['decoy-1']]
+      a.carrying.keycard, b.carrying['decoy-1'] = nil, nil
+      a.carrying['decoy-1'], b.carrying.keycard = true, true
+    end
+    return m
+  end
+  local m1, m2 = spice(false), spice(true)
+  local v1 = M.rebelView(m1, m1.rebels[2], M.legal(m1))
+  local v2 = M.rebelView(m2, m2.rebels[2], M.legal(m2))
+  local text = render({v1.state, v1.legal, v1.done, v1.doneBy})
+  for _,tid in ipairs({'keycard', 'decoy-1', 'decoy-2'}) do yes(not text:find(tid, 1, true), 'the token id '..tid..' is in the Rebel view') end
+  eq(render({v1.state, v1.legal}), render({v2.state, v2.legal}), 'the same view whichever figure holds the keycard')
+  eq(render((R.choose(v1))), render((R.choose(v2))), 'and the same choice')
+end
+
+do -- IAEval.current names the memo in use, so a caller can put it back
+  E.use('rebel')
+  eq(E.current(), 'rebel')
+  E.use('imperial')
+  eq(E.current(), 'imperial')
 end
 
 print('Imperial Assault player separation tests passed')

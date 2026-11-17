@@ -37,6 +37,8 @@ local CASES = {
   },
   aftermath = {floors = {{what='win', share=0.5}}},
   ['a-simple-task'] = {floors = {{what='win', share=0.5}}},
+  -- the keycard is secret (the Rebel view names no token), so the Rebels defeat its holders and turn the tokens over
+  ['the-spice-job'] = {floors = {{what='win', share=0.3}}},
 }
 
 local function party(mission)

@@ -1,8 +1,8 @@
 -- The Rebel Buddy (IARebel): Buddy playing one hero beside a person. Its own choices are legal and its own; a choice
 -- for the person's hero is a proposal; it shares out objectives, waits for a better placed person, covers the
 -- person's hero, keeps out of their way, never sees the Empire's secrets, and makes its own stage choices.
-for _,f in ipairs({'maps/map.lua', 'maps/aftermath.lua', 'maps/target-of-opportunity.lua', 'tactics/dice.lua', 'tactics/units.lua', 'tactics/map.lua',
-  'tactics/sight.lua', 'tactics/rules.lua', 'missions/mission.lua', 'missions/aftermath.lua', 'missions/target-of-opportunity.lua', 'campaign/cards.lua',
+for _,f in ipairs({'maps/map.lua', 'maps/aftermath.lua', 'maps/target-of-opportunity.lua', 'maps/the-spice-job.lua', 'tactics/dice.lua', 'tactics/units.lua', 'tactics/map.lua',
+  'tactics/sight.lua', 'tactics/rules.lua', 'missions/mission.lua', 'missions/aftermath.lua', 'missions/target-of-opportunity.lua', 'missions/the-spice-job.lua', 'campaign/cards.lua',
   'player/eval.lua', 'player/view.lua', 'player/imperial.lua', 'player/rebel.lua', 'runner/runner.lua', 'runner/rules.lua', 'runner/effects.lua', 'player/match.lua'}) do
   dofile('tts/imperial-assault/'..f)
 end
@@ -241,6 +241,27 @@ do -- late in the mission, a hero who can hurt the door (focused) attacks it rat
   yes(targets['archive-door'] and targets['stormtrooper-2'], 'both are in reach')
   local c = R.choose(viewFor(m, {'gaarkhan'}, {'fenn'}, {legal=legal}))
   eq(c.target, 'archive-door', 'the objective in round 5')
+end
+
+do -- The Spice Job: which dropped token is the keycard is secret, so a Rebel next to one takes it to find out
+  local m = M.new{mission=IAMissions['the-spice-job'], heroes={'fenn', 'gaarkhan'}, seed=1,
+    rebels={{id='blue', kind='buddy', heroes={'fenn'}}, {id='red', kind='buddy', heroes={'gaarkhan'}}}}
+  local s = m.s
+  local holder = s.figures['probeDroid-1']
+  local tid = next(holder.carrying)
+  holder.carrying[tid] = nil
+  holder.x, holder.y = -9, -9
+  holder.alive = false
+  s.figures.fenn.x, s.figures.fenn.y = 7, 4
+  s.tokens[tid].x, s.tokens[tid].y, s.tokens[tid].active = 7, 5, true
+  s.turn = 'rebel'
+  T.act(s, {type='activate', group='fenn', figure='fenn'})
+  local legal = M.legal(m)
+  local view = M.rebelView(m, m.rebels[1], legal)
+  local c = R.choose(view)
+  local real = nil
+  for i,x in ipairs(view.legal) do if x==c then real = legal[i] end end
+  yes(real and real.type=='interact' and real.target==tid, 'it takes the dropped token, got '..tostring(real and real.key))
 end
 
 print('Imperial Assault Rebel Buddy tests passed')
