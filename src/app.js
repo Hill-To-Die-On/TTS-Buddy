@@ -27,7 +27,9 @@ import { borrowOllama, checkPinnedModel, defaultModel, listLoadedModels, pinnedR
 import { chooseBaseline, chooseOllama, pickOllama, preloadOllama, publicDescription, signalRunSampleTurns } from './player.js';
 import { Strain, defaultResources, measureHardware, startTableWatch } from './resources.js';
 import { Session, signalRunResources } from './session.js';
-import { readSettings, saveSetting, settingsPath } from './settings.js';
+import { playerChoice, readSettings, saveSetting, settingsPath } from './settings.js';
+import { createStatus } from './buddy-status.js';
+import { gameStartOptions, horrifiedMonsters, seatColours } from './saved-defaults.js';
 import { startLoadingBar } from './startup-progress.js';
 import { chatModes, TableChat, talkOllama } from './table-chat.js';
 import { chatProfiles } from './table-chat-games.js';
@@ -58,8 +60,6 @@ const defaultGames = {
   'imperial-assault': { resources: imperialAssaultResources, player: 'any' },
 };
 const gameNames = { 'signal-run': 'Signal Run', 'flamme-rouge': 'Flamme Rouge', horrified: 'Horrified', 'imperial-assault': 'Imperial Assault' };
-const seatColours = ['Yellow', 'Blue', 'Orange', 'Pink', 'Green', 'Red', 'Purple', 'Teal', 'White', 'Brown', 'Grey', 'Black'];
-const horrifiedMonsters = ['dracula', 'mummy', 'frankenstein', 'creature', 'wolfman', 'invisibleman'];
 
 const rulesPlayer = () => ({ label: 'deterministic', kind: 'rules', choose: async snapshot => chooseBaseline(snapshot) });
 
@@ -76,12 +76,23 @@ export async function runBuddy({
   assistantWaitMs = 120_000,
   // What each local provider has loaded now (read-only), for the mid-game hand-over.
   listLoaded = () => listLoadedModels({ lmStudioKey: env.TTS_BUDDY_LM_STUDIO_API_KEY, unslothKey: env.TTS_BUDDY_UNSLOTH_API_KEY }),
+  // Where Buddy tells the settings page how it is doing (src/buddy-status.js). Only start-buddy.cmd's Buddy writes one.
+  statusFile,
 } = {}) {
   // Resetting or forgetting a game's memory needs nothing else, so it comes first.
   for (const [flag, action] of [['--reset-learnings', 'reset'], ['--forget-game', 'forget']]) {
     const at = argv.indexOf(flag);
     if (at >= 0) return manageMemory({ action, game: argv[at + 1], home: memoryHome, oldHistoryFile, stdin, log, error });
   }
+  // The settings page (docs/settings-page.md): its status file, and the saved settings start-up uses as defaults.
+  // A flag given at start-up always wins over a saved setting.
+  const status = statusFile ? createStatus({ file: statusFile }) : null;
+  if (status) {
+    log = status.wrap(log);
+    error = status.wrap(error);
+  }
+  const savedSettings = readSettings(memoryHome);
+  const savedPlayer = playerChoice(savedSettings);
   const baseline = argv.includes('--baseline');
   const assistant = argv.includes('--assistant');
   // --local means "let Buddy choose a local player itself": start-buddy.cmd always passes it. It stops the
@@ -107,7 +118,7 @@ export async function runBuddy({
   let campaignGroup;
   // --guided: a guided first game, where the table pauses before each turn and each Monster Phase step and Buddy
   // explains each pause (docs/notes/horrified-agent.md, Teaching).
-  const guided = argv.includes('--guided');
+  let guided = argv.includes('--guided');
   // Imperial Assault's Black seat sees the Empire's secrets, so while Buddy plays it the shared window shows neither the
   // assistant's reasons nor the question page's address (its key opens Black's questions). Known from the table, or
   // earlier from --campaign or --heroes.
@@ -136,6 +147,10 @@ export async function runBuddy({
     error(problem.message);
     return 1;
   }
+  // What the flags gave, before each game's saved defaults fill in the rest (src/saved-defaults.js).
+  const fromFlags = { seats, monsters, heroes, guided, campaignGroup };
+  // A saved player choice applies only when no flag or TTS_BUDDY_MODEL chose the player.
+  const order = baseline || assistant || model ? null : savedPlayer.order;
 
   try {
     await bridge.start();
@@ -265,9 +280,13 @@ export async function runBuddy({
         if (/^(stop|quit)$/i.test(line.trim())) stop();
         else log('Buddy is looking for a table it can play. Type stop to quit.');
       });
+      status?.set({ state: 'looking', game: null, seats: null });
       const table = await waitForSupportedTable({ recogniser, log, sleep, stopped: isStopped, recheckMs });
       if (!table) break;
       brain?.setGame(gameNames[table.game] ?? null);
+      // This game's saved defaults from the settings page, where no flag was given (src/saved-defaults.js).
+      ({ seats, monsters, heroes, guided, campaignGroup } = gameStartOptions({ game: table.game, argv, settings: savedSettings, base: fromFlags, chatOptions, log }));
+      status?.set({ state: 'attached', game: gameNames[table.game] ?? table.game, seats: Object.keys(seats.assign).length ? seats.assign : null });
       if (table.game === 'imperial-assault') {
         secret = true;
         // Before a player is chosen: a Rebel seat can't share the Empire's model or assistant.
@@ -295,15 +314,18 @@ export async function runBuddy({
           baseline, assistant, local, model, baseUrl, env, stdin, stdout, log, error, selectPlayer, hardware, ...game,
           need: game.player, measure: reading, brain, assistantTimeoutMs, withoutInput, setLine, isStopped, stop,
           mayUnload, ask, memoryHome, assistantWaitMs, restores, secret,
+          order, preferModel: savedPlayer.model, assistantWhenShort: savedPlayer.assistantWhenShort,
           // The table is attached by now, so the start-up check can time its answers while a model thinks.
           watchTable: () => startTableWatch({ ping: pingTable(bridge, table.game), ...strainOptions }),
         });
         if (!player) return stopped ? 0 : 1;
+        status?.set({ player: player.label });
         if (player.restore) restores.push(player.restore);
         own = player.release ? { ...player, release: once(player.release) } : player;
         // A local model on this PC can hand its moves to an assistant mid-game. The models loaded now are known, so
-        // only one loaded later counts as another app's new model.
-        if (own.kind === 'model' && own.usesGraphics && brain) {
+        // only one loaded later counts as another app's new model. The settings page can turn this off, and a saved
+        // player order without an assistant leaves it out.
+        if (own.kind === 'model' && own.usesGraphics && brain && savedPlayer.assistantWhenShort && (!order || order.includes('assistant'))) {
           const known = await Promise.resolve().then(listLoaded).catch(() => []);
           handover = createHandover({
             model: own, brain, log, listLoaded, known: Array.isArray(known) ? known : [],
@@ -354,6 +376,7 @@ export async function runBuddy({
     for (const restore of restores) await restoreModel(restore, { log, permitted: mayUnload(), ask });
     await brain?.close();
     bridge.close();
+    status?.close();
   }
 }
 
@@ -407,7 +430,7 @@ const needLine = 'This game needs a desktop assistant to play well.';
 async function preparePlayer({
   baseline, assistant, local, model, baseUrl, env, stdin, stdout, log, error, selectPlayer, hardware, resources, sampleTurns,
   measure, watchTable, need, brain, assistantTimeoutMs, withoutInput, setLine, isStopped, stop, mayUnload, ask, memoryHome,
-  assistantWaitMs, restores = [], secret = false,
+  assistantWaitMs, restores = [], secret = false, order = null, preferModel = null, assistantWhenShort = true,
 }) {
   const needsAssistant = need === 'assistant';
   // The privacy line is said once, when Buddy starts using an assistant.
@@ -464,6 +487,14 @@ async function preparePlayer({
       }
     }
     return player;
+  }
+
+  // A player order saved on the settings page, when no flag chose the player (docs/settings-page.md).
+  if (order && !needsAssistant) {
+    return prepareInOrder({
+      order, preferModel, env, stdout, log, selectPlayer, hardware, resources, sampleTurns, measure, watchTable, brain, assistantWaitMs,
+      withoutInput, setLine, isStopped, stop, mayUnload, ask, memoryHome, restores, useAssistant,
+    });
   }
 
   // 2. A local model that fits on this PC without unloading anything and passes its sample turn, unless the game
@@ -534,8 +565,9 @@ async function preparePlayer({
 
   // When another app's model takes the room, Buddy moves onto a desktop assistant rather than unload it (The User's
   // rule, 2026-11-12). It waits for one to connect, even with permission to unload saved. baseline gives the
-  // rules-based player; only when the wait runs out does Buddy go on to offer unloading.
-  if (replace && brain) {
+  // rules-based player; only when the wait runs out does Buddy go on to offer unloading. The settings page can turn
+  // this move off (assistantWhenShort).
+  if (replace && brain && assistantWhenShort) {
     const wait = durationText(assistantWaitMs);
     log(`Graphics memory is taken by ${replace.name} in ${replace.provider}, another app's model, so Buddy will use a desktop assistant instead.`);
     log(`To connect Claude or ChatGPT, add the tool helper (node src\\brain-mcp.js) to it and ask it to play as Buddy, or ask it to open the question page${secret ? `, whose address is in ${brain.file}` : `: ${brain.pageUrl}`}`);
@@ -577,6 +609,94 @@ async function preparePlayer({
   // 5. The rules-based player, which always works.
   log('Buddy will use the rules-based player for its moves because no local model could be used and no desktop assistant is connected.');
   log(connectLine);
+  return rulesPlayer();
+}
+
+// The player order saved on the settings page: each step in turn, then making room (only with permission, when a
+// local model was in the order), then the rules-based player, which always works. Steps: model (the saved model
+// alone), local (any other local model that fits), assistant (one that is connected, or connects within the usual
+// wait), rules. One plain line says what Buddy chose and why, as in the usual order.
+async function prepareInOrder({
+  order, preferModel, env, stdout, log, selectPlayer, hardware, resources, sampleTurns, measure, watchTable, brain, assistantWaitMs,
+  withoutInput, setLine, isStopped, stop, mayUnload, ask, memoryHome, restores, useAssistant,
+}) {
+  const used = [];
+  const tried = [];
+  let replace;
+  const why = first => `because your saved settings choose it${first ? '' : ' next'}`;
+  const freeUsed = async () => {
+    for (const lent of used) {
+      await freeBorrowed(lent, {
+        log, measure: () => measure({ processorMs: 0 }), mayUnload,
+        ...(ask && { ask: question => withoutInput(() => ask(question)) }), onRestore: restore => restores.push(restore),
+      });
+    }
+  };
+  for (const [at, step] of order.entries()) {
+    const first = at === 0;
+    if (step === 'rules') {
+      log(`Buddy will use the rules-based player for its moves ${why(first)}.`);
+      return rulesPlayer();
+    }
+    if (step === 'model' || step === 'local') {
+      if (step === 'model' && !preferModel) continue;
+      log('Looking for local models in Ollama, LM Studio and Unsloth Studio...');
+      const selected = await withoutInput(() => selectPlayer({
+        report: log, progress: () => startLoadingBar(stdout), lmStudioKey: env.TTS_BUDDY_LM_STUDIO_API_KEY, unslothKey: env.TTS_BUDDY_UNSLOTH_API_KEY,
+        hardware, resources, measure, watchTable, ...(sampleTurns && { sampleTurns }),
+        ...(step === 'model' ? { only: preferModel } : { skip: [...tried] }),
+      }));
+      if (selected?.choose) {
+        log(`Buddy will use ${selected.label} for its moves ${why(first)} and it passed its sample turn on this PC.`);
+        return modelFrom(selected);
+      }
+      if (step === 'model') tried.push(preferModel);
+      replace ??= selected?.replace;
+      used.push(...(selected?.used ?? []));
+      log(step === 'model'
+        ? `Buddy could not use ${preferModel.provider} ${preferModel.name}, so it will try the next player in your saved settings.`
+        : 'Buddy could not start a local model, so it will try the next player in your saved settings.');
+      continue;
+    }
+    if (step === 'assistant') {
+      if (!brain) {
+        log('Buddy could not open its port for a desktop assistant, so it will try the next player in your saved settings.');
+        continue;
+      }
+      if (!brain.connected()) {
+        const wait = durationText(assistantWaitMs);
+        log(`To connect Claude or ChatGPT, add the tool helper (node src\\brain-mcp.js) to it and ask it to play as Buddy, or ask it to open the question page, whose address is in ${brain.file}`);
+        log(`Buddy is waiting up to ${wait} for a desktop assistant to connect. Type next to try the next player now, or stop to quit.`);
+        let skipped = false;
+        const deadline = Date.now() + assistantWaitMs;
+        setLine(line => {
+          const text = line.trim().toLowerCase();
+          if (/^(stop|quit)$/.test(text)) stop();
+          else if (text === 'next') skipped = true;
+          else log('Buddy is waiting for a desktop assistant to connect. Type next to try the next player now, or stop to quit.');
+        });
+        const connected = await brain.waitForConnection({
+          stopped: () => isStopped() || skipped || Date.now() >= deadline, everyMs: Math.min(500, Math.max(10, assistantWaitMs)),
+        });
+        if (isStopped()) return null;
+        if (!connected) {
+          log(skipped ? 'Buddy will try the next player in your saved settings because you typed next.' : `No desktop assistant connected within ${wait}, so Buddy will try the next player in your saved settings.`);
+          continue;
+        }
+      }
+      await freeUsed();
+      log(`Buddy will use a desktop assistant for its moves ${why(first)} and one is connected.`);
+      return useAssistant();
+    }
+  }
+  if (replace) {
+    const replaced = await replaceModel(replace, { log, mayUnload, ask, memoryHome, withoutInput });
+    if (replaced) {
+      log(`Buddy will use ${replaced.label} for its moves because it passed its sample turn on this PC after Buddy made room for it.`);
+      return modelFrom(replaced);
+    }
+  }
+  log('Buddy will use the rules-based player for its moves because none of the players in your saved settings could be used.');
   return rulesPlayer();
 }
 

@@ -70,6 +70,8 @@ The User's rule (12 November 2026): when another app's model fills the graphics 
 - How to connect one: the tool helper (`node src\brain-mcp.js`) or the question page, with its address.
 - "Buddy is waiting up to 2 minutes for one to connect. Type baseline to use the rules-based player now, or stop to quit."
 
+This move is on by default. The [settings page](settings-page.md) can turn it off ("When another app's model fills the graphics card, move to a desktop assistant", `assistantWhenShort` in `settings.json`): Buddy then skips this wait, and mid-game it pauses instead of handing over.
+
 If an assistant connects, it plays. `baseline` gives the rules-based player and unloads nothing. If the wait runs out, Buddy goes on to [making room](#making-room), with permission as before, and then to the rules-based player.
 
 **Mid-game.** While Buddy plays with its own local model, two things move its moves to an assistant:

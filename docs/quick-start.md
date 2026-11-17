@@ -102,6 +102,17 @@ Buddy plays the Empire in an Imperial Assault campaign and runs each mission as 
 
 Buddy window commands here are start, seats, seat, takeover, release, yes, no, ok, next, answer, done, learn, pause, resume, status, memory, stop, `fact <destroyed|doorOpened> <id>` and continue.
 
+## The settings page
+
+Double-click `buddy-ui.cmd`, or run `start-buddy.cmd --ui`, to open Buddy's settings page in your browser. No game needs to be running. It prints its address (`http://127.0.0.1:39996/?token=...`) once; keep that window open while you use it.
+
+- **Models:** live graphics memory and processor readings, the local models each provider has, who plays Buddy's moves (a first choice and an ordered list of fallbacks), and the two graphics memory settings.
+- **Games:** each game's start-up defaults (seats, heroes, Monsters, the guided game, the play group, chat and taunts), the rules-based player's settings, Imperial Assault's play groups, and resetting learnings or forgetting a game, each with a typed confirmation.
+- **Training:** the benchmarks and tuners as one background job at a time, at most 4 workers, with a cancel button and an offer to save tuned settings.
+- **Status:** whether Buddy is running, its game, seats and recent lines.
+
+Saved settings are start-up defaults: a flag such as `--baseline` or `--seats` still wins. See [the settings page](settings-page.md).
+
 ## Checks and troubleshooting
 
 The launcher keeps an interactive window open after a startup error. Read the message before pressing Enter to close it. Check that the entire ZIP is extracted and the server you want is running. If port 39998 is busy, close the other external editor or Buddy instance and restart. If Buddy cannot connect to the table, confirm Signal Run is open in Singleplayer.

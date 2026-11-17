@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TTS Buddy settings</title>
+<link rel="stylesheet" href="/ui.css">
+<script type="module" src="/ui.js"></script>
+</head>
+<body>
+<header>
+  <h1>TTS Buddy</h1>
+  <nav aria-label="Sections">
+    <button type="button" data-tab="models" aria-current="page">Models</button>
+    <button type="button" data-tab="games">Games</button>
+    <button type="button" data-tab="training">Training</button>
+    <button type="button" data-tab="status">Status</button>
+  </nav>
+</header>
+<p id="notice" class="notice" role="status" hidden></p>
+<main>
+  <section id="models" data-panel="models">
+    <h2>Graphics card and processor</h2>
+    <div id="hardware" class="card"><p class="muted">Reading the graphics card...</p></div>
+    <h2>Who plays Buddy's moves</h2>
+    <form id="player" class="card"></form>
+    <h2>Local models</h2>
+    <div id="model-list" class="card"><p class="muted">Asking Ollama, LM Studio and Unsloth Studio...</p></div>
+  </section>
+  <section id="games" data-panel="games" hidden></section>
+  <section id="training" data-panel="training" hidden>
+    <h2>Benchmarks and tuners</h2>
+    <p class="muted">One job at a time, with at most 4 workers so the PC stays usable. Tuners never change Buddy's memory by themselves: when one finds better settings, you can save them here.</p>
+    <form id="job-form" class="card"></form>
+    <div id="job" class="card" hidden></div>
+  </section>
+  <section id="status" data-panel="status" hidden>
+    <h2>Buddy now</h2>
+    <div id="buddy-status" class="card"><p class="muted">Reading Buddy's status...</p></div>
+  </section>
+</main>
+<dialog id="confirm">
+  <form method="dialog">
+    <p id="confirm-text"></p>
+    <label>Type <strong id="confirm-word"></strong> to confirm <input id="confirm-input" autocomplete="off" spellcheck="false"></label>
+    <menu>
+      <button value="cancel" type="submit">Keep it</button>
+      <button value="ok" id="confirm-ok" class="danger" type="submit" disabled>Go ahead</button>
+    </menu>
+  </form>
+</dialog>
+</body>
+</html>
