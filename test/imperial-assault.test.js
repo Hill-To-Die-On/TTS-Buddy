@@ -291,3 +291,13 @@ test('a mission\'s files are read for the table, and only Lua missions Buddy has
   assert.match(source, /IAMap\.define/); assert.match(source, /IAMissions\['a-new-threat'\]/);
   await assert.rejects(() => missionSource('../secret'), /not a mission/);
 });
+
+test('the campaign keeper asks for Black\'s record only when it saves, so Black\'s other views stay small', async () => {
+  const calls = [];
+  const view = { campaign: { stage: 1, step: 'rebelUpgrade', played: [], credits: 0, influence: 0, current: null, heroes: [] }, matchId: 'm' };
+  const client = { call: async request => { calls.push(request); return { ok: true }; } };
+  const keeper = campaignKeeper({ client, group: 'g', home: 'nowhere', save: () => {}, log: () => {} });
+  await keeper.view(view);
+  assert.equal(calls.length, 1);
+  assert.deepEqual({ op: calls[0].op, seat: calls[0].seat, record: calls[0].record }, { op: 'view', seat: 'Black', record: true });
+});

@@ -111,7 +111,7 @@ test('only one request is in flight across the execute and custom message paths'
 
 test('an oversized callback is dropped instead of being read', async t => {
   const { bridge } = await connectedBridge(t, (message, tts) => tts.reply(message, 'x'.repeat(70000)), { timeoutMs: 200 });
-  await assert.rejects(() => bridge.execute('return big'), /timed out/);
+  await assert.rejects(() => bridge.execute('return big'), /too large/, 'never read, and the request fails saying why');
 });
 
 test('the Signal Run custom message path still works on the shared listener', async t => {
@@ -135,4 +135,12 @@ test('an execute script over the size cap is refused before sending', async t =>
   const { bridge, tts } = await connectedBridge(t, () => {}, { maxScriptBytes: 100 });
   await assert.rejects(() => bridge.execute('-- ' + 'x'.repeat(200)), /too large/);
   assert.equal(tts.received.length, 0);
+});
+
+test('a reply too large for the bridge fails at once, saying so, instead of timing out', async t => {
+  const { bridge } = await connectedBridge(t, (message, tts) => tts.reply(message, 'x'.repeat(70000)), { timeoutMs: 3000 });
+  const started = Date.now();
+  await assert.rejects(() => bridge.execute('return big'), /too large/);
+  assert.ok(Date.now() - started < 1500, 'did not wait for the timeout');
+  assert.equal(bridge.pending, null);
 });

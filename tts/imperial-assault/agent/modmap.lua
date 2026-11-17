@@ -88,7 +88,9 @@ function M.start(st, T, p)
   if not (st.setupSnap and st.setupSnap.phase~='none') or not M.LAYOUTS[grid] then return false end
   local name = p.mission.name
   local load = {mission=p.mission.id, name=name, at=T.now(), grid=grid}
-  if alreadyOut(T, name) then
+  local cleared = st.justCleared
+  st.justCleared = nil
+  if not cleared and alreadyOut(T, name) then
     load.reused = true
   else
     if type(LoadMap)~='function' then IAAgent.say(st, T, 'The mod\'s LoadMap isn\'t there, so Buddy draws its own grid for '..name..'.'); return false end
@@ -190,6 +192,36 @@ end
 
 function M.waiting(st) return st.mapLoad~=nil and not st.mapLoad.done end
 
+-- A mission in play from the table's own state (a Buddy attaching mid-mission): the map on the table must be that
+-- mission's. When this state settled the mod's map for it, nothing to do. Otherwise Buddy takes its own pieces off,
+-- clears whatever the mod laid out for another mission and lays out this one's (or checks the one already out), and
+-- no turn is taken until it checks out (M.waiting). Returns true when it started a load.
+function M.verify(st, T, p)
+  local grid = p.mission.map.grid
+  if not (st.setupSnap and st.setupSnap.phase~='none') or not M.LAYOUTS[grid] then return false end
+  if st.mapLoad and not st.mapLoad.done then return false end
+  local name = p.mission.name
+  local mine, other = false, false
+  for _,obj in ipairs(T.objects()) do
+    if obj.getDescription()=='Current Map' then
+      if norm(obj.getName())==norm(name) then mine = true else other = true end
+    end
+  end
+  if mine and st.modPieces and st.mapLoad and st.mapLoad.mission==p.mission.id then return false end
+  IAAgent.say(st, T, 'Buddy carries on '..name..' from the table\'s own state, round '..tostring(p.s.round)..'. '
+    ..(mine and 'Buddy lays its map out afresh before play goes on.' or 'The table doesn\'t show its map, so Buddy clears the table and lays it out before play goes on.'))
+  IATable.clear(st, T)
+  -- Cleared even when it is this mission's map: an earlier Buddy may have set out its figures, which would be doubled.
+  if mine or other then
+    st.modMapOut = nil
+    M.clearPrevious(st, T)
+  end
+  st.mapLoad, st.modPieces = nil, nil
+  if M.start(st, T, p) then return true end
+  IATable.sync(st, T, p)
+  return false
+end
+
 -- Where Buddy puts the mod's pieces the mission has taken off the map (a destroyed terminal, a collected crate, an open
 -- door), in a row south of the map; a door shut again goes back where it stood.
 M.ASIDE = {x=-20, z=-52, step=3}
@@ -229,6 +261,7 @@ end
 -- each hero's figure back on its sheet, unwounded. Buddy's own pieces are gone by then (IATable.clear).
 function M.clearPrevious(st, T)
   local was = st.modMapOut
+  st.justCleared = nil
   if not was then
     -- A Buddy restarted mid-campaign doesn't remember the last map, but the table shows what the mod laid out for a
     -- mission: one look over the table, with the mod's setup on it, at a mission's start.
@@ -240,6 +273,8 @@ function M.clearPrevious(st, T)
   end
   st.modMapOut, st.modAside = nil, nil
   local ok = IATable.callMod('clearmap')
+  -- What Clear Map took is gone only next frame: M.start must not take it for a map already out.
+  st.justCleared = ok
   if st.setupCache then st.setupCache.force = true end
   IAAgent.say(st, T, ok and ('Buddy cleared '..was..' from the table with the mod\'s Clear Map: its map, markers and Imperial figures are gone, the deployment cards are back by their deck and the heroes are back on their sheets.')
     or ('Buddy could not clear '..was..'\'s map with the mod\'s Clear Map: please type ClearMap in the chat.'))

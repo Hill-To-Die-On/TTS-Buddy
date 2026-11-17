@@ -453,7 +453,37 @@ assert(said('A new Core campaign begins for friday.'))
 local _, praw = call{op='public'}
 hasnt(praw, 'agendaHand', 'the public view'); hasnt(praw, 'sideDeck', 'the public view')
 local _, rraw = view('Red'); hasnt(rraw, 'agendaHand', 'the Rebel Buddy\'s view'); hasnt(rraw, 'sideDeck', 'the Rebel Buddy\'s view')
-local bv = view('Black'); has(bv.you.record, 'agendaHand', 'Black carries the record to save')
+-- Black's view carries the campaign record only when the campaign keeper asks for it, to save: every other view of
+-- Black's stays small (the overnight run's Under Siege, item 10).
+local bv = view('Black'); eq(bv.you.record, nil, 'not in every view of Black\'s')
+bv = call{op='view', seat='Black', record=true}; has(bv.you.record, 'agendaHand', 'Black carries the record to save when asked')
+-- Black's pick is worked out once a revision: asked again (a retry after a timeout), it comes back without the work.
+do
+  local plain, n = IAImperial.choose, 0
+  IAImperial.choose = function(...) n = n+1; return plain(...) end
+  local a1 = view('Black'); local a2 = view('Black')
+  IAImperial.choose = plain
+  eq(a1.suggested, a2.suggested, 'the same pick')
+  assert(n<=1, 'worked out once a revision, not each time it is asked: '..n)
+end
+-- A reply too big for Buddy's bridge (64 KB) comes back as a short error that says so, instead of never arriving.
+do
+  local limit = IAAgent.MAX_REPLY
+  IAAgent.MAX_REPLY = 2000
+  local res = J.decode(TTSBuddy.handle(J.encode({protocol=2, op='view', seat='Black', callId='big'})))
+  IAAgent.MAX_REPLY = limit
+  eq(res.ok, false, 'an error, not a reply the bridge would drop'); has(res.error, 'too large'); eq(res.callId, 'big')
+  assert(said('too large'), 'and said at the table')
+end
+-- A request that takes long is said at the table, once for its kind and revision, so a stall can be told apart.
+do
+  local slow = IAAgent.SLOW
+  IAAgent.SLOW = -1
+  call{op='public'}; call{op='public'}
+  IAAgent.SLOW = slow
+  local n = 0 for _,s in ipairs(W.said) do if string.find(s.text, 'seconds to answer', 1, true) then n = n+1 end end
+  eq(n, 1, 'said once')
+end
 -- The heroes bring their cards from the record: class cards and the Legendary reward of a two-hero campaign.
 for _,h in ipairs(st().campaign.record.heroes) do
   local f = st().play.s.figures[h.id]
@@ -558,7 +588,7 @@ pub = call{op='public'}
 eq(pub.phase, 'playing'); eq(pub.mission, need)
 eq(pub.state.threatLevel, IACampaigns.core.stages[pub.campaign.stage].threatLevel, 'the campaign\'s threat level')
 -- A saved record carries on: a fresh table started from Black's record plays the same mission.
-local saved = J.decode(view('Black').you.record)
+local saved = J.decode(call{op='view', seat='Black', record=true}.you.record)
 fresh()
 call{op='seats', assign={Blue='person', Red='buddy'}}
 eq(control('start', {campaign={group='friday', record=saved}}).result, 'applied')

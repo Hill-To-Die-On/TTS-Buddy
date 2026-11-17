@@ -397,7 +397,8 @@ export function campaignKeeper({ client, group, home, log = () => {}, install = 
       const mark = `${view.matchId}:${c.stage}:${c.step}:${c.played.length}:${c.credits}:${c.influence}:${c.current}:${c.heroes.map(h => `${h.xp}/${h.items.length}/${h.classCards.length}`).join(',')}`;
       if (mark !== saved) {
         try {
-          const black = validateImperialAssaultSeatView(await client.call({ op: 'view', seat: imperialSeat }), imperialSeat);
+          // The record comes only when asked for, so Black's other views stay small.
+          const black = validateImperialAssaultSeatView(await client.call({ op: 'view', seat: imperialSeat, record: true }), imperialSeat);
           if (black.you.record) {
             save({ home, group, record: JSON.parse(black.you.record) });
             saved = mark;

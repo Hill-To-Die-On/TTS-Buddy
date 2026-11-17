@@ -62,6 +62,9 @@ export class Bridge {
         bytes += chunk.length;
         if (bytes > this.maxMessageBytes) {
           socket.destroy();
+          // Most likely the reply to the request in flight: fail it now, saying why, rather than let it time out on
+          // every retry (the overnight run's Under Siege).
+          this.pending?.reject(Error(`Table reply too large (over ${this.maxMessageBytes} bytes)`));
           return;
         }
         chunks.push(chunk);

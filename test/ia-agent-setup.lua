@@ -138,6 +138,19 @@ eq(act('Red').result, 'applied')
 assert(onMat(W.heroSheet['Gaarkhan'], 'Red'), 'Gaarkhan\'s sheet is on the Red organiser')
 assert(said('Red (Buddy, Gaarkhan) takes Gaarkhan: its hero sheet goes onto the Red organiser.'), chat())
 assert(not said('class deck go'), 'no word of Buddy moving a class deck: the mod does that')
+-- The sheet slides there smoothly: a look at the table while it is still on its way doesn't offer the take again (the
+-- overnight run said "takes Fenn Signis" twice).
+do
+  local sheet = W.heroSheet['Gaarkhan']
+  local there = {x=sheet.pos.x, y=sheet.pos.y, z=sheet.pos.z}
+  sheet.pos = {x=17.5, y=0.3, z=10}
+  st().setupCache.force = true
+  local again = view('Red')
+  for _,a in ipairs(again.legalActions) do assert(a.kind~='hero', 'the take is not offered again: '..a.label) end
+  sheet.pos = there
+  local takes = 0 for _,s in ipairs(W.said) do if string.find(s.text, 'takes Gaarkhan', 1, true) then takes = takes+1 end end
+  eq(takes, 1, 'said once')
+end
 -- By the organiser's own slots: the sheet on the hero sheet slot, unturned (the snap's rotation plus the mat's, not the
 -- mod's laid-out 180).
 local mat = W.byGuid[U.MATS.Red.guid]

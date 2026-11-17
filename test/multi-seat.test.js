@@ -358,3 +358,11 @@ test('a new match on the same table doesn\'t replay what the window has already 
   session.observe(view('fresh', [1, 2]));
   assert.deepEqual(lines.slice(5), ['line 1', 'line 2']);
 });
+
+test('a table reply too large to read is said once, with what it was for', async () => {
+  const lines = [];
+  const client = { call: async () => { throw Error('Table reply too large (over 65536 bytes)'); } };
+  const session = new MultiSeatSession(client, { validateSeatView: raw => raw }, { playerFor: () => null, log: line => lines.push(line) });
+  for (let i = 0; i < 3; i++) assert.equal(await session.seatView('Black'), null);
+  assert.deepEqual(lines, ["The table's reply to Black's view was too large for Buddy to read (over 65536 bytes), so Buddy is taking no actions. Please tell the developers."]);
+});

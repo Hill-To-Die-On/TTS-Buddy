@@ -229,6 +229,9 @@ function S.apply(st, T, colour, a)
   if a.kind=='hero' then
     ok, why = S.placeHero(T, snap, colour, a.hero, st.setupCache)
     if ok then
+      -- Remembered: the sheet slides there smoothly, and a look at the table on its way must not offer the take again.
+      su.placed = su.placed or {}
+      su.placed[colour] = a.hero
       Ag.seat(st, colour).hero = a.hero
       snap.onMat[colour] = a.hero
       for _,h in ipairs(snap.heroes) do if h.id==a.hero then h.mat = colour end end
@@ -310,6 +313,13 @@ function S.tick(st, T)
   st.setupSnap = snap
   if snap.phase=='none' then if st.phase=='setup' then st.phase = 'seating'; Ag.bump(st) end return end
   local su = S.state(st)
+  -- A hero sheet Buddy put on an organiser counts as there while it slides into place.
+  for c,hero in pairs(su.placed or {}) do
+    if not snap.onMat[c] then
+      snap.onMat[c] = hero
+      for _,h in ipairs(snap.heroes) do if h.id==hero then h.mat = c end end
+    end
+  end
   local function tell(key, text) if not su.told[key] then su.told[key] = true; Ag.say(st, T, text) end end
   for _,c in ipairs(Ag.REBELS) do
     local s = Ag.seat(st, c)

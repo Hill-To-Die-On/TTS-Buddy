@@ -32,7 +32,7 @@ function F.key(name)
 end
 
 local function state(st)
-  st.modFig = st.modFig or {groups={}, heroes=false, drawn=0, pushed={}}
+  st.modFig = st.modFig or {groups={}, heroes=false, drawn=0, pushed={}, refused={}}
   return st.modFig
 end
 function F.active(st) return st.modPieces~=nil and st.play~=nil end
@@ -251,7 +251,7 @@ function F.push(st, T, p)
           st.pieces[k], st.modOwned[k], st.labels[k] = nil, nil, nil
           m.pushed[id] = nil
         else
-          pcall(function()
+          local okPush, whyPush = pcall(function()
             -- A hero newly wounded: 0 health once, so the mod turns the sheet over and marks the bar; then Buddy's numbers.
             if hero and f.wounded and not (last and last.wounded) then
               obj.setTable('health', {value=0, max=health})
@@ -266,6 +266,12 @@ function F.push(st, T, p)
             for _,c in ipairs(conds) do now[c] = true; if not had[c] then obj.call('addstat', c) end end
             for c in pairs(had) do if not now[c] then obj.call('onClickEx', {id=c}) end end
           end)
+          -- A push the mod's figure refuses is said once for that figure (the overnight run's Under Siege showed the
+          -- heroes' bars still full, with nothing said).
+          if not okPush and not m.refused[id] then
+            m.refused[id] = true
+            IAAgent.say(st, T, 'Buddy could not update '..IAPlay.figureName(p, id)..'\'s health or conditions on the mod\'s figure ('..tostring(whyPush)..').')
+          end
           m.pushed[id] = {sig=sig, conds=conds, wounded=f.wounded}
         end
       end

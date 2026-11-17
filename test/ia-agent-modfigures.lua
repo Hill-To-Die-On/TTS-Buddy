@@ -177,6 +177,21 @@ for _,id in ipairs(imperialIds()) do
   local c = IATable.centre(L2, grid2, f.x, f.y, f.w, f.h)
   assert(math.abs(obj.pos.x-c.x)<0.01 and math.abs(obj.pos.z-c.z)<0.01, id..' stands on its square of the new map')
 end
+-- A hero's damage reaches its figure on the mod's map in the next mission too (the overnight run's Under Siege showed
+-- the heroes' bars still full).
+local fennNow = piece('fenn')
+assert(fennNow and fennNow.description=='Token', 'Fenn is the figure from Fenn\'s sheet again')
+local ffNext = st().play.s.figures.fenn
+ffNext.damage = 2
+sync()
+eq(fennNow.script.health.value, IATactics.stat(ffNext, 'health')-2, 'Fenn\'s damage on the mod\'s figure')
+eq(fennNow.script.health.max, IATactics.stat(ffNext, 'health'), 'and its maximum, Legendary included')
+-- A push the mod's figure refuses is said once, not swallowed.
+fennNow.setTable = function() error('no such table') end
+ffNext.damage = 3
+sync(); ffNext.damage = 4; sync()
+local refused = 0 for _,s in ipairs(W.said) do if string.find(s.text, 'could not update Fenn Signis', 1, true) then refused = refused+1 end end
+eq(refused, 1, 'said once')
 print('Imperial Assault mod figures next mission tests passed')
 
 -- A Buddy restarted mid-campaign doesn't remember the last mission's map, but the table shows it: cleared all the same.
@@ -189,6 +204,39 @@ assert(A.beginMission(st(), Workshop.tts(), 'a-simple-task', 2))
 eq(W.clears, 1, 'what the mod laid out for a mission is still on the table, so Clear Map runs first')
 assert(said('Buddy cleared the last mission from the table with the mod\'s Clear Map'), chat())
 print('Imperial Assault mod figures restart tests passed')
+
+-- A Buddy attaching to the table's own state mid-mission (the overnight run): A Simple Task is in play in the table's
+-- Lua state, but the table still shows Aftermath's map. Before any turn Buddy clears it and lays out A Simple Task's.
+setUp({})
+for _=1,15 do call{op='public'} end
+W.make{type='Deck', nickname='Side mission deck', description='Buddy: side mission deck', pos={x=62.5, y=1, z=-12.2},
+  rot={x=0, y=0, z=180}, cards={821, 822}, cardNames={'A Simple Task', 'Viper\'s Den'}}
+do
+  -- The old Buddy began A Simple Task without its map (as the code before this did): Aftermath's stays out.
+  local load, clear = LoadMap, clearmap
+  LoadMap, clearmap = nil, function() end
+  assert(A.beginMission(st(), Workshop.tts(), 'a-simple-task', 2))
+  LoadMap, clearmap = load, clear
+end
+st().modMapOut = nil
+local clearsBefore, loadsBefore = W.clears, #W.loadMaps
+-- A new Buddy installs over that state.
+IAAgent.reinstalled(st())
+local resumed = call{op='public'}
+eq(W.clears, clearsBefore+1, 'the wrong map is cleared first')
+eq(#W.loadMaps, loadsBefore+1, 'then the mission\'s own map is laid out'); eq(W.loadMaps[#W.loadMaps].name, 'A Simple Task')
+eq(#resumed.waitingFor, 0, 'no turn is taken meanwhile')
+assert(said('Buddy carries on A Simple Task from the table\'s own state'), chat())
+W.advance(MM.SETTLE+1)
+for _=1,15 do call{op='public'} end
+assert(said('A Simple Task is on the mod\'s own map'), chat())
+assert(#call{op='public'}.waitingFor>0, 'then play goes on')
+-- With the right map already out and checked, a reinstall changes nothing on the table.
+clearsBefore, loadsBefore = W.clears, #W.loadMaps
+IAAgent.reinstalled(st())
+call{op='public'}
+eq(W.clears, clearsBefore, 'nothing cleared'); eq(#W.loadMaps, loadsBefore, 'nothing loaded')
+print('Imperial Assault mod figures resume tests passed')
 
 -- A mission whose card can't be found says so, and Buddy draws its own grid.
 setUp({})

@@ -390,11 +390,20 @@ export class MultiSeatSession {
     say(this.log, this.seatsLines());
   }
 
+  // A reply the bridge dropped as too large (src/bridge.js): said once for what it was for, as no retry will read it.
+  tooLarge(error, what) {
+    const message = String(error?.message ?? '');
+    if (!/too large/i.test(message)) return;
+    const detail = /\(([^)]*)\)/.exec(message)?.[1];
+    this.once(`too-large:${what}`, `The table's reply to ${what} was too large for Buddy to read${detail ? ` (${detail})` : ''}, so Buddy is taking no actions. Please tell the developers.`);
+  }
+
   async poll() {
     let raw;
     try {
       raw = await this.call({ op: 'public' });
     } catch (error) {
+      this.tooLarge(error, 'the public view');
       this.pollFailures++;
       if (agentMissing(error)) this.lost = true;
       if (this.pollFailures === 2) this.log('Buddy lost contact with the table and is trying again.');
@@ -427,6 +436,7 @@ export class MultiSeatSession {
     try {
       raw = await this.call({ op: 'view', seat: colour });
     } catch (error) {
+      this.tooLarge(error, `${colour}'s view`);
       if (agentMissing(error)) this.lost = true;
       return null;
     }

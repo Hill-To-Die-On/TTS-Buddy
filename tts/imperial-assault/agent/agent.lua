@@ -23,6 +23,12 @@ IAAgent = {}
 local A = IAAgent
 local TX, P, IT, S, J = IATactics, IAPlay, IATable, IAStage, Workshop.json
 A.VERSION = 'imperial-assault-agent/2'
+-- Buddy's bridge drops a reply over 64 KB without a word, so a request then times out on every retry (the overnight
+-- run's Under Siege): a reply over this many bytes comes back as a short error instead (agent/main.lua).
+A.MAX_REPLY = 60000
+-- A request taking longer than this many seconds is said at the table, once for its kind and revision: the bridge
+-- gives each request five seconds.
+A.SLOW = 3
 A.ANNOUNCEMENTS = 40
 A.PAGE = 8
 A.BUTTONS = 14 -- click handlers TTSBuddyIA1 to TTSBuddyIA14 (main.lua)
@@ -464,7 +470,7 @@ function A.public(st, T)
 end
 
 -- What only the Imperial seat knows: the reserves, unrevealed events, and the whole campaign record (for saving).
-local function secrets(st)
+local function secrets(st, withRecord)
   local out = {}
   local p = st.play
   if p then
@@ -479,7 +485,8 @@ local function secrets(st)
     for _,e in ipairs(p.mission.endings or {}) do if not P.endingShown(p, e) then keptEndings[#keptEndings+1] = {id=e.id, text=e.text} end end
     out.keptRules, out.keptEndings = keptRules, keptEndings
   end
-  if st.campaign then out.record = IACampaign.toJSON(st.campaign.record) end
+  -- The whole record only when the campaign keeper asks for it, to save (it grows each mission).
+  if st.campaign and withRecord then out.record = IACampaign.toJSON(st.campaign.record) end
   return out
 end
 
@@ -530,7 +537,7 @@ local function suggest(st, colour, actions, question)
   return actions[1].id
 end
 
-function A.view(st, T, colour)
+function A.view(st, T, colour, req)
   local v = A.public(st, T)
   v.seat = colour
   local actions = legalFor(st, colour)
@@ -544,10 +551,16 @@ function A.view(st, T, colour)
   local s0 = seat(st, colour)
   if st.pending and st.pending.seat==colour then v.decision = {kind='consent', prompt=st.pending.prompt, options=list} end
   if colour==A.IMPERIAL then
-    v.you = secrets(st)
+    v.you = secrets(st, req~=nil and req.record==true)
     local q = questionFor(st, colour, actions)
     if q then v.question = q; v.decision = {kind=q.kind, prompt=q.text, options=list} end
-    v.suggested = suggest(st, colour, actions, q) or J.null
+    -- Worked out once a revision: a view asked again (a retry after a timeout) doesn't redo the Empire's thinking.
+    local cached = st.blackPick
+    if cached and cached.rev==st.revision and cached.n==#actions then v.suggested = cached.id
+    else
+      v.suggested = suggest(st, colour, actions, q) or J.null
+      st.blackPick = {rev=st.revision, n=#actions, id=v.suggested}
+    end
   elseif s0 and s0.controller=='buddy' then
     local res = rebelResult(st, colour, actions)
     v.suggested = res.id or J.null
@@ -1147,7 +1160,21 @@ function A.press(st, T, clicker, n)
   A.refresh(st, T)
 end
 
+-- A newer agent installed over this state (agent/main.lua). Kept: the seats, the mission in play, the campaign, the
+-- announcements (the window's line numbers run on). Dropped: what the old code worked out (the setup's table cache,
+-- the board's signature, the players' picks for this revision) and the setup's said-once guidance, so the new code says
+-- the step it finds. Before any turn, A.tick checks that the table shows the mission in play (IAModMap.verify).
+function A.reinstalled(st)
+  st.setupCache, st.boardSig, st.blackPick, st.rebelPicks = nil, nil, nil, nil
+  if st.phase=='setup' and st.setup then st.setup.told = {} end
+  st.resumeCheck = true
+end
+
 function A.tick(st, T)
+  if st.resumeCheck and st.status~='paused' then
+    st.resumeCheck = nil
+    if st.play and st.phase=='playing' and not st.play.over then IAModMap.verify(st, T, st.play) end
+  end
   if st.status~='paused' then IASetup.tick(st, T) end
   if st.status~='paused' and st.play then
     -- The mod's map settling, then the mod's figures coming out one card at a time (agent/modfigures.lua).
