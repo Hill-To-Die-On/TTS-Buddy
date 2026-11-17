@@ -231,6 +231,9 @@ test('Buddy guides the mod\'s own campaign setup and takes its part, before any 
   assert.ok(!run.lines.some(l => /has not started yet/.test(l)), 'no seating or start before the setup is done');
   assert.equal(run.real.eval("return tostring((IASetup.matAt(W.heroSheet['Gaarkhan'].pos)))"), 'Red', 'the Rebel Buddy put its hero on its organiser: ' + run.lines.join('\n'));
   run.real.run("W.drag('Jyn Odan', 'Blue')");
+  for (let i = 0; i < 3; i++) await run.session.tick();
+  assert.ok(run.lines.some(l => l.includes('Blue: press the button with Jyn Odan')), 'a person is reminded to press the button on their sheet');
+  run.real.run("W.press('Jyn Odan', 'Blue')");
   for (let i = 0; i < 20 && !run.lines.some(l => /^Waiting for Blue to say yes or no/.test(l)); i++) await run.session.tick();
   assert.ok(run.lines.some(l => /^Waiting for Blue to say yes or no/.test(l)), run.lines.join('\n'));
   run.session.command('yes Blue');

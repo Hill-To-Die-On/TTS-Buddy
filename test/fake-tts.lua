@@ -82,7 +82,7 @@ function FakeTTS.new(opts)
       end
       obj.putObject = function(o)
         unregister(o)
-        table.insert(obj.contents, {guid=o.guid, name=o.nickname, description=o.description, type=o.type})
+        table.insert(obj.contents, {guid=o.guid, name=o.nickname, description=o.description, type=o.type, cards=o.cards, cardNames=o.cardNames})
         return obj
       end
     end

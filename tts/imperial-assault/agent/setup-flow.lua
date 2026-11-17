@@ -82,9 +82,12 @@ function S.steps(st, snap)
     if on and not string.find(on, '^unknown:') then count = count+1
     elseif s.controller~='empty' then missing[#missing+1] = c end
   end
+  local unready = {}
+  for _,c in ipairs(Ag.REBELS) do if snap.unready and snap.unready[c] then unready[#unready+1] = c end end
   local heroesText = #missing>0 and (list(missing)..': drag your hero sheet onto your organiser (the coloured mat above the map).')
+    or #unready>0 and (list(unready)..': press the button with your hero\'s name on your hero sheet.')
     or 'Two to four heroes play: drag a hero sheet onto each player\'s organiser.'
-  step('heroes', #missing==0 and count>=2, heroesText)
+  step('heroes', #missing==0 and count>=2 and #unready==0, heroesText)
   local camp = wanted(st)
   if camp then
     local saved = camp.record~=nil
@@ -281,10 +284,20 @@ function S.tick(st, T)
   end
   -- Hero sheets into their organisers' slots (a person's sheet anywhere on the mat already counts), and Buddy's own
   -- seats' class decks too: this also re-seats anything of Buddy's left out of place before it joined.
+  -- Then the mod sets each hero out (its Spawn): Buddy presses its own seats' sheets' buttons, and reminds a person
+  -- once to press theirs. snap.unready lists the seats whose hero the mod hasn't set out yet.
+  snap.unready = {}
   for _,c in ipairs(Ag.REBELS) do
     local on = snap.onMat[c]
-    if on and not string.find(on, '^unknown:') and S.seatHero(T, snap, c, on, Ag.controller(st, c)=='buddy', st.setupCache) then
-      st.setupCache.force = true -- a class deck out of the bag is a new object: the next request scans for it
+    if on and not string.find(on, '^unknown:') then
+      local own = Ag.controller(st, c)=='buddy'
+      local moved, state = S.seatHero(T, snap, c, on, own, st.setupCache)
+      if moved then st.setupCache.force = true end -- the mod's Spawn makes new objects: the next request scans for them
+      if state~='ready' and state~='spawned' then snap.unready[c] = true end
+      if state=='waiting' and not own then
+        tell('spawn:'..c..on, c..': press the button with '..heroName(on)..'\'s name on your hero sheet. The mod then sets out the hero\'s figure, tokens and class deck.')
+      end
+      if state=='noSpawn' then tell('nospawn:'..c, 'Buddy can\'t find the mod\'s Spawn to set out '..heroName(on)..': please press the button with its name on the hero sheet.') end
     end
   end
   -- The mod's help menu covers the laid-out hero sheets: moved aside once (position only).

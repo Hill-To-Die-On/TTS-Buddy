@@ -48,7 +48,9 @@ local function modSetup(W, opts)
   if opts.unused~=false then heroes[#heroes+1] = {'Davith Elso', 7.5, 27} end
   W.heroSheet = {}
   for _,h in ipairs(heroes) do
-    local o = decorateMade(W.make{type='Tile', nickname=h[1], description=h[1]=='Davith Elso' and 'The Bespin Gambit' or 'The Core Set', pos={x=h[2], y=0.3, z=h[3]}})
+    -- As the mod gives a hero sheet when it leaves its set's bag: one button with the hero's name that runs Spawn.
+    local o = decorateMade(W.make{type='Tile', nickname=h[1], description=h[1]=='Davith Elso' and 'The Bespin Gambit' or 'The Core Set', pos={x=h[2], y=0.3, z=h[3]},
+      buttons={{label=h[1], click_function='Spawn'}}})
     W.heroSheet[h[1]] = o
   end
   local function deck(name, desc, x, z, cardNames, rotZ)
@@ -118,6 +120,26 @@ function FakeTTS.imperialAssault(P, opts)
     -- A deck made by group() is named and described like any other object.
     local plainGroup = group
     group = function(list) local out = plainGroup(list); for _,o in ipairs(out) do decorateMade(o) end return out end
+    -- The mod's Spawn, as its Global script does it for a hero sheet: refused for White; the sheet's buttons become the
+    -- hero's dice and help buttons and it is locked; the hero's class deck comes out of the class deck bag beside the
+    -- sheet (only from the bag), and the hero's figure is spawned.
+    W.spawns = {}
+    if opts.modSetup then
+      Spawn = function(object, colour, reloaded)
+        if colour=='White' then return end
+        W.spawns[#W.spawns+1] = {name=object.nickname, colour=colour, reloaded=reloaded, at={x=object.pos.x, z=object.pos.z}, rotY=object.rot.y}
+        object.buttons = {{label='Attack', click_function='Hero1Pressed'}, {label='W', click_function='Hero_Flip'}}
+        object.locked = true
+        local bag = W.byGuid[IASetup.CLASS_BAG]
+        for _,c in ipairs(bag and bag.contents or {}) do
+          if type(c)=='table' and c.name==object.nickname then
+            bag.takeObject({guid=c.guid, position={x=object.pos.x-2.1*4, y=1, z=object.pos.z-0.65*4}})
+            break
+          end
+        end
+        W.make{type='Figurine', nickname=object.nickname..' figure', pos={x=object.pos.x, y=1, z=object.pos.z+6}}
+      end
+    end
     spawnObject = function(spec)
       local obj = decorate(W.make{type=spec.type, pos=spec.position, rot=spec.rotation})
       W.spawned[#W.spawned+1] = obj
@@ -142,6 +164,8 @@ function FakeTTS.imperialAssault(P, opts)
     for _,o in ipairs(W.objects) do if o.nickname==name then return o end end
   end
   -- A person drags a hero sheet onto a seat's organiser.
+  -- A person presses the button with their hero's name on their sheet (the mod's Spawn).
+  function W.press(name, colour) Spawn(W.heroSheet[name], colour, false) end
   function W.drag(name, colour)
     local m = IASetup.MATS[colour]
     W.heroSheet[name].pos = {x=m.x-8, y=0.3, z=m.z}

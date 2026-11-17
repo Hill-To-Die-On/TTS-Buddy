@@ -36,9 +36,9 @@ S.SPOTS = {sheet={dx=-8, dz=0}, classDeck={dx=8, dz=0}, imperialClass={x=-40, z=
   side={x=62.5, z=-12.2}, story={x=62.5, z=-4.8}}
 S.Y = 1.6
 -- On each organiser (rotY 0, scale 6.45, 27 snap points), the slots by their local position as the mod's save has them:
--- the hero sheet slot is the big rectangle at the top centre (the one snap point with a rotation of its own), and the
--- class deck slot is the one at its top right, above the weapon slot (1.30, -0.65) whose icon the mat's image shows.
-S.SLOTS = {sheet={x=-0.03, z=-1.06}, classDeck={x=1.30, z=-1.50}}
+-- the hero sheet slot is the big rectangle at the top centre (the one snap point with a rotation of its own). The class
+-- deck is not Buddy's to place: the mod's Spawn brings it out beside the sheet.
+S.SLOTS = {sheet={x=-0.03, z=-1.06}}
 -- The mod's help menu lies over the hero sheets it lays out: Buddy moves it here once, to the right of the card rows
 -- between the story decks' labels (z 15) and the Purple organiser (z 47). Nothing in the mod's script depends on where
 -- the menu stands (Global only reads its tables), so it is not put back.
@@ -238,41 +238,55 @@ local function offSlot(T, obj, p, rotY)
   return math.abs(q.x-p.x)>0.33 or math.abs(q.z-p.z)>0.33 or turn>5
 end
 
--- Puts a seat's hero sheet (and, for Buddy's own seat, its class deck) into the organiser's slots when they are off
--- them. A sheet anywhere on the organiser already counts as that seat's hero; this only tidies it. Anything being held
--- or still moving is left alone. Returns true if it moved something.
+-- Has the mod not yet set this hero out? A hero sheet the mod has laid out carries one button, with the hero's name,
+-- whose click function is the mod's Spawn (given when the card left its set's bag). Pressing it makes the hero's dice
+-- and help buttons, spawns the figure and tokens, and brings the class deck out of the mod's class deck bag; after
+-- that the Spawn button is gone.
+local function hasSpawn(obj)
+  local ok, buttons = pcall(function() return obj.getButtons() end)
+  for _,b in ipairs(ok and type(buttons)=='table' and buttons or {}) do if b.click_function=='Spawn' then return true end end
+  return false
+end
+S.hasSpawn = hasSpawn
+
+-- A seat's hero sheet, as the mod expects it (The User's correction of 17 November 2026: the mod sets the hero out, not
+-- Buddy). Returns moved (Buddy moved something), state:
+--   'ready'    the mod has set the hero out (no Spawn button): left as it is, figure, tokens and buttons with it
+--   'moved'    the sheet went into the organiser's hero sheet slot, unturned (a sheet anywhere on the organiser
+--              already counts; this only tidies it, and only before Spawn, which places things around the sheet)
+--   'returned' Buddy's own seat: a class deck Buddy had taken out of the mod's bag (before this correction) went back
+--              in, as the mod's Spawn takes it only from there
+--   'spawned'  Buddy's own seat: its sheet's button pressed (the mod's Spawn, as that seat's colour)
+--   'waiting'  a person's sheet waits for them to press its button (or a sheet is still moving)
 function S.seatHero(T, snap, colour, id, own, cache)
-  local moved = false
   local h = find(snap.heroes, id)
   local sheet = h and T.get(h.guid)
+  if not sheet then return false, 'waiting' end
+  if not hasSpawn(sheet) then return false, 'ready' end
   local p, rotY = S.slot(T, colour, 'sheet', cache)
-  if sheet and p and T.settled(sheet) and offSlot(T, sheet, p, rotY) then T.place(sheet, p, rotY, false, true); moved = true end
-  if own then
-    local cp, crot = S.slot(T, colour, 'classDeck', cache)
-    local cd = snap.classDecks and snap.classDecks[id]
-    local deck = cd and T.get(cd.guid)
-    if deck and cp and T.settled(deck) and offSlot(T, deck, cp, crot) then T.place(deck, cp, crot, false, true); moved = true
-    elseif not deck and cp then
-      local bag = T.get(S.CLASS_BAG)
-      for _,c in ipairs(bag and contentNames(bag) or {}) do
-        if h and norm(c.name)==norm(h.name) and not deck then
-          local ok, got = pcall(function() return bag.takeObject({guid=c.guid, position=cp, rotation={x=0, y=crot, z=0}, smooth=true}) end)
-          if ok then deck = got; moved = true end
-        end
-      end
-    end
+  if not T.settled(sheet) then return false, 'waiting' end
+  if p and offSlot(T, sheet, p, rotY) then T.place(sheet, p, rotY, false, true); return true, 'moved' end
+  if not own then return false, 'waiting' end
+  local cd = snap.classDecks and snap.classDecks[id]
+  local deck = cd and T.get(cd.guid)
+  local bag = T.get(S.CLASS_BAG)
+  if deck and bag then
+    if pcall(function() bag.putObject(deck) end) then return true, 'returned' end
   end
-  return moved
+  if type(Spawn)~='function' then return false, 'noSpawn' end
+  local ok = pcall(Spawn, sheet, colour, false)
+  return ok, ok and 'spawned' or 'failed'
 end
 
--- A Rebel Buddy's hero: its sheet into its organiser's hero sheet slot, and its class deck out of the mod's class deck
--- bag into the class deck slot.
+-- A Rebel Buddy's hero: its sheet into its organiser's hero sheet slot. The next request presses its button.
 function S.placeHero(T, snap, colour, id, cache)
   local h = find(snap.heroes, id)
   if not h then return nil, 'its hero sheet is not on the table' end
   if h.mat and h.mat~=colour then return nil, 'that hero is on '..h.mat..'\'s organiser' end
   if not T.get(h.guid) then return nil, 'its hero sheet has gone' end
-  S.seatHero(T, snap, colour, id, true, cache)
+  local p, rotY = S.slot(T, colour, 'sheet', cache)
+  local sheet = T.get(h.guid)
+  if p and hasSpawn(sheet) then T.place(sheet, p, rotY, false, true) end
   return true
 end
 

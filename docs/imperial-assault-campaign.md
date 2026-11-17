@@ -130,13 +130,15 @@ Started 12 November 2026.
     - Before Done it recommends unticking all eight expansions for a Core campaign, says what each tick means, and lists what is ticked.
     - The hero sheets on the organisers decide the Rebel seats and their heroes. `--seats` and `--heroes` are defaults, and a difference is said plainly. Buddy can join before the menu, mid-setup or after it.
   - **Buddy takes its part through the mod's components:**
-    - A Rebel Buddy moves its hero sheet, and its class deck out of the mod's class deck bag, onto its organiser.
+    - A Rebel Buddy puts its hero sheet into its organiser's hero sheet slot (from the organiser's own snap points, unturned), then presses the sheet's own button, the mod's `Spawn`, as its seat's colour. The mod sets out the figure, tokens, dice buttons and class deck; Buddy moves no class deck itself (The User's correction). A person's sheet anywhere on their organiser counts and is snapped into the slot, and Buddy reminds them once to press its button. The heroes step waits until every hero is set out.
     - Black takes an Imperial class (a lettered question; Military Might by default), and its deck goes face up onto the Imperial playmat, as the class is open information.
     - Black builds its agenda deck from the six Core sets it knows, made one face-down deck. The Rules Reference doesn't list the chosen sets as open, and the deck may not be looked at, so the set names are never said or shown in a Rebel's view.
     - The Rebels choose four green side missions, never two for one ally: a Rebel Buddy proposes and a person says yes or no, or a person picks from a numbered list.
     - The campaign record is then started from the table (heroes, class, agenda sets, greens). Buddy deals the side mission deck face down from the record's own list: the red mission of each hero, the four greens, and four random greys nobody sees.
     - Once the space for Buddy's grid and board is clear of laid-out cards (Buddy names any in the way), start lays out the story card from the Core story deck, then the grid.
   - **The table check** now looks for the Imperial playmat, not the Core Set bag, which the mod's Done destroys. Before this, a Buddy joining after the expansion menu would have found the table "not matched".
+  - **Performance.** Each request runs on TTS's main thread. Seen live: with every expansion laid out, scanning the whole table on each request pinned TTS at a core. The setup reading is now cached (one scan, redone only on a change of phase, a vanished object, after Buddy's own moves, or every 20 seconds); a request reads only the hero sheets and cards in Buddy's areas (8 reads on a 1,500-object table, from 4,609). The play phase encodes the board state once per change. Node polls an idle setup every 2 seconds. `test/ia-agent-setup.lua` holds a request budget.
+  - **The mod's help menu** covers the laid-out hero sheets, so Buddy moves it once, position only, to the right of the cards; nothing in the mod depends on where it stands.
   - **Still to check live**, after telling the orchestrator: the moves themselves (a hero sheet, a class deck from the bag, the agenda deck built with `group`, the side deck dealt), and where the story card and side deck land.
 - **Still owed:**
   - offering those setup choices at the table, and trading items at mission setup;

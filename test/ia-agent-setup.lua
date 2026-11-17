@@ -83,12 +83,9 @@ local red = view('Red')
 eq(red.legalActions[1].kind, 'hero'); has(red.legalActions[1].label, 'Gaarkhan')
 eq(act('Red').result, 'applied')
 assert(onMat(W.heroSheet['Gaarkhan'], 'Red'), 'Gaarkhan\'s sheet is on the Red organiser')
-eq(#W.byGuid[U.CLASS_BAG].contents, 5, 'its class deck came out of the mod\'s bag')
-local classDeck = W.byGuid['cd-gaarkhan']
-assert(classDeck and onMat(classDeck, 'Red'), 'beside it on the organiser')
 assert(said('Red (Buddy, Gaarkhan) takes Gaarkhan'), chat())
 -- By the organiser's own slots: the sheet on the hero sheet slot, unturned (the snap's rotation plus the mat's, not the
--- mod's laid-out 180), and the class deck on its slot at the sheet's top right.
+-- mod's laid-out 180).
 local mat = W.byGuid[U.MATS.Red.guid]
 local function slotAt(m, lx, lz) return m.positionToWorld({x=lx, y=0.15, z=lz}) end
 local function near(obj, p) return math.abs(obj.pos.x-p.x)<0.05 and math.abs(obj.pos.z-p.z)<0.05 end
@@ -96,23 +93,33 @@ local function upright(obj) local y = obj.rot.y%360; return y<1 or y>359 end
 local sheet = W.heroSheet['Gaarkhan']
 assert(near(sheet, slotAt(mat, -0.025, -1.062)), 'on the hero sheet slot: '..sheet.pos.x..','..sheet.pos.z)
 assert(upright(sheet), 'not turned: '..sheet.rot.y)
-assert(near(classDeck, slotAt(mat, 1.300, -1.497)), 'the class deck on its slot: '..classDeck.pos.x..','..classDeck.pos.z)
--- Out of place (as seen live on 17 November: loose on the right of the mat, upside down), Buddy re-seats its own.
-sheet.pos = {x=mat.pos.x+14, y=0.3, z=mat.pos.z+3}; sheet.rot = {x=0, y=180, z=0}
-classDeck.pos = {x=mat.pos.x-15, y=0.3, z=mat.pos.z}
+-- Buddy doesn't take the class deck or tokens itself: it presses the sheet's own button, the mod's Spawn, as the seat's
+-- colour, once the sheet sits in its slot; the mod then brings the class deck out of its bag and the figure.
+eq(#W.spawns, 0, 'not before the sheet has settled in its slot')
+eq(#W.byGuid[U.CLASS_BAG].contents, 6, 'Buddy took no class deck out itself')
 call{op='public'}
-assert(near(sheet, slotAt(mat, -0.025, -1.062)) and upright(sheet), 'Buddy re-seats its own hero sheet')
-assert(near(classDeck, slotAt(mat, 1.300, -1.497)), 'and its class deck')
--- Blue is a person: they drag Jyn, not the Fenn Buddy was started with. The table wins, and Buddy says so.
+eq(#W.spawns, 1, 'Buddy pressed Gaarkhan\'s button'); eq(W.spawns[1].colour, 'Red'); eq(W.spawns[1].reloaded, false)
+assert(math.abs(W.spawns[1].rotY%360)<1, 'with the sheet unturned, so the mod\'s buttons and tokens come out the right way up')
+local classDeck = W.byGuid['cd-gaarkhan']
+assert(classDeck, 'the mod brought the class deck out')
+call{op='public'}
+eq(#W.spawns, 1, 'pressed once only')
+local function st2() return TTSBuddy.imperialAssault end
 pub = call{op='public'}
 has(pub.note, 'Blue: drag your hero sheet')
 W.drag('Jyn Odan', 'Blue')
 pub = call{op='public'}
 assert(said('The Blue organiser has Jyn Odan, not Fenn Signis'), chat())
-eq(st().seats[2].hero, 'jyn')
+eq(st2().seats[2].hero, 'jyn')
 local blueMat = W.byGuid[U.MATS.Blue.guid]
 assert(near(W.heroSheet['Jyn Odan'], slotAt(blueMat, -0.025, -1.062)) and upright(W.heroSheet['Jyn Odan']),
   'a person\'s sheet anywhere on their organiser counts, and Buddy snaps it into the slot')
+pub = call{op='public'}
+assert(said('Blue: press the button with Jyn Odan\'s name on your hero sheet'), chat())
+eq(#W.spawns, 1, 'Buddy never presses a person\'s button')
+has(pub.note, 'press the button', 'the heroes step waits for it')
+W.press('Jyn Odan', 'Blue')
+pub = call{op='public'}
 -- The Empire's class: a lettered question for Black, the rules-based answer Military Might; it is open information.
 eq(pub.waitingFor[1].seat, 'Black')
 local black = view('Black')
@@ -173,11 +180,36 @@ local _, rraw = view('Red')
 for name in pairs(W.agendaDeck) do hasnt(praw, name, 'the public view'); hasnt(rraw, name, 'Red\'s view') end
 print('Imperial Assault setup step tests passed')
 
+-- As left live on 17 November (7f607b5): the sheet loose on the right of the mat, upside down, and the class deck Buddy
+-- took out on the left of the mat. Buddy re-seats the sheet, puts the class deck back in the mod's bag (the mod's Spawn
+-- takes it only from there), then presses the button.
+fresh({modSetup='choosing', unused=false})
+call{op='seats', assign={Blue='person', Red='buddy'}}
+control('options', {heroes={Red='gaarkhan'}})
+local m2 = W.byGuid[U.MATS.Red.guid]
+local g = W.heroSheet['Gaarkhan']
+g.pos = {x=m2.pos.x+14, y=0.3, z=m2.pos.z+3}; g.rot = {x=0, y=180, z=0}
+local bag = W.byGuid[U.CLASS_BAG]
+local out = bag.takeObject({guid='cd-gaarkhan', position={x=m2.pos.x-15, y=1, z=m2.pos.z}})
+eq(#bag.contents, 5)
+call{op='public'}
+assert(near(g, slotAt(m2, -0.025, -1.062)) and upright(g), 'Buddy re-seats its own hero sheet')
+call{op='public'}
+eq(#bag.contents, 6, 'and puts the class deck it had taken back into the mod\'s bag')
+eq(W.byGuid['cd-gaarkhan'], nil)
+call{op='public'}
+eq(#W.spawns, 1, 'then presses the button'); assert(W.byGuid['cd-gaarkhan'], 'and the mod brings the deck out itself')
+-- Back to the main table: Blue is a person. They drag Jyn, not the Fenn Buddy was started with. The table wins, and
+-- Buddy says so; their sheet is snapped into the slot, and Buddy reminds them to press the button on it.
+print('Imperial Assault setup re-seat tests passed')
+
 -- With only people at the Rebel seats, a person chooses the four greens --------------------------------------------------
 fresh({modSetup='choosing', unused=false})
 call{op='seats', assign={Blue='person', Red='person'}}
 control('options', {campaign={group='pairs'}})
 W.drag('Fenn Signis', 'Blue'); W.drag('Diala Passil', 'Red')
+call{op='public'}
+W.press('Fenn Signis', 'Blue'); W.press('Diala Passil', 'Red')
 call{op='public'}
 act('Black'); act('Black')
 pub = call{op='public'}
@@ -200,6 +232,8 @@ print('Imperial Assault setup green choice tests passed')
 fresh({modSetup='choosing', unused=false})
 W.drag('Fenn Signis', 'Blue'); W.drag('Mak Eshkarey', 'Green')
 pub = call{op='public'}
+W.press('Fenn Signis', 'Blue'); W.press('Mak Eshkarey', 'Green')
+pub = call{op='public'}
 eq(st().seats[2].controller, 'person'); eq(st().seats[2].hero, 'fenn')
 eq(st().seats[4].controller, 'person'); eq(st().seats[4].hero, 'mak')
 assert(said('Blue has a hero sheet on its organiser, so it is a person\'s seat.'), chat())
@@ -212,6 +246,8 @@ print('Imperial Assault setup joining tests passed')
 -- After the mod's setup (its help menu gone), with the class and agenda already on the Imperial playmat ------------------
 fresh({modSetup='done', unused=false})
 W.drag('Fenn Signis', 'Blue'); W.drag('Gaarkhan', 'Red')
+call{op='public'}
+W.press('Fenn Signis', 'Blue'); W.press('Gaarkhan', 'Red')
 pub = call{op='public'}
 eq(pub.phase, 'seating')
 eq(control('start').result, 'applied')
