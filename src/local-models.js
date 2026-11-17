@@ -336,6 +336,32 @@ export async function listLoadedModels({ lmStudioKey, unslothKey } = {}) {
   return loadedModels(ps, lm, markLoaded(studio)).map(({ provider, name }) => ({ provider, name }));
 }
 
+// Every text model each local provider offers, loaded or not, for the settings page (docs/settings-page.md), and
+// a plain line for each provider that did not answer. Read-only, and Unsloth Studio lists only its loaded models
+// through its light endpoint, never /v1/models.
+export async function listLocalModels({ lmStudioKey, unslothKey } = {}) {
+  const problems = [];
+  const report = line => problems.push(line);
+  const [tags, ps, lm, studio] = await Promise.all([
+    inventory('Ollama', ollama + '/api/tags', 'models', undefined, report),
+    listed(ollama + '/api/ps', 'models'),
+    inventory('LM Studio', lmStudio + '/api/v1/models', 'models', lmStudioKey, report),
+    inventory('Unsloth Studio', unslothLoadedUrl, 'data', unslothBearer(unslothKey), report),
+  ]);
+  const models = [
+    ...(tags ?? []).filter(model => textModel(model?.name) && !model.remote_host && !model.remote_model).map(model => ({
+      provider: 'Ollama', name: plainName(model.name), size: Number(model.size) || 0,
+      loaded: ps.some(entry => entry?.name === model.name || entry?.model === model.name),
+    })),
+    ...(lm ?? []).filter(model => model?.type === 'llm' && textModel(model.key)).map(model => ({
+      provider: 'LM Studio', name: plainName(model.key), size: Number(model.size_bytes) || 0,
+      loaded: Boolean(model.loaded_instances?.some(item => item?.id)),
+    })),
+    ...(studio ?? []).filter(model => textModel(model?.id)).map(model => ({ provider: 'Unsloth Studio', name: plainName(model.id), size: 0, loaded: true })),
+  ];
+  return { models, problems };
+}
+
 // Returned when Buddy chose not to use a local model to keep the game running smoothly, rather than finding none.
 const refused = Object.freeze({ refused: true });
 
@@ -356,6 +382,9 @@ export async function selectLocalPlayer({
   report = () => {}, progress = () => () => {}, confirmDownload, pull = pullOllama,
   lmStudioKey, unslothKey, hardware = null, resources = defaultResources, measure, watchTable,
   sampleTurns = signalRunSampleTurns, sleep = delay,
+  // The settings page's saved model (docs/settings-page.md): only tries that one model ({ provider, name }), and
+  // skip leaves out models already tried. With only, Buddy never offers a download in its place.
+  only, skip = [],
 } = {}) {
   const [ollamaModels, ollamaLoaded, lmModels, unslothModels] = await Promise.all([
     inventory('Ollama', ollama + '/api/tags', 'models', undefined, report),
@@ -387,6 +416,11 @@ export async function selectLocalPlayer({
   for (const model of unslothModels ?? []) {
     if (model.loaded === true && textModel(model.id)) candidates.push(unslothCandidate(model, unslothKey));
   }
+  const named = (candidate, model) => candidate.provider === model?.provider && candidate.name === model?.name;
+  for (let at = candidates.length - 1; at >= 0; at--) {
+    if ((only && !named(candidates[at], only)) || skip.some(model => named(candidates[at], model))) candidates.splice(at, 1);
+  }
+  if (only && !candidates.length) report(`${plainName(only.provider)} ${plainName(only.name)} is not available to Buddy now, so it was not tried.`);
 
   // A busy processor rules out a large model (docs/resource-awareness.md). Buddy says so once.
   let processorSaid = false;
@@ -566,7 +600,7 @@ export async function selectLocalPlayer({
     const player = await tryModel(candidate);
     if (player) return player;
   }
-  let offer = ollamaModels && downloads.find(({ model }) => !ollamaModels.some(entry => entry.name === model));
+  let offer = !only && ollamaModels && downloads.find(({ model }) => !ollamaModels.some(entry => entry.name === model));
   if (offer && !besideLoaded && !await mayLoad('Ollama ' + offer.model, offer.bytes)) offer = undefined;
   if (besideLoaded) {
     const named = inMemory.reduce((largest, entry) => (entry.size > largest.size ? entry : largest));

@@ -34,6 +34,8 @@ Buddy decides at start-up and says what it decided, in this order:
 3. A desktop assistant, if one is already connected. For a game that needs an assistant, Buddy waits for one to connect.
 4. The rules-based Buddy, which always works.
 
+A different order can be saved on the [settings page](settings-page.md): a first choice (the rules-based player, one local model, any local model or a desktop assistant) and an ordered list of fallbacks. A flag or `TTS_BUDDY_MODEL` still wins over it.
+
 Each game says how strong a player it needs. Signal Run and Flamme Rouge are fine with a small local model or the rules-based Buddy. A more complex game can say it needs a desktop assistant, and Buddy will then ask for one and won't quietly play badly.
 
 If an assistant stops answering mid-game, Buddy pauses and says so. The player can reconnect it, or tell Buddy to carry on with the rules-based player.

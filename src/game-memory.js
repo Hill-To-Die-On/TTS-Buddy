@@ -203,6 +203,21 @@ export class GameMemory {
     return countLines(this.historyFile, () => true);
   }
 
+  // Removes one learned part, such as tuned settings reset to the built-in ones. Never the history or a pack's part.
+  // Returns whether there was one to remove.
+  forgetPart(id) {
+    if (id === 'history') throw Error('The history is not removed this way');
+    if (this.pack.parts.some(builtIn => builtIn.id === id)) throw Error('A built-in part is never removed');
+    const part = this.part(id);
+    if (!part) return false;
+    if (part.file) {
+      try { unlinkSync(join(this.folder, part.file)); } catch (failure) { if (failure?.code !== 'ENOENT') throw failure; }
+    }
+    this.index.parts = this.index.parts.filter(other => other !== part);
+    this.writeIndex();
+    return true;
+  }
+
   // Removes every learned part except the history. Returns the parts removed.
   reset() {
     const removed = this.learnedParts();

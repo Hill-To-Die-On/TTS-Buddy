@@ -88,6 +88,8 @@ The private 0.1.0 ZIP contains the exact runtime and save that finished a script
 - [ ] Tutorial · Teach through a guided first round on the live table, starting with Flamme Rouge. #post-mvp <!-- rm:tutorial-guided-round -->
 - [x] Table chat · Buddy reads and answers the game chat in Flamme Rouge, Horrified and Imperial Assault: rules answers without a model, a teammate's suggestions mapped to legal moves, rare taunts, and an opponent speaking from the public view only ([table chat](../../docs/table-chat.md)). Tested offline only. #post-mvp <!-- rm:table-chat -->
 - [ ] Table chat · Check the chat hook live in Tabletop Simulator in each game, including Imperial Assault 3D's own chat commands beside it and private lines with printToColor. #post-mvp <!-- rm:table-chat-live -->
+- [x] Settings page · A local page (`buddy-ui.cmd` or `start-buddy.cmd --ui`) for the player choice and fallbacks, live resources, each game's start-up defaults, tuned settings, play groups and memory, training jobs and Buddy's status; saved settings are start-up defaults below the flags ([settings page](../../docs/settings-page.md)). Automated tests, and checked by hand in a browser with a throwaway Buddy folder. #post-mvp <!-- rm:settings-page -->
+- [ ] Settings page · Use it beside a live Buddy on a table: status while playing, saved seats, chat and player order applied at start-up, and a full tuner run saved from the page. #post-mvp <!-- rm:settings-page-live -->
 <!-- atlasmind:roadmap-items:end -->
 
 ### Pilot release gates

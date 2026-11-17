@@ -251,7 +251,7 @@ export const defaultHorrifiedSettings = Object.freeze({
 });
 
 // Plain names for the start-up line, in the order of the settings above.
-const settingNames = {
+export const settingNames = {
   defeat: 'defeating a Monster', advance: 'task step', villagerHome: 'Villager home', villagerStep: 'Villager step',
   pickupPerItem: 'Items', shareUseful: 'sharing', distanceDecay: 'distance', dangerPenalty: 'danger', endTurn: 'ending a turn',
   perkCost: 'Perk cost', dawnFromTerror: 'Break of Dawn from Terror', blockFromTerror: 'blocking from Terror', focusBonus: 'own Monster',

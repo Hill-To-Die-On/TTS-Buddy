@@ -26,6 +26,7 @@ export function flammeRougeSettingsFrom(memory) {
   }
   const data = memory.read('settings');
   const settings = data?.schema === 1 && data.game === 'flamme-rouge' ? checkFlammeRougeSettings(data.settings) : null;
+  if (settings && data.edited) return editedLoad(settings, part, 'Flamme Rouge', describeFlammeRougeSettings(settings));
   const tuning = data?.tuning;
   if (!settings || !isCount(tuning?.races) || !isCount(tuning.wins) || tuning.races === 0 || tuning.wins > tuning.races) {
     return {
@@ -38,6 +39,27 @@ export function flammeRougeSettingsFrom(memory) {
     line: `Buddy's rules-based play for Flamme Rouge uses settings tuned on this PC on ${dayText(part.createdAt)}, which won ` +
       `${percent(tuning.wins / tuning.races)} of ${tuning.races} simulated races against the settings before: ${describeFlammeRougeSettings(settings)}.`,
   };
+}
+
+// Settings set by hand on the settings page (docs/settings-page.md) carry no tuning evidence, so they are kept at trust
+// level drafted and say so at start-up. The tuner starts from them like any other settings.
+function editedLoad(settings, part, title, described) {
+  return {
+    settings, source: 'edited', part,
+    line: `Buddy's rules-based play for ${title} uses settings set by hand on this PC on ${dayText(part.createdAt)}: ${described}.`,
+  };
+}
+
+const settingsChecks = { 'flamme-rouge': checkFlammeRougeSettings, horrified: checkHorrifiedSettings };
+
+export function saveEditedSettings(memory, game, settings, { previous = null } = {}) {
+  const checked = settingsChecks[game]?.(settings);
+  if (!checked) throw Error('Not settings Buddy can keep');
+  return memory.save({
+    id: 'settings', kind: 'settings', title: 'Tuned settings', trust: 'drafted',
+    basis: 'Set by hand on the settings page, with no tuning run behind them.',
+    data: { schema: 1, game, settings: checked, edited: { previous } },
+  });
 }
 
 // Keeps a set of settings that beat the ones before it. The tuner decides; this only records the evidence.
@@ -63,6 +85,7 @@ export function horrifiedSettingsFrom(memory) {
   if (!part) return { settings: defaultHorrifiedSettings, source: 'built-in', line: "Buddy's rules-based play for Horrified uses its built-in settings." };
   const data = memory.read('settings');
   const settings = data?.schema === 1 && data.game === 'horrified' ? checkHorrifiedSettings(data.settings) : null;
+  if (settings && data.edited) return editedLoad(settings, part, 'Horrified', describeHorrifiedSettings(settings));
   const tuning = data?.tuning;
   if (!settings || !isCount(tuning?.onlyNew) || !isCount(tuning.onlyOld) || tuning.onlyNew + tuning.onlyOld === 0) {
     return {
