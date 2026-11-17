@@ -21,6 +21,47 @@ async function until(predicate, what, timeoutMs = 8000) {
   }
 }
 
+// Waiting on events, not on a clock (for tests that run a whole table exchange, which can be slow on a busy PC).
+// A waiter re-checks its condition each time the event fires; hangMs only stops a test that is truly stuck.
+function eventSource() {
+  const waiters = new Set();
+  return {
+    fire() {
+      for (const waiter of [...waiters]) waiter();
+    },
+    when(predicate, what, hangMs = 60_000) {
+      if (predicate()) return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          waiters.delete(check);
+          reject(Error('Still waiting for ' + what + ' after ' + hangMs / 1000 + ' seconds'));
+        }, hangMs);
+        const check = () => {
+          if (!predicate()) return;
+          clearTimeout(timer);
+          waiters.delete(check);
+          resolve();
+        };
+        waiters.add(check);
+      });
+    },
+  };
+}
+
+// Buddy's console lines; lines.when(predicate, what) resolves when a line arrives that makes it true.
+function eventLines() {
+  const lines = [];
+  const events = eventSource();
+  const push = lines.push.bind(lines);
+  lines.push = (...items) => {
+    const count = push(...items);
+    events.fire();
+    return count;
+  };
+  lines.when = (predicate, what) => events.when(() => predicate(lines), what);
+  return lines;
+}
+
 // Buddy as the launcher runs it, against a mock TTS endpoint on ephemeral ports.
 async function launch(t, onMessage, options = {}) {
   const tts = await mockTts(t, onMessage);
@@ -31,7 +72,7 @@ async function launch(t, onMessage, options = {}) {
   const stdin = new PassThrough();
   // A failed check still stops Buddy, so a broken test ends instead of running forever.
   t.after(() => stdin.write('stop\n'));
-  const lines = [];
+  const lines = eventLines();
   // Each game's memory goes in the test's own folder, never in local app data.
   const historyFile = join(dir, 'games', 'flamme-rouge', 'history.jsonl');
   const brainFile = join(dir, 'brain.json');
@@ -676,30 +717,50 @@ test('when the wait for an assistant runs out, Buddy goes on to offer unloading,
 
 // Mid-game: short graphics memory, or a new model from another app, moves Buddy's moves to the assistant.
 // A scripted stand-in answers every question on the brain port with its first letter.
+// It long-polls the port for each question rather than asking on a timer, and answers.when(n) resolves on the
+// n-th answer.
 function scriptedAssistant(t, brainFile) {
-  const state = { answered: 0, stopped: false };
-  t.after(() => { state.stopped = true; });
+  const events = eventSource();
+  const state = { answered: 0, stopped: false, answers: n => events.when(() => state.answered >= n, `answer ${n} from the assistant`) };
+  const halt = new AbortController();
+  t.after(() => {
+    state.stopped = true;
+    halt.abort();
+  });
   (async () => {
     await until(() => readConnection(brainFile), 'the connection file');
     const { url, token } = readConnection(brainFile);
     const headers = { authorization: 'Bearer ' + token };
     while (!state.stopped) {
       try {
-        const question = await (await fetch(url + '/api/question?wait=0', { headers })).json();
+        const question = await (await fetch(url + '/api/question?wait=25000', { headers, signal: halt.signal })).json();
         if (question.waiting) {
           const reply = await fetch(url + '/api/answer', {
             method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ id: question.id, letter: question.letters[0] }),
+            signal: halt.signal,
           });
-          if (reply.ok) state.answered++;
+          if (reply.ok) {
+            state.answered++;
+            events.fire();
+          }
         }
       } catch {
         return;
       }
-      await sleep(5);
     }
   })();
   return state;
 }
+
+// For a test that plays a table exchange: a generous slow-table limit, so a busy PC doesn't pause Buddy for a slow
+// table. And the assistant connects while Buddy chooses its player, before the game starts: Buddy checks its
+// memory on its first tick, so an assistant that connects only after the join can lose the race on a busy PC, and
+// Buddy then pauses for one instead.
+const patientStrain = { slowMs: 60_000 };
+const connectingFirst = (started, player) => async () => {
+  await connectAssistant((await started).brainFile);
+  return player;
+};
 
 for (const cause of ['memory', 'model']) {
   test(`mid-game, ${cause === 'memory' ? 'short graphics memory' : 'a model another app loads'} hands Buddy's moves to a connected assistant with no restart`, async t => {
@@ -712,18 +773,18 @@ for (const cause of ['memory', 'model']) {
     };
     let readings = 0;
     let listings = 0;
-    const started = await launch(t, tableHandler(agent), {
+    let launched;
+    const started = await (launched = launch(t, tableHandler(agent), {
       argv: ['--local'],
       measure: async () => (cause === 'memory' && readings++ > 0 ? short : plenty),
       listLoaded: async () => (cause === 'model' && listings++ > 0 ? [{ provider: 'LM Studio', name: 'gpt-oss-20b' }] : []),
-      strain: { checkEveryMs: 0 },
-      selectPlayer: async () => player,
-    });
+      strain: { ...patientStrain, checkEveryMs: 0 },
+      selectPlayer: () => connectingFirst(launched, player)(),
+    }));
     const assistant = scriptedAssistant(t, started.brainFile);
-    await until(() => joined(started.lines, 'test model'), 'the join');
-    await connectAssistant(started.brainFile);
+    await started.lines.when(lines => joined(lines, 'test model'), 'the join');
     const stopHuman = driveHuman(t, agent, started.stdin, started.lines);
-    await until(() => assistant.answered >= 2, 'the assistant playing');
+    await assistant.answers(2);
     stopHuman();
     started.stdin.write('stop\n');
     assert.equal(await started.run, 0);
@@ -740,19 +801,19 @@ test('mid-game without an assistant Buddy pauses and offers to connect one or us
   const released = [];
   let readings = 0;
   const started = await launch(t, tableHandler(agent), {
-    argv: ['--local'], measure: async () => (readings++ > 0 ? short : plenty),
+    argv: ['--local'], measure: async () => (readings++ > 0 ? short : plenty), strain: patientStrain,
     selectPlayer: async () => ({ ...modelPlayer, provider: 'Ollama', name: 'test-model', release: async () => { released.push(true); } }),
   });
-  await until(() => joined(started.lines, 'test model'), 'the join');
+  await started.lines.when(lines => joined(lines, 'test model'), 'the join');
   started.stdin.write('start\n');
-  await until(() => agent.phase === 'placement', 'the start');
+  await until(() => agent.phase === 'placement', 'the start', 60_000);
   started.stdin.write('ready\n');
-  await until(() => started.lines.some(line => /type baseline to carry on with the rules-based player\.$/.test(line)), 'the pause');
+  await started.lines.when(lines => lines.some(line => /type baseline to carry on with the rules-based player\.$/.test(line)), 'the pause');
   assert.ok(started.lines.includes('Buddy paused because the graphics card has less than 1 GB free, and the game can freeze when it runs out. ' +
     'Connect a desktop assistant such as Claude or ChatGPT and type resume to let it take over, or type baseline to carry on with the rules-based player.'), started.lines.join('\n'));
   started.stdin.write('baseline\n');
-  await until(() => started.lines.includes('Buddy will use the rules-based player for the rest of this game.'), 'the switch');
-  await until(() => released.length === 1, 'the release');
+  await started.lines.when(lines => lines.includes('Buddy will use the rules-based player for the rest of this game.'), 'the switch');
+  await until(() => released.length === 1, 'the release', 60_000);
   started.stdin.write('stop\n');
   assert.equal(await started.run, 0);
   assert.equal(released.length, 1);
@@ -805,18 +866,18 @@ test('mid-game the model is unloaded before the assistant answers its first ques
   let readings = 0;
   let answeredAtRelease;
   let assistant;
-  const started = await launch(t, tableHandler(agent), {
-    argv: ['--local'], measure: async () => (readings++ > 0 ? short : plenty),
-    selectPlayer: async () => ({
+  let launched;
+  const started = await (launched = launch(t, tableHandler(agent), {
+    argv: ['--local'], measure: async () => (readings++ > 0 ? short : plenty), strain: patientStrain,
+    selectPlayer: () => connectingFirst(launched, {
       ...modelPlayer, provider: 'Ollama', name: 'test-model', pick: async () => 'A',
-      release: async () => { answeredAtRelease = assistant.answered; },
-    }),
-  });
+      release: async () => { answeredAtRelease = assistant?.answered ?? 0; },
+    })(),
+  }));
   assistant = scriptedAssistant(t, started.brainFile);
-  await until(() => joined(started.lines, 'test model'), 'the join');
-  await connectAssistant(started.brainFile);
+  await started.lines.when(lines => joined(lines, 'test model'), 'the join');
   const stopHuman = driveHuman(t, agent, started.stdin, started.lines);
-  await until(() => assistant.answered >= 1, 'the assistant playing');
+  await assistant.answers(1);
   stopHuman();
   started.stdin.write('stop\n');
   assert.equal(await started.run, 0);
