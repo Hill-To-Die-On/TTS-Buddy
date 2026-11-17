@@ -31,7 +31,15 @@ local function modSetup(W, opts)
     for i=1,6 do buttons[#buttons+1] = {label='Step '..i}; buttons[#buttons+1] = {label='Done'} end
     W.make{guid='78932d', type='Tile', nickname='Menu', pos={x=-2.2, y=2.2, z=2.5}, buttons=buttons, locked=true}
   end
-  for colour,m in pairs(IASetup.MATS) do W.make{guid=m.guid, type='Model', nickname='Rebel '..colour, pos={x=m.x, y=-4.1, z=m.z}, locked=true} end
+  -- The organisers: rotY 0, scale 6.45, with the hero sheet slot and the class deck slot among their snap points (local
+  -- positions as the save has them), and positionToWorld as TTS gives it for an unturned object.
+  for colour,m in pairs(IASetup.MATS) do
+    local mat = W.make{guid=m.guid, type='Model', nickname='Rebel '..colour, pos={x=m.x, y=-4.14, z=m.z}, locked=true,
+      snaps={{position={x=-1.348, y=0.15, z=-1.419}, rotation={x=0, y=0, z=0}}, {position={x=-0.025, y=0.15, z=-1.062}, rotation={x=0.017, y=0.012, z=358.99}},
+        {position={x=1.300, y=0.15, z=-1.497}, rotation={x=0, y=0, z=0}}, {position={x=1.855, y=0.15, z=-1.480}, rotation={x=0, y=0, z=0}},
+        {position={x=1.298, y=0.15, z=-0.650}, rotation={x=0, y=0, z=0}}}}
+    mat.positionToWorld = function(v) return {x=mat.pos.x+(v.x or v[1])*6.45, y=mat.pos.y+(v.y or v[2])*6.45, z=mat.pos.z+(v.z or v[3])*6.45} end
+  end
   if phase=='menu' then return end
   -- Hero sheets, in the mod's rows (z 10 and 1.5 for the Core six), and one from an expansion.
   local heroes = {{'Gaarkhan', 17.5, 10}, {'Jyn Odan', 30, 10}, {'Mak Eshkarey', 42.5, 10}, {'Diala Passil', -45, 1.5},
@@ -69,7 +77,7 @@ local function modSetup(W, opts)
   -- The mod's bag of hero class decks (a4c010), one deck per hero, named for it.
   local contents = {}
   for _,n in ipairs({'Gaarkhan', 'Jyn Odan', 'Mak Eshkarey', 'Diala Passil', 'Fenn Signis', 'Gideon Argus'}) do
-    contents[#contents+1] = {guid='cd-'..IASetup.norm(n), name=n, description='Class Deck', type='Tile'}
+    contents[#contents+1] = {guid='cd-'..IASetup.norm(n), name=n, description='Class Deck', type='Deck', cards={1, 2, 3}, cardNames={'a', 'b', 'c'}}
   end
   W.make{guid=IASetup.CLASS_BAG, type='Bag', nickname='Hero Class Decks', pos={x=-41.8, y=-2.7, z=3.2}, contents=contents}
 end

@@ -282,6 +282,17 @@ function S.tick(st, T)
       s.hero = on
     end
   end
+  -- Hero sheets into their organisers' slots (a person's sheet anywhere on the mat already counts), and Buddy's own
+  -- seats' class decks too: this also re-seats anything of Buddy's left out of place before it joined.
+  for _,c in ipairs(Ag.REBELS) do
+    local on = snap.onMat[c]
+    if on and not string.find(on, '^unknown:') then S.seatHero(T, snap, c, on, Ag.controller(st, c)=='buddy') end
+  end
+  -- The mod's help menu covers the laid-out hero sheets: moved aside once (position only).
+  if snap.phase=='choosing' and not su.menuMoved and S.moveMenu(T) then
+    su.menuMoved = true
+    tell('menu', 'Buddy moved the mod\'s help menu to the right of the cards, beside the story decks, so the hero sheets under it can be seen. Its steps and Done work as before.')
+  end
   local cur = S.current(st, snap)
   local sig = snap.phase..'|'..(cur and cur.id or 'ready')
   for _,c in ipairs(Ag.REBELS) do sig = sig..'|'..tostring(snap.onMat[c]) end

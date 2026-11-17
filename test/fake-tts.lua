@@ -77,7 +77,7 @@ function FakeTTS.new(opts)
         if p.guid then at = nil; for i,n in ipairs(obj.contents) do if type(n)=='table' and n.guid==p.guid then at = i end end end
         if not at or not obj.contents[at] then error('not in this bag') end
         local n = table.remove(obj.contents, at)
-        return W.make{guid=n.guid, type=n.type or 'Tile', nickname=n.name, description=n.description, pos=p.position or obj.pos}
+        return W.make{guid=n.guid, type=n.type or 'Tile', nickname=n.name, description=n.description, pos=p.position or obj.pos, rot=p.rotation, cards=n.cards, cardNames=n.cardNames}
       end
       obj.putObject = function(o)
         unregister(o)

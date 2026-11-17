@@ -58,6 +58,7 @@ local refused = control('start')
 eq(refused.result, 'rejected'); has(refused.reason, 'setup isn\'t finished')
 eq(st().board, nil, 'no board while the setup is under way'); eq(#W.spawned, 0, 'nothing of Buddy\'s on the table')
 eq(#pub.waitingFor, 0, 'nobody is waited for: the mod\'s menu is the people\'s')
+eq(W.byGuid[U.MENU].pos.x, -2.2, 'the expansion menu stays where it is: nothing is laid out under it yet')
 print('Imperial Assault setup menu tests passed')
 
 -- The cards laid out: heroes on the organisers, the Empire's class and agenda, the greens, the side deck -----------------
@@ -68,6 +69,14 @@ eq(control('options', {heroes={Blue='fenn', Red='gaarkhan'}, campaign={group='fr
 pub = call{op='public'}
 eq(pub.phase, 'setup')
 assert(said('Step 2'), 'it guides the hero step')
+-- The mod's help menu lies over the laid-out hero sheets: Buddy moves it, position only, once, and says so.
+local menu = W.byGuid[U.MENU]
+assert(math.abs(menu.pos.x-U.MENU_SPOT.x)<0.1 and math.abs(menu.pos.z-U.MENU_SPOT.z)<0.1, 'the help menu is moved off the card rows: '..menu.pos.x..','..menu.pos.z)
+eq(#menu.buttons, 13, 'its buttons untouched')
+assert(said('moved the mod\'s help menu'), chat())
+menu.pos = {x=-2.2, y=2.2, z=2.5}
+call{op='public'}
+eq(menu.pos.x, -2.2, 'moved once only: someone may want it back')
 -- Red (a Rebel Buddy) takes its own hero, the one it was started with, through the mod's components.
 eq(pub.waitingFor[1].seat, 'Red'); eq(pub.waitingFor[1].kind, 'decision')
 local red = view('Red')
@@ -78,6 +87,22 @@ eq(#W.byGuid[U.CLASS_BAG].contents, 5, 'its class deck came out of the mod\'s ba
 local classDeck = W.byGuid['cd-gaarkhan']
 assert(classDeck and onMat(classDeck, 'Red'), 'beside it on the organiser')
 assert(said('Red (Buddy, Gaarkhan) takes Gaarkhan'), chat())
+-- By the organiser's own slots: the sheet on the hero sheet slot, unturned (the snap's rotation plus the mat's, not the
+-- mod's laid-out 180), and the class deck on its slot at the sheet's top right.
+local mat = W.byGuid[U.MATS.Red.guid]
+local function slotAt(m, lx, lz) return m.positionToWorld({x=lx, y=0.15, z=lz}) end
+local function near(obj, p) return math.abs(obj.pos.x-p.x)<0.05 and math.abs(obj.pos.z-p.z)<0.05 end
+local function upright(obj) local y = obj.rot.y%360; return y<1 or y>359 end
+local sheet = W.heroSheet['Gaarkhan']
+assert(near(sheet, slotAt(mat, -0.025, -1.062)), 'on the hero sheet slot: '..sheet.pos.x..','..sheet.pos.z)
+assert(upright(sheet), 'not turned: '..sheet.rot.y)
+assert(near(classDeck, slotAt(mat, 1.300, -1.497)), 'the class deck on its slot: '..classDeck.pos.x..','..classDeck.pos.z)
+-- Out of place (as seen live on 17 November: loose on the right of the mat, upside down), Buddy re-seats its own.
+sheet.pos = {x=mat.pos.x+14, y=0.3, z=mat.pos.z+3}; sheet.rot = {x=0, y=180, z=0}
+classDeck.pos = {x=mat.pos.x-15, y=0.3, z=mat.pos.z}
+call{op='public'}
+assert(near(sheet, slotAt(mat, -0.025, -1.062)) and upright(sheet), 'Buddy re-seats its own hero sheet')
+assert(near(classDeck, slotAt(mat, 1.300, -1.497)), 'and its class deck')
 -- Blue is a person: they drag Jyn, not the Fenn Buddy was started with. The table wins, and Buddy says so.
 pub = call{op='public'}
 has(pub.note, 'Blue: drag your hero sheet')
@@ -85,6 +110,9 @@ W.drag('Jyn Odan', 'Blue')
 pub = call{op='public'}
 assert(said('The Blue organiser has Jyn Odan, not Fenn Signis'), chat())
 eq(st().seats[2].hero, 'jyn')
+local blueMat = W.byGuid[U.MATS.Blue.guid]
+assert(near(W.heroSheet['Jyn Odan'], slotAt(blueMat, -0.025, -1.062)) and upright(W.heroSheet['Jyn Odan']),
+  'a person\'s sheet anywhere on their organiser counts, and Buddy snaps it into the slot')
 -- The Empire's class: a lettered question for Black, the rules-based answer Military Might; it is open information.
 eq(pub.waitingFor[1].seat, 'Black')
 local black = view('Black')

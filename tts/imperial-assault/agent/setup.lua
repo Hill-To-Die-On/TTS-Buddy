@@ -35,6 +35,14 @@ S.IMPERIAL = {guid='3a15c9', x=3.7, z=-73.1, hx=75.3, hz=25.8}
 S.SPOTS = {sheet={dx=-8, dz=0}, classDeck={dx=8, dz=0}, imperialClass={x=-40, z=-62}, agenda={x=-28, z=-62},
   side={x=62.5, z=-12.2}, story={x=62.5, z=-4.8}}
 S.Y = 1.6
+-- On each organiser (rotY 0, scale 6.45, 27 snap points), the slots by their local position as the mod's save has them:
+-- the hero sheet slot is the big rectangle at the top centre (the one snap point with a rotation of its own), and the
+-- class deck slot is the one at its top right, above the weapon slot (1.30, -0.65) whose icon the mat's image shows.
+S.SLOTS = {sheet={x=-0.03, z=-1.06}, classDeck={x=1.30, z=-1.50}}
+-- The mod's help menu lies over the hero sheets it lays out: Buddy moves it here once, to the right of the card rows
+-- between the story decks' labels (z 15) and the Purple organiser (z 47). Nothing in the mod's script depends on where
+-- the menu stands (Global only reads its tables), so it is not put back.
+S.MENU_SPOT = {x=62, z=32}
 S.EXPANSIONS = {'The Bespin Gambit', 'Return to Hoth', 'Jabbas Realm', 'Twin Shadows', 'Ally and Villain Packs',
   'Heart of the Empire', 'Tyrants of Lothal', 'IACP'}
 local SETS = {['The Core Set']=true, ['Hero Cards']=true}
@@ -110,7 +118,10 @@ function S.read(T, own)
       snap.story[#snap.story+1] = {guid=guid, names=list, core=core}
     elseif desc=='Buddy: side mission deck' then snap.sideDeck = guid
     elseif desc=='Buddy: agenda deck' then snap.agendaDeck = guid
-    elseif not deck and n.hero[key] and (SETS[desc] or S.matAt(p)) then
+    elseif deck and n.hero[key] and desc=='Class Deck' then
+      snap.classDecks = snap.classDecks or {}
+      snap.classDecks[n.hero[key]] = {guid=guid, mat=S.matAt(p)}
+    elseif not deck and n.hero[key] and desc~='Class Deck' and (SETS[desc] or S.matAt(p)) then
       local h = {id=n.hero[key], name=name, guid=guid, mat=S.matAt(p)}
       snap.heroes[#snap.heroes+1] = h
       if h.mat then snap.onMat[h.mat] = h.id end
@@ -139,24 +150,84 @@ local function find(list, id) for _,x in ipairs(list) do if x.id==id then return
 S.find = find
 local function at(spot, dx, dz) return {x=spot.x+(dx or 0), y=S.Y, z=spot.z+(dz or 0)} end
 
--- A Rebel Buddy's hero: its sheet onto its organiser, and its class deck out of the mod's class deck bag beside it.
-function S.placeHero(T, snap, colour, id)
-  local h = find(snap.heroes, id)
+-- A slot on a seat's organiser, from the organiser's own snap points: the world position (positionToWorld) and the
+-- rotation (the snap's plus the mat's). Without snap points it falls back to the slot's local position.
+local function vec3(v) if type(v)=='table' then return {x=v.x or v[1] or 0, y=v.y or v[2] or 0, z=v.z or v[3] or 0} end end
+function S.slot(T, colour, which)
   local m = S.MATS[colour]
-  if not h then return nil, 'its hero sheet is not on the table' end
-  if h.mat and h.mat~=colour then return nil, 'that hero is on '..h.mat..'\'s organiser' end
-  local sheet = T.get(h.guid)
-  if not sheet then return nil, 'its hero sheet has gone' end
-  T.place(sheet, at(m, S.SPOTS.sheet.dx, S.SPOTS.sheet.dz), 180, false, true)
-  local bag = T.get(S.CLASS_BAG)
-  if bag then
-    for _,c in ipairs(contentNames(bag)) do
-      if norm(c.name)==norm(h.name) then
-        pcall(function() bag.takeObject({guid=c.guid, position=at(m, S.SPOTS.classDeck.dx, S.SPOTS.classDeck.dz), smooth=true}) end)
-        break
+  local mat = m and T.get(m.guid)
+  local want = S.SLOTS[which]
+  if not mat or not want then return nil end
+  local best, bestD = nil, math.huge
+  local ok, snaps = pcall(function() return mat.getSnapPoints() end)
+  for _,sp in ipairs(ok and type(snaps)=='table' and snaps or {}) do
+    local p = vec3(sp.position)
+    local d = p and ((p.x-want.x)^2+(p.z-want.z)^2) or math.huge
+    if d<bestD then best, bestD = sp, d end
+  end
+  local lp = best and vec3(best.position) or {x=want.x, y=0.15, z=want.z}
+  local okW, w = pcall(function() return mat.positionToWorld({x=lp.x, y=lp.y, z=lp.z}) end)
+  local world = okW and vec3(w) or nil
+  if not world then world = {x=m.x+lp.x*6.45, y=0, z=m.z+lp.z*6.45} end
+  local rotY = 0
+  pcall(function() rotY = vec3(mat.getRotation()).y end)
+  local srot = best and vec3(best.rotation)
+  rotY = (rotY+(srot and srot.y or 0))%360
+  return {x=world.x, y=math.max(world.y, 0.2)+1.2, z=world.z}, rotY
+end
+
+-- Is an object off its slot: more than a third of a unit away, or turned more than 5 degrees?
+local function offSlot(T, obj, p, rotY)
+  local q = T.position(obj)
+  local r = vec3(obj.getRotation()) or {y=0}
+  local turn = math.abs(((r.y-rotY)+180)%360-180)
+  return math.abs(q.x-p.x)>0.33 or math.abs(q.z-p.z)>0.33 or turn>5
+end
+
+-- Puts a seat's hero sheet (and, for Buddy's own seat, its class deck) into the organiser's slots when they are off
+-- them. A sheet anywhere on the organiser already counts as that seat's hero; this only tidies it. Anything being held
+-- or still moving is left alone. Returns true if it moved something.
+function S.seatHero(T, snap, colour, id, own)
+  local moved = false
+  local h = find(snap.heroes, id)
+  local sheet = h and T.get(h.guid)
+  local p, rotY = S.slot(T, colour, 'sheet')
+  if sheet and p and T.settled(sheet) and offSlot(T, sheet, p, rotY) then T.place(sheet, p, rotY, false, true); moved = true end
+  if own then
+    local cp, crot = S.slot(T, colour, 'classDeck')
+    local cd = snap.classDecks and snap.classDecks[id]
+    local deck = cd and T.get(cd.guid)
+    if deck and cp and T.settled(deck) and offSlot(T, deck, cp, crot) then T.place(deck, cp, crot, false, true); moved = true
+    elseif not deck and cp then
+      local bag = T.get(S.CLASS_BAG)
+      for _,c in ipairs(bag and contentNames(bag) or {}) do
+        if h and norm(c.name)==norm(h.name) and not deck then
+          local ok, got = pcall(function() return bag.takeObject({guid=c.guid, position=cp, rotation={x=0, y=crot, z=0}, smooth=true}) end)
+          if ok then deck = got; moved = true end
+        end
       end
     end
   end
+  return moved
+end
+
+-- A Rebel Buddy's hero: its sheet into its organiser's hero sheet slot, and its class deck out of the mod's class deck
+-- bag into the class deck slot.
+function S.placeHero(T, snap, colour, id)
+  local h = find(snap.heroes, id)
+  if not h then return nil, 'its hero sheet is not on the table' end
+  if h.mat and h.mat~=colour then return nil, 'that hero is on '..h.mat..'\'s organiser' end
+  if not T.get(h.guid) then return nil, 'its hero sheet has gone' end
+  S.seatHero(T, snap, colour, id, true)
+  return true
+end
+
+-- The mod's help menu, out from over the laid-out hero sheets: position only, keeping its height, buttons and script.
+function S.moveMenu(T)
+  local menu = T.get(S.MENU)
+  if not menu then return false end
+  local p = T.position(menu)
+  T.move(menu, {x=S.MENU_SPOT.x, y=p.y, z=S.MENU_SPOT.z})
   return true
 end
 
