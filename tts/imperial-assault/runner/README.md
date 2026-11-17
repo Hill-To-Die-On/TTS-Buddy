@@ -14,7 +14,7 @@ Load after the map loader, the tactics, the tracker and the missions, in this or
 | `rules.lua` | Every rule kind (`IARunner.RULES`): what it does to the tactics state, the choices it forbids or adds, and its hooks |
 | `effects.lua` | Every effect (`IARunner.EFFECTS`), and `IARunner.targets`, which reads who an effect names |
 
-Tests: `test/ia-runner.test.js` reads `FORMAT.md` and runs `test/ia-runner.lua`, which fails on any rule kind, effect, deploy destination or fact that the format defines, or a Core mission uses, and the runner does not handle; it also sets up every Core mission. `test/ia-runner-missions.lua` plays every Core mission to an ending of its own (see below).
+Tests: `test/ia-runner.test.js` (in `npm test`) reads `FORMAT.md` and runs `test/ia-runner.lua`, which fails on any rule kind, effect, deploy destination or fact that the format defines, or a Core mission uses, and the runner does not handle; it also sets up every Core mission. `test/ia-runner-missions.lua` plays every Core mission to an ending of its own (a long development run, not in `npm test`: see [Playing every mission](#playing-every-mission)).
 
 ## API
 
@@ -81,9 +81,36 @@ Each is a table with `kind`:
 
 The tactics log (`r.s.log`) still holds attacks, rolls and the rest for a table that describes them.
 
+## Driving the live table from the runner
+
+What `agent/play.lua` did with `IAPlay`, the table does with `IARunner`; the runner keeps the rules and the table only renders, asks and reports.
+
+1. **Set up.** `local r = IARunner.new{mission=, heroes=, threatLevel=, seed=, heroCards=, imperialCards=, attachments=, open=}` (pass `open` from the campaign record, or let the Empire's seat answer the `openGroup` decisions). Then drain the events: every figure and token on the map comes as `placed` and `tokenPlaced` with `setup=true`, so the table places Buddy's grid pieces, or checks the people's, from them.
+2. **Whose turn.** `IARunner.decision(r)` first: if there is one, put `d.ask` to the seat of `d.by` (Black for `'imperial'`, the Rebel seats for `'rebel'`) and answer with `IARunner.decide(r, answer)`; the ask shapes and answers are in the Decisions table. Otherwise `IARunner.chooser(r)` names the side and `IARunner.legal(r)` the choices; send the one picked to `IARunner.act(r, choice)` (matched by `choice.key`).
+3. **Render.** After every `new`, `decide`, `act` or `fact`, `IARunner.drain(r)` gives the events in order. Map them to table actions:
+   - `placed`, `moved`: put the figure at the position key on the mission grid (`'x,y'` for a small figure, `'x,y:wxh'` for a large one), through the table's grid placement;
+   - `removed`: take the figure (or the object, `why='destroyed'`) off;
+   - `doorOpened`, `doorClosed`, `doorRemoved`: the door object;
+   - `tokenPlaced`, `tokenMoved` (to `at`, or onto its `carrier`), `tokenRemoved`, `tokenRevealed`, `tokenFlipped`: mission tokens;
+   - `damaged`, `healed`, `wounded`, `condition`, `incapacitated`, `sideChanged`: the figure's card or base;
+   - `rolled`: a mission roll's dice, for the chat;
+   - `said`: a line for the chat (event texts as the mission reveals them, rules coming into play, endings, instructions a person carries out).
+   Attacks and the other tactics actions are still described from `r.s.log`, as `play.lua` does now (`entryText`).
+4. **Report what only people know.** `IARunner.fact(r, {on='destroyed', object=})`, `{on='doorOpened', door=}`, or any fact the tracker knows (`IAMission.FACTS`), for something done by hand on the table.
+5. **End.** `r.over`, `r.winner`, `r.ending`; `IARunner.result(r)` goes to `IACampaign.applyResult` unchanged.
+
+What the table gets that it lacked:
+- **The Rebels' interactions.** `IARunner.legal` offers every interaction the mission's rules allow: plain `interact` on tokens and doors (a crate, the formula, a dropped keycard), an attribute test as `interact` with `option=` the attribute (a terminal, a door locked to everyone that a test opens), and mission actions with `mission=` set (`'figure'`: interacting with a figure such as the AT-ST or the captured officer; `'doorOpen'`: a locked door a rule lets this figure open; `'doorTest'`: only with a tactics that lacks tests). Label them from `target`, `option` and the rule id in `rule`.
+- **The Empire spending threat.** Each status phase is a `threat` decision for Black: `ask.hand` (the cards it may deploy), `ask.points` (active deployment points; `ask.anywhere` for Temptation), and the answer's actions are paid from the threat (`IAImperial.question` builds lettered options for it, as before). Optional deployments are the same decision with `optional=true`. Mission choices that cost threat come as `choose` decisions whose options say so, and the runner offers only those the Empire can pay for. A `spendThreat` block (Last Stand's Vader, Weiss's armour) is paid by the runner whenever an attack on that figure resolves and the threat is there.
+- **Everything else the runner does by itself:** setup effects and token deals, mission figures, every rule kind and effect, the status phase's order, and every fact.
+
+Hidden information stays where it was: `r.secret.imperial` (a token dealt in secret under a figure, the open groups taken), `r.hidden` (a face-down token's kind and colour), `r.reserve`, the hand and every `imperial` decision's ask are Black's only. The Rebel view is still built with `IAView.rebel(r.s, r.tracker, opts)` (pass `done=r.done, doneBy=r.doneBy`). `said` events are public by design: they are what the mission reveals.
+
+Load order for `agent-files.json`: the three runner files after the missions and before the agent's own files; each starts `IARunner = IARunner or {}`, so a scoped bundle (each file in its own `do` block) works.
+
 ## What the runner does with each part of the format
 
-- **Setup:** initial groups on their squares (a large figure turned or placed nearest), mission figures bound to an initial group's figure (their mission id is their figure id), figures with `start=true` placed, neutral figures as tokens until they change side, `heroStarts`, `requiredHeroes` (refused without them), heroes nearest the entrance or placed by the Rebels (`heroes='anywhere'` or `'interior'`), Legendary or Heroic, the class cards, the mission's tokens (face-down ones keep their kind and colour in `r.hidden`), `IAMission.start` (setup effects and token deals: onto spaces, under figures as carried tokens, hidden colours), `threatGain`, open groups and `openExclude`, `optionalDeployment`, then every active rule.
+- **Setup:** initial groups on their squares (a large figure turned or placed nearest), mission figures bound to an initial group's figure (their mission id is their figure id), figures with `start=true` placed, neutral figures as `side='neutral'` groups until they change side (a mission token standing in for a mission figure gives way to it when it does), `heroStarts`, `requiredHeroes` (refused without them), heroes nearest the entrance or placed by the Rebels (`heroes='anywhere'` or `'interior'`), Legendary or Heroic, the class cards, the mission's tokens (face-down ones keep their kind and colour in `r.hidden`), `IAMission.start` (setup effects and token deals: onto spaces, under figures as carried tokens, hidden colours), `threatGain`, open groups and `openExclude`, `optionalDeployment`, then every active rule.
 - **Rules:** see `rules.lua`, one section per kind. `allow` goes to `s.allow` as it stands.
 - **Effects:** see `effects.lua`. State effects are the tracker's; the runner mirrors those the table shows (doors, tokens, points, rules). Effects inside a `test` or `roll` go through `IAMission.applyEffects`, so their state effects reach the tracker.
 - **Facts:** every fact in `IARunner.REPORTS`, from the tactics log or the runner's own rules.
@@ -117,3 +144,15 @@ When an interrupt the mission gives defeats the last ready figure of the side wh
 - `interact` with a figure as its target (Brushfire's AT-ST, Chain of Command's Weiss) is a mission action next to that figure; a carried token handed over is reported as `tokenDelivered`.
 - `spendThreat` whose `for` names an event leaves it to that event; otherwise `block` (or `+n block` in its `for`) and `recovers n damage` are read.
 - Phrases in an effect's target, figure or who: `attacker`, `that hero`, `active-hero`, `the chosen ...`, `revealed-trooper`, `each X` (a unit by name), `hero carrying an X`, `one/an/any ... figure` (the side picks), and `within n spaces of the door / the chosen ...`. An effect whose target names nobody on the map does nothing; a phrase the runner can't read is counted in `r.stats.unresolved`.
+
+## Playing every mission
+
+`test/ia-runner-missions.lua [missions] [seeds]` plays each Core mission with Buddy's players on both sides, the state checked after every choice, and stops a game at 3,000 choices as a stall. For a side that hasn't won, it plays again against an opponent who only ends its activations (Rebels told the hidden events' objectives with `IAMatch` `hints=true`; the Empire with `destroy=20`), so it checks that each ending can be reached through the rules. Four processes take about an hour and a half for 3 seeds.
+
+Last full run (3 seeds, 14 November 2026, tip 41e1561, and A Simple Task again after 6dc5466):
+- **Both endings reached (20 of 30):** Aftermath, A New Threat, A Simple Task, Brushfire, Chain of Command, Drawn In, Fly Solo, Friends of Old, Generous Donations (scored), High Moon, Imperial Hospitality, Impounded, Incoming, Indebted, Loose Cannon, Luxury Cruise, Means of Production, Sorry About the Mess, The Spice Job, Viper's Den.
+- **The Empire's win not reached:** Breaking Point and Under Siege. The Rebels hold out to the round limit even when passive: the Imperial player doesn't pursue its own objectives well enough (Breaking Point's caches behind locked doors, Under Siege's capture sites).
+- **The Rebels' win not reached:** Desperate Hour and Last Stand (three heroes with no items don't defeat Weiss twice, or Vader, in time); Captured (the heroes recover their items, hack the red terminal and teleport into the Trash Compactor, but don't reach the yellow terminals within the choice limit); Homecoming, Target of Opportunity, The Source and Wanted (the Rebels get most of the way before the round limit); Temptation (Diala fails Inner Strength).
+- **Stalls with both sides playing:** Captured and Sorry About the Mess have no round limit, and without hints the Rebels never find their objective.
+
+As far as these runs show, the gaps are the players', not the runner's: no rule kind, effect or fact these missions use goes unhandled. `instruction` effects (8 across the Core missions, such as Friends of Old's Imperial reveal from round 4) are said for a person to carry out, by design.
