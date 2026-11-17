@@ -142,8 +142,11 @@ The Rebel view carries the mission's standing rules (its public briefing) and wh
 - **The way out:** a hero carrying what an escape rule needs has one goal, the way out, and hurries.
 - **Figures to hunt** (`hunt`): a figure a Rebel ending names, or everyone for `allDefeated`.
 - **Holding out** (`surviveDanger`): when a Rebel ending is the end of a round, Imperial fire counts more.
+- **A door a rule unlocks:** once unlocked and still shut, opening it is a goal for any Rebel figure (Target of Opportunity's Cell door, with the Saboteurs behind it).
+- **Only what it can hurt** (`hurtFloor`, `noHarm`): an object a figure's dice can't usefully damage (under `hurtFloor` expected damage, such as a 5-block door for a hero at baseline) counts `noHarm` spaces further away for that figure, so it goes where it can help. The damage estimate counts the mission's attack bonuses (`IAEval.dealt` reads `s.bonuses`), so a freed Saboteur's surge against the Archive door makes the door its objective.
+- **The clock** (`hurry`): when the Empire wins at the end of a round, the objectives count more as that round nears, up to `1+hurry` times in the last round: damage to objects, approaching them, opening doors, interactions. Fighting a figure that is neither in the way (in a doorway, beside an objective the figure can hurt, named by a Rebel ending) nor able to wound a hero before it moves again counts that much less while the figure has an objective it can work on.
 
-These are named weights like the rest (`interactGoal`, `hunt`, `surviveDanger`). `IARebelBot` has them too, so the scripted heroes in the benchmarks pursue every objective.
+These are named weights like the rest (`interactGoal`, `hunt`, `surviveDanger`, `hurry`, `hurtFloor`, `noHarm`). `IARebelBot` has them too, so the scripted heroes in the benchmarks pursue every objective. `test/ia-rebel-objectives.lua` (outside `npm test`, about 20 seconds a game) plays two Rebel Buddies through the missions whose Rebel win is an objective over fixed seeds and checks the win rates and when the Rebels first work on each objective against floors: `lua test/ia-rebel-objectives.lua [mission|all] [seeds] [first seed]`.
 
 ## A whole campaign offline (`IACampaignPlay`)
 

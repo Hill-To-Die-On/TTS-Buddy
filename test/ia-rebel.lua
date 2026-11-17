@@ -1,8 +1,8 @@
 -- The Rebel Buddy (IARebel): Buddy playing one hero beside a person. Its own choices are legal and its own; a choice
 -- for the person's hero is a proposal; it shares out objectives, waits for a better placed person, covers the
 -- person's hero, keeps out of their way, never sees the Empire's secrets, and makes its own stage choices.
-for _,f in ipairs({'maps/map.lua', 'maps/aftermath.lua', 'tactics/dice.lua', 'tactics/units.lua', 'tactics/map.lua',
-  'tactics/sight.lua', 'tactics/rules.lua', 'missions/mission.lua', 'missions/aftermath.lua', 'campaign/cards.lua',
+for _,f in ipairs({'maps/map.lua', 'maps/aftermath.lua', 'maps/target-of-opportunity.lua', 'tactics/dice.lua', 'tactics/units.lua', 'tactics/map.lua',
+  'tactics/sight.lua', 'tactics/rules.lua', 'missions/mission.lua', 'missions/aftermath.lua', 'missions/target-of-opportunity.lua', 'campaign/cards.lua',
   'player/eval.lua', 'player/view.lua', 'player/imperial.lua', 'player/rebel.lua', 'runner/runner.lua', 'runner/rules.lua', 'runner/effects.lua', 'player/match.lua'}) do
   dofile('tts/imperial-assault/'..f)
 end
@@ -185,6 +185,62 @@ do -- a pending step that names no hero (an end-of-round card window) is decided
   local c = R.choose(viewFor(m, {'gaarkhan'}, {'fenn'}, {legal=legal}))
   yes(c and c.type~='wait', 'it decides the window, got '..tostring(c and c.type))
   m.s.pending = nil
+end
+
+-- The mission's win before kills (Target of Opportunity, two Buddies): the data core is behind the Archive door, 8
+-- health and 5 block, which the heroes' dice can't get through; the freed Saboteurs can, a little, with the surge the
+-- mission gives them against it. So the heroes go to free them, and as the rounds run out the objective counts more.
+local E = IAEval
+local function opportunity(place, round)
+  local m = M.new{mission=IAMissions['target-of-opportunity'], heroes={'fenn', 'gaarkhan'}, seed=1,
+    rebels={{id='blue', kind='buddy', heroes={'fenn'}}, {id='red', kind='buddy', heroes={'gaarkhan'}}}}
+  for id in pairs(place or {}) do m.s.figures[id].x, m.s.figures[id].y = -9, -9 end
+  for id,at in pairs(place or {}) do m.s.figures[id].x, m.s.figures[id].y = at[1], at[2] end
+  eq(T.check(m.s), nil, 'a legal test position')
+  m.s.round = round or 1
+  m.s.turn = 'rebel'
+  return m
+end
+local farTroopers = {['stormtrooper-1']={8,1}, ['stormtrooper-2']={7,4}, ['stormtrooper-3']={10,4}, ['officer-1']={13,5}, ['probeDroid-1']={13,6}}
+
+do -- the damage a figure can expect counts the mission's attack bonus (each Saboteur's surge against the door)
+  local m = opportunity()
+  IARunner.unlockDoor(m, 'cell-door')
+  IARunner.fact(m, {on='doorOpened', door='cell-door'})
+  local s = m.s
+  E.use('test-bonus')
+  local with = E.dealt(s, s.figures['saboteur-1'], T.thing(s, 'archive-door'), 2).ev
+  local kept = s.bonuses
+  s.bonuses = {}
+  local without = E.dealt(s, s.figures['saboteur-1'], T.thing(s, 'archive-door'), 2).ev
+  s.bonuses = kept
+  E.forget('test-bonus')
+  yes(with>without+0.05, string.format('the surge helps against the door: %.2f with it, %.2f without', with, without))
+  yes(E.dealt(s, s.figures.gaarkhan, T.thing(s, 'archive-door'), 1).ev<0.1, 'Gaarkhan\'s dice alone can\'t get through 5 block')
+end
+
+do -- with the Cell door unlocked, a hero who can't hurt the Archive door heads to free the Saboteurs instead
+  local m = opportunity(with(farTroopers, {gaarkhan={6,8}, fenn={12,8}}), 3)
+  m.done.terminal = true
+  IARunner.unlockDoor(m, 'cell-door')
+  T.act(m.s, {type='activate', group='gaarkhan', figure='gaarkhan'})
+  local c = R.choose(viewFor(m, {'gaarkhan'}, {'fenn'}, {legal=M.legal(m), done=m.done, doneBy=m.doneBy}))
+  yes(c.to, 'it moves first, got '..tostring(c.key))
+  local x, y = T.parsePos(c.to)
+  yes(cheb({3,10}, x, y)<cheb({3,10}, 6, 8), 'towards the Cell door, got '..c.to)
+end
+
+do -- late in the mission, a hero who can hurt the door (focused) attacks it rather than a trooper that can't wound anyone
+  local m = opportunity(with(farTroopers, {gaarkhan={9,9}, fenn={12,8}, ['stormtrooper-2']={10,8}}), 5)
+  m.s.figures.gaarkhan.conditions.focused = true
+  T.act(m.s, {type='activate', group='gaarkhan', figure='gaarkhan'})
+  local legal = {}
+  for _,o in ipairs(M.legal(m)) do if o.type=='attack' then legal[#legal+1] = o end end
+  local targets = {}
+  for _,o in ipairs(legal) do targets[o.target] = true end
+  yes(targets['archive-door'] and targets['stormtrooper-2'], 'both are in reach')
+  local c = R.choose(viewFor(m, {'gaarkhan'}, {'fenn'}, {legal=legal}))
+  eq(c.target, 'archive-door', 'the objective in round 5')
 end
 
 print('Imperial Assault Rebel Buddy tests passed')
