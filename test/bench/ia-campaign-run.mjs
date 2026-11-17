@@ -9,10 +9,11 @@
 //
 // Options: --campaigns N for each party size (12), --heroes 3,2 (party sizes), --first-seed N (1), --workers N (4),
 // --step-limit N (choices a mission may take before it counts as stalled, 4000), --settings name=value,... for the
-// Imperial player, --out PATH (raw results; default in the temp folder). Each seed picks the heroes from the six and the
+// Imperial player, --out PATH (raw results; default in the temp folder; each campaign is also appended to
+// PATH.partial.jsonl as it finishes). Each seed picks the heroes from the six and the
 // Imperial class; the last hero is the Rebel Buddy's. --rebel-story enters every story result as a Rebel win (the
 // missions are still played): for reaching every mission, not for win rates.
-import { writeFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { constants, setPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -59,7 +60,10 @@ async function main(argv) {
         const c = { ...campaignFor(seed, size), settings, stepLimit, rebelStory: argv.includes('--rebel-story') };
         jobs.push(runner.campaign(c).catch(error => ({ ...c, error: error.message })).then(r => {
           r.size = size; results.push(r); done++;
+          // each campaign as it finishes, so a run cut short keeps what it played
+          try { appendFileSync(out + '.partial.jsonl', JSON.stringify(r) + '\n'); } catch {}
           say(`  campaign ${done}: ${size} heroes, seed ${seed}: ${r.error ? 'FAILED ' + r.error.slice(0, 120) : (r.winner + ' won, ' + r.played.length + ' missions, ' + r.failures.length + ' failures, ' + Math.round(r.seconds / 60) + ' min')}`);
+          if (!r.error) say(`    ${(r.results ?? []).map(x => `${x.mission} ${x.stalled ? 'stalled' : (x.winner ?? '?')}`).join(', ')}`);
         }));
       }
     }
