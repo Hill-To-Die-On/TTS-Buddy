@@ -14,6 +14,8 @@
 // --rebels floor|plan and --empire floor|plan pick the player for each side (floor now; plan is refused until the strategy layer is built).
 // Per mission the report gives the win rate, each step of the Rebel objective chain (games that reached it and the mean
 // round it was first reached), kills and wounds, stalls and refused answers, and the time per choice.
+// --step-cap N (3000) ends a game that has made N choices without finishing; it is counted as a stalled game and listed
+// with its mission, seed, round reached and last choices (a player or the runner looping on a choice that changes nothing).
 // --team buddy: two heroes a game, picked by seed from the six, the first played by a scripted stand-in for a person and
 // the second by the Rebel Buddy (IARebel); --team script: the same pairs with both scripted, to compare. --decline: the
 // scripted person says no to every proposal.
@@ -147,7 +149,7 @@ export function pairFor(seed) {
   return [pool.splice(next(pool.length), 1)[0], pool.splice(next(pool.length), 1)[0]];
 }
 
-export async function runBench({ games = 100, firstSeed = 1, workers, missions, heroes, activations, settings = {}, rebelSettings = {}, check = false, team, decline = false, onGame } = {}) {
+export async function runBench({ games = 100, firstSeed = 1, workers, missions, heroes, activations, settings = {}, rebelSettings = {}, check = false, team, decline = false, stepCap, onGame } = {}) {
   const races = pool(workers);
   try {
     const available = await races.missions();
@@ -159,7 +161,7 @@ export async function runBench({ games = 100, firstSeed = 1, workers, missions, 
       const cell = { mission, results: [] };
       cells.push(cell);
       for (let seed = firstSeed; seed < firstSeed + games; seed++) {
-        let game = { mission, seed, heroes, activations, settings, rebelSettings, check };
+        let game = { mission, seed, heroes, activations, settings, rebelSettings, check, stepCap };
         if (team) {
           const [person, buddy] = pairFor(seed);
           game = { ...game, heroes: [person, buddy], accept: !decline,
@@ -190,6 +192,7 @@ async function main(argv) {
   const settings = pairs(option(argv, 'settings', ''));
   const rebelSettings = pairs(option(argv, 'rebel-settings', ''));
   const team = option(argv, 'team');
+  const stepCap = option(argv, 'step-cap') ? Number(option(argv, 'step-cap')) : undefined;
   let players = null;
   try { players = checkPlayers({ rebels: option(argv, 'rebels'), empire: option(argv, 'empire') }); } catch (error) { say(error.message); return 1; }
   if (team && !['buddy', 'script'].includes(team)) { say('--team is buddy or script.'); return 1; }
@@ -212,7 +215,7 @@ async function main(argv) {
   let played = 0;
   if (team) say(team === 'buddy' ? 'Teams: a scripted person and the Rebel Buddy, two heroes picked by seed.' : 'Teams: the same hero pairs, both scripted.');
   const cells = await runBench({ games, firstSeed, workers, missions, heroes, activations, settings, rebelSettings, check: argv.includes('--check'),
-    team, decline: argv.includes('--decline'),
+    team, decline: argv.includes('--decline'), stepCap,
     onGame: () => { played++; if (played % 25 === 0) say(`  ${played} games played`); } });
   const pct = x => (100 * x).toFixed(1) + '%';
   say('');
@@ -248,6 +251,9 @@ async function main(argv) {
     const stalled = cell.results.filter(r => r.stalled).length;
     if (stalled || Object.keys(unsupported).length) {
       say(`  not played faithfully: ${stalled} stalled; effects the match doesn't carry out: ${Object.entries(unsupported).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}`);
+    }
+    for (const r of cell.results.filter(r => r.stalled && r.stall)) {
+      say(`  STALL ${cell.mission} seed ${r.seed}: round ${r.stall.round}, ${r.stall.steps} choices; last: ${(r.stall.last ?? []).join(' | ')}`);
     }
     for (const r of cell.results.filter(r => r.error).slice(0, 3)) say(`  seed ${r.seed} failed: ${r.error}`);
   }

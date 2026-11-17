@@ -89,6 +89,18 @@ IAMission.choose = function(tracker, ...)
   return out
 end
 
+-- The last choices made, for a game that stalls: IARunner.act is the one route every choice takes (a global lookup at call time).
+local KEEP = 8
+local lastChoices = nil
+local realAct = IARunner.act
+IARunner.act = function(r, choice, ...)
+  if lastChoices and type(choice)=='table' then
+    lastChoices[#lastChoices+1] = (choice.key or '?')..' (round '..tostring(r.s.round)..')'
+    if #lastChoices>KEEP then table.remove(lastChoices, 1) end
+  end
+  return realAct(r, choice, ...)
+end
+
 local function objectivesOf(rec, m, result)
   local out = {}
   for _,step in ipairs(stepsFor(m.mission)) do
@@ -113,12 +125,15 @@ function IABench.play(text)
   if not rebel then error(why2) end
   local rec = {facts={}, events={}}
   recorder = rec
+  lastChoices = {}
   local made, m = pcall(IAMatch.new, {mission=IAMissions[g.mission], seed=g.seed, heroes=g.heroes, activations=g.activations,
     settings=settings, rebelSettings=rebel, check=g.check, rebels=g.rebels, accept=g.accept})
   if not made then recorder = nil; error(m, 0) end
   rec.m = m
-  local ok, result = pcall(IAMatch.play, m)
+  local ok, result = pcall(IAMatch.play, m, g.stepCap or 3000)
   recorder = nil
+  local last = lastChoices
+  lastChoices = nil
   if not ok then return J.encode({seed=g.seed, mission=g.mission, error=tostring(result)}) end
   local counters = {}
   for k,v in pairs(m.tracker.counters or {}) do if type(v)=='number' then counters[k] = v end end
@@ -130,7 +145,8 @@ function IABench.play(text)
     heroesWounded=result.heroesWounded, imperialDefeated=result.imperialDefeated, threatSpent=result.threatSpent,
     refused=result.refused, heroes=J.array(g.heroes or {}), proposals=result.proposals, declined=result.declined,
     waits=result.waits, byController=result.byController, unsupported=result.unsupported,
-    objectives=objectivesOf(rec, m, result), kills=result.imperialDefeated, wounds=result.heroesWounded, counters=counters})
+    objectives=objectivesOf(rec, m, result), kills=result.imperialDefeated, wounds=result.heroesWounded, counters=counters,
+    stall=result.stalled and {round=result.rounds, steps=result.steps, last=J.array(last or {})} or J.null})
 end
 
 -- A whole Core campaign (IACampaignPlay): {seed, heroes, buddy, imperialClass, settings, rebelSettings, stepLimit}.
