@@ -62,6 +62,7 @@ Buddy playing one hero (or more) beside people, while another Buddy seat runs th
 | `mustAct` | at the choice of which hero activates, don't wait for the others |
 | `legal` | the legal choices from the live state (copied; `IATactics.legal` of the copy when left out) |
 | `revealed` | the events revealed so far, `{id=, text=}` |
+| `hidden` | `{[tokenId]=...}`: face-down tokens whose identity is still secret (the runner's `r.hidden`); they go by neutral names in the view, so act on the choice at the same place in your own legal list |
 
 The old call, `IARebel.choose(s, tracker, view, settings)`, still works for now. It builds the redacted view from what it's given and decides from that alone. It goes once the table agent has switched.
 
@@ -96,12 +97,13 @@ The two players are kept apart by construction, not by good behaviour.
 - **The Rebel view is a copy** (`IAView.rebel`). It holds:
   - a copy of the tactics state: the fields the rules use, taken by name, with an empty log; only the map and the unit cards are shared, both public and unchanging;
   - the legal choices, copied;
-  - the mission's id, name and endings;
+  - the mission's id, name, the endings the players know of (a `hidden=true` ending only once an event reveals it) and the standing rules switched on now (a rule kept back with `active=false` only once `enableRule` brings it in);
   - the events revealed so far (`opts.revealed`).
 
-  From the tracker it reads only the mission's id, name and endings. It never reads the mission's events (revealed or not), its setup, reserves or history. It takes nothing from the match, so the reserves, the Imperial hand, the Imperial settings and the Imperial secrets never reach it.
+  From the tracker it reads only the mission's id, name, known endings and the rules switched on. It never reads the mission's events (revealed or not), the rules kept back, its setup, reserves or history. It takes nothing from the match, so the reserves, the Imperial hand, the Imperial settings and the Imperial secrets never reach it.
+- **Secret tokens go by neutral names** (`opts.hidden`, the runner's `r.hidden`). A face-down token whose identity is still secret (The Spice Job's keycard and two decoys under figures) is `hidden-1`, `hidden-2` ... in the view, numbered by where it is now (the figure holding it, or its square), never by id. The names are the same in the state (tokens, token order, what each figure carries), the legal choices and `done`/`doneBy`; a door lock naming a secret token's carrier names none in particular. A caller acting on a choice from `rv.legal` acts on the choice at the same place in its own legal list (`IAMatch` does, and the table should too). Once the runner reveals a token it drops out of `r.hidden` and shows its real id.
 - **The stage view is a copy** (`IAView.stage`): the campaign layer's Rebel view with no Imperial part, no side deck, no random state and no influence, and the legal choices.
-- **Each player has its own memo.** What `IAEval` works out once and keeps (dice outcomes, attack odds, die averages) is kept in a separate table for each player (`IAEval.use('imperial')` or `'rebel'` as a decision starts). The two never share a table one writes and the other reads. Everything else at module level is a constant.
+- **Each player has its own memo.** What `IAEval` works out once and keeps (dice outcomes, attack odds, die averages) is kept in a separate table for each player (`IAEval.use('imperial')` or `'rebel'` as a decision starts). The two never share a table one writes and the other reads. `IAEval.current()` names the memo in use, so a caller that switches memos can put the previous one back. Everything else at module level is a constant.
 - **No player draws a random number.** The rules roll the dice from the match's (or the agent's) own stream.
 - **The tactics' own geometry cache** (`IATactics.prepared`) is shared by every state, but it holds only the map's steps and sight data for each door state, keyed by state, with nothing from either player.
 
@@ -109,6 +111,7 @@ The two players are kept apart by construction, not by good behaviour.
 - **No shared tables:** no table of the live state or the tracker is reachable from a Rebel view.
 - **Trapped secrets:** whole games of Aftermath, Brushfire and Homecoming run with every Imperial secret wrapped in a table that raises on any read, write, length or traversal while the Rebels decide. That covers the mission's events and setup, the reserves, the agenda and class cards in hand, the Imperial settings, the hand, a planted Imperial plan in the state, and the Imperial player's memo.
 - **Separate memos, no dice:** the two players' memos share no table, and `math.random` raises during every player decision.
+- **What the offline match hands over:** Homecoming's view from `IAMatch.rebelView` holds no hidden ending and no rule kept back, not even its id; in The Spice Job, swapping the keycard and a decoy between their holders leaves the Rebel view and the Rebel Buddy's choice unchanged, and no token id appears in it.
 - **Interleaving:** a game played while each player, before every decision of the other, thinks about another game and then forgets everything gives the same choices as one played straight.
 - **The stage:** the stage view shares no table with the record, and the Rebel stage choice is made with the record's Imperial part, side deck and random state trapped.
 
@@ -142,8 +145,12 @@ The Rebel view carries the mission's standing rules (its public briefing) and wh
 - **The way out:** a hero carrying what an escape rule needs has one goal, the way out, and hurries.
 - **Figures to hunt** (`hunt`): a figure a Rebel ending names, or everyone for `allDefeated`.
 - **Holding out** (`surviveDanger`): when a Rebel ending is the end of a round, Imperial fire counts more.
+- **Secret tokens a rule names:** a rule naming tokens the view shows only by neutral names (The Spice Job's keycard and decoys, see "Keeping the two sides apart") means one of them, so every secret token stands for it: a dropped one is a place to work at, and an Imperial figure holding one is a figure to hunt.
+- **A door a rule unlocks:** once unlocked and still shut, opening it is a goal for any Rebel figure (Target of Opportunity's Cell door, with the Saboteurs behind it).
+- **Only what it can hurt** (`hurtFloor`, `noHarm`): an object a figure's dice can't usefully damage (under `hurtFloor` expected damage, such as a 5-block door for a hero at baseline) counts `noHarm` spaces further away for that figure, so it goes where it can help. The damage estimate counts the mission's attack bonuses (`IAEval.dealt` reads `s.bonuses`), so a freed Saboteur's surge against the Archive door makes the door its objective.
+- **The clock** (`hurry`): when the Empire wins at the end of a round, the objectives count more as that round nears, up to `1+hurry` times in the last round: damage to objects, approaching them, opening doors, interactions. Fighting a figure that is neither in the way (in a doorway, beside an objective the figure can hurt, named by a Rebel ending) nor able to wound a hero before it moves again counts that much less while the figure has an objective it can work on.
 
-These are named weights like the rest (`interactGoal`, `hunt`, `surviveDanger`). `IARebelBot` has them too, so the scripted heroes in the benchmarks pursue every objective.
+These are named weights like the rest (`interactGoal`, `hunt`, `surviveDanger`, `hurry`, `hurtFloor`, `noHarm`). `IARebelBot` has them too, so the scripted heroes in the benchmarks pursue every objective. `test/ia-rebel-objectives.lua` (outside `npm test`, about 20 seconds a game) plays two Rebel Buddies through the missions whose Rebel win is an objective over fixed seeds and checks the win rates and when the Rebels first work on each objective against floors: `lua test/ia-rebel-objectives.lua [mission|all] [seeds] [first seed]`.
 
 ## A whole campaign offline (`IACampaignPlay`)
 

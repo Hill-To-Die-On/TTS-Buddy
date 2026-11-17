@@ -56,6 +56,8 @@ function E.use(who)
   return memos[current]
 end
 local function memo() return memos[current] or E.use(current) end
+-- The name of the memo in use, so a caller that switches memos can put the previous one back.
+function E.current() return current end
 function E.memoOf(who) return memos[who] end
 function E.forget(who) memos[who] = nil end
 -- For tests: put a table in place of a player's memo, and give back the one that was there.
@@ -138,8 +140,18 @@ function E.dealt(s, f, t, distance, o)
   local need = melee and 0 or (distance or 99)+(t.conditions.hidden and 2 or 0)
   local cunning = t.unit.abilities~=nil and T.ability(t, 'cunning')~=nil
   local extraBlock = (t.unit.block or 0)+E.besideBlock(s, t)
+  -- The mission's attack bonuses for this attacker against this target (a Saboteur's surge against Target of
+  -- Opportunity's Archive door), as the tactics add them to the attack.
+  local bd, ba, bs, bp = 0, 0, 0, 0
+  for _,b in ipairs(s.bonuses or {}) do
+    if (b.target==nil or b.target==t.id) and (b.side==nil or b.side==f.side) and (b.attacker==nil or b.attacker==f.id) then
+      bd, ba, bs, bp = bd+(b.damage or 0), ba+(b.accuracy or 0), bs+(b.surge or 0), bp+(b.pierce or 0)
+      extraBlock = extraBlock+(b.block or 0)
+    end
+  end
   local k = table.concat({f.unit.name, table.concat(pool, '+'), table.concat(def, '+'), extraBlock, melee and 'm' or need,
-    f.conditions.weakened and 'w' or '', t.conditions.weakened and 'W' or '', cunning and 'c' or '', f.conditions.hidden and 'h' or ''}, '|')
+    f.conditions.weakened and 'w' or '', t.conditions.weakened and 'W' or '', cunning and 'c' or '', f.conditions.hidden and 'h' or '',
+    bd..'/'..ba..'/'..bs..'/'..bp}, '|')
   local mm = memo()
   local hit = mm.dealt[k]
   if hit then return hit end
@@ -151,12 +163,12 @@ function E.dealt(s, f, t, distance, o)
       local best = 0
       if d.o==0 then
         local evade = math.max(0, d.e-(t.conditions.weakened and 1 or 0))
-        local surge = a.s+(f.conditions.hidden and 1 or 0)-(f.conditions.weakened and 1 or 0)
+        local surge = a.s+bs+(f.conditions.hidden and 1 or 0)-(f.conditions.weakened and 1 or 0)
         surge = math.max(0, math.max(0, surge)-evade)
         local block = d.b+extraBlock+(cunning and evade or 0)
         for _,sp in ipairs(spends) do
-          if sp.cost<=surge and (melee or a.a+(w.accuracy or 0)+sp.accuracy>=need) then
-            local dealt = math.max(0, a.d+sp.damage-math.max(0, block-(w.pierce or 0)-sp.pierce))
+          if sp.cost<=surge and (melee or a.a+ba+(w.accuracy or 0)+sp.accuracy>=need) then
+            local dealt = math.max(0, a.d+bd+sp.damage-math.max(0, block-(w.pierce or 0)-bp-sp.pierce))
             if dealt>best then best = dealt end
           end
         end
