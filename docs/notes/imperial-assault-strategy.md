@@ -75,11 +75,13 @@ Every Imperial unit in `units.lua`. The Empire's figures are mostly cheap bodies
 | Royal Guard Champion | melee striker and tank | Brutality hits two heroes; Executor punishes the Rebels for killing a figure near it |
 | E-Web Engineer (and Elite) | fixed heavy gun; Assault; Tripod | placed once, on a square that covers the Rebels' objective lane with long sight. It should not move after it has attacked, so it deploys where it can fire every round |
 | Nexu (and Elite) | hunter; fast, Pounce, Bleed | goes for the isolated or wounded hero, and for the runner who left the party |
-| AT-ST | breaker and lane denial; Blast; can't hit adjacent figures | holds a long lane; heroes hug it to stay safe, so the plan keeps a screen next to it |
+| AT-ST | ranged striker, tank and lane denial; Blast; can't hit adjacent figures. Not the Core's breaker: derived roles give that to Vader (Pierce 3), see the note below the table | holds a long lane; heroes hug it to stay safe, so the plan keeps a screen next to it |
 | General Weiss | leader and heavy gun in an AT-ST | General's Orders moves two figures; deploys behind the lines |
 | Darth Vader | striker and tank; Force Choke ignores sight | the closer for a wounded hero, and the reason the Rebels must spread out |
 | IG-88 | ranged striker with Assault; Relentless strains | picks off a strained hero; two attacks a round on one target |
 | Trandoshan Hunter (and Elite) | hunter; Relentless; extra damage next to the target | closes on a hero with low strain to spare, and finishes hurt heroes |
+
+Derived on 17 November 2026 by `tts/imperial-assault/strategy/roles.lua` (phase S2, tested in `test/ia-roles.lua`): every row above matches except the AT-ST. Against a door with 5 block and no defence dice the Core Imperial figures score, in expected damage per attack, Darth Vader 3.2, the Royal Guard Champion 2.1, General Weiss 2.0 and the AT-ST 1.6, so the Core's breaker is Vader (his Pierce 3 surge), and the AT-ST is a ranged striker and tank whose Blast makes it a lane-denial figure. Derived roles can add to the table: Diala also reads as a controller (her Stun surge), Weiss as a controller, and Jyn as a hunter (her speed and Quick Draw burst).
 
 ## How cards, items, surges and conditions move a profile
 
