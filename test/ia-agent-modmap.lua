@@ -67,9 +67,9 @@ local L = st().play.layout
 assert(L and L.square==6 and L.origin.x==-1.5 and L.origin.z==-0.5 and L.lines==false and L.markers==false, 'the D3 layout, lines and markers off')
 eq(st().modPieces['terminal-1']~=nil, true, 'the mod\'s terminals are known by the mission\'s ids')
 assert(#pub.waitingFor>0, 'then play starts')
-local fenn = nil
-for _,o in ipairs(W.spawned) do if o.nickname=='Fenn Signis' then fenn = o end end
-assert(fenn, 'a piece for Fenn on the mod\'s map')
+-- Fenn's piece is the figure Fenn's sheet put out (agent/modfigures.lua), moved onto the mod's map.
+local fenn = W.byGuid[st().pieces['figure:fenn'] or '']
+assert(fenn and fenn.description=='Token', 'a piece for Fenn on the mod\'s map')
 local f = st().play.s.figures.fenn
 local c = IATable.centre(L, IAMap.maps.aftermath, f.x, f.y)
 assert(math.abs(fenn.pos.x-c.x)<0.01 and math.abs(fenn.pos.z-c.z)<0.01, 'on its square of the mod\'s map')

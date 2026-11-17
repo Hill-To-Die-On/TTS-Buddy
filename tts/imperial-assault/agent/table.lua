@@ -165,6 +165,10 @@ function IT.sync(st, T, p)
   local L, grid = layoutFor(p), gridOf(p)
   local s = p.s
   local changed = 0
+  -- On the mod's map, the mod's own figures (agent/modfigures.lua): Buddy's numbers pushed to them first.
+  local MF = IAModFigures
+  if MF then MF.push(st, T, p) end
+  local function mods(k) return MF~=nil and MF.owned(st, k) end
   local function place(k, pos, make, name, description, tint)
     local obj = piece(st, T, k)
     if not obj then
@@ -174,7 +178,7 @@ function IT.sync(st, T, p)
       -- A piece someone is holding is left alone until they put it down.
       T.move(obj, pos); changed = changed+1
     end
-    if obj then
+    if obj and not mods(k) then
       local said = st.labels[k]
       local now = name..'|'..(description or '')
       if said~=now then setup(obj, name, description, tint); st.labels[k] = now end
@@ -182,6 +186,8 @@ function IT.sync(st, T, p)
     return obj
   end
   local function drop(k)
+    -- A figure of the mod's is never destroyed by Buddy: IAModFigures.push gave it 0 health, and the mod took it off.
+    if mods(k) then st.pieces[k], st.labels[k], st.modOwned[k] = nil, nil, nil; return end
     local obj = piece(st, T, k)
     if obj then pcall(function() obj.destruct() end); changed = changed+1 end
     st.pieces[k] = nil; st.labels[k] = nil
@@ -191,6 +197,8 @@ function IT.sync(st, T, p)
     local k = 'figure:'..id
     if IAPlay.isObject(f) then
       -- An attackable object (a terminal, a resealed door) has a marker below, not a pawn.
+    elseif f.alive and MF and MF.pending(st, id) then
+      -- Its group's figures are on their way from the mod's deployment card: no pawn meanwhile.
     elseif f.alive then
       local pos = IT.centre(L, grid, f.x, f.y, f.w, f.h)
       pos.y = L.y+0.5
@@ -259,9 +267,10 @@ end
 -- Takes every piece of Buddy's off the table and puts the mod's own lines back.
 function IT.clear(st, T)
   for k,g in pairs(st.pieces) do
-    local obj = T.get(g)
+    local obj = not (IAModFigures and IAModFigures.owned(st, k)) and T.get(g)
     if obj then pcall(function() obj.destruct() end) end
   end
+  if IAModFigures then IAModFigures.clear(st) end
   st.pieces, st.labels, st.labelled, st.linesSig = {}, {}, false, nil
   if st.modLines then T.lines(st.modLines); st.modLines = nil end
 end
@@ -305,7 +314,10 @@ function IT.syncTrackers(st, T, p)
   end
   local round = read('getRound')
   if round and round~=s.round then
-    if round<s.round and call('flipATs') then did[#did+1] = 'flipATs' end
+    if round<s.round and call('flipATs') then
+      did[#did+1] = 'flipATs'
+      if IAModFigures then IAModFigures.readied(st) end
+    end
     if call('setRound', s.round) then did[#did+1] = 'setRound' end
   end
   set('setThreatLevel', 'getThreatLevel', s.threatLevel)

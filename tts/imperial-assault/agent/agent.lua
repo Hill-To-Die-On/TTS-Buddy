@@ -1097,7 +1097,12 @@ end
 
 function A.tick(st, T)
   if st.status~='paused' then IASetup.tick(st, T) end
-  if st.status~='paused' and IAModMap.waiting(st) and IAModMap.tick(st, T) and st.play then IT.sync(st, T, st.play) end
+  if st.status~='paused' and st.play then
+    -- The mod's map settling, then the mod's figures coming out one card at a time (agent/modfigures.lua).
+    local settled = IAModMap.waiting(st) and IAModMap.tick(st, T)
+    local figures = not IAModMap.waiting(st) and IAModFigures.tick(st, T, st.play)
+    if settled or figures then IT.sync(st, T, st.play) end
+  end
   if st.status~='paused' then readMove(st, T) end
   A.refresh(st, T)
 end

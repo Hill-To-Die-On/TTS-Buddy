@@ -82,12 +82,79 @@ local function modSetup(W, opts)
     contents[#contents+1] = {guid='cd-'..IASetup.norm(n), name=n, description='Class Deck', type='Deck', cards={1, 2, 3}, cardNames={'a', 'b', 'c'}}
   end
   W.make{guid=IASetup.CLASS_BAG, type='Bag', nickname='Hero Class Decks', pos={x=-41.8, y=-2.7, z=3.2}, contents=contents}
+  -- The Core Imperial deployment cards, face down where the mod's layout puts them (audit A2), named as the mod names
+  -- them. A card drawn from the deck gets the mod's Spawn button and its Details row, as the mod's
+  -- onObjectLeaveContainer gives them (audit A10): the row is shared by every card of that name, and a draw empties its
+  -- token list. opts.noDeployDeck leaves the deck out.
+  W.deployDrawn = 0
+  if opts.noDeployDeck then return end
+  local d = deck('', 'Imperial Deployment Cards', -71.25, -19.42, {'Darth Vader', 'Imperial Officer', 'Stormtrooper Elite',
+    'Stormtrooper', 'Probe Droid', 'E-Web Engineer (1x2)', 'Imperial Officer', 'Stormtrooper'})
+  d.rot = {x=180, y=0, z=0}
+  local take = d.takeObject
+  d.takeObject = function(p)
+    local card = take(p)
+    W.deployDrawn = W.deployDrawn+1
+    local unit = W.cardData[card.nickname]
+    if unit then
+      W.cardRows[card.nickname] = W.cardRows[card.nickname] or {'Villain', 'The Core Set', 'No', unit.hp, 0, unit.n}
+      local row = W.cardRows[card.nickname]
+      row[12], row[13] = card.guid, {}
+      card.description = 'Imperial Deployment Cards'
+      card.buttons = {{label=card.nickname, click_function='Spawn'}}
+      W.tableOn(card)
+      card.setTable('Details', row)
+    end
+    return card
+  end
 end
+
+local function copyOf(v) if type(v)~='table' then return v end local out = {} for k,x in pairs(v) do out[k] = copyOf(x) end return out end
 
 function FakeTTS.imperialAssault(P, opts)
   opts = opts or {}
   opts.players = opts.players or {{color='Blue', host=true}}
   local W = FakeTTS.new(opts)
+  -- The numbers the mod's rows hold for the cards these tests draw (health, figures), and the rows themselves.
+  W.cardData = {['Imperial Officer']={hp=3, n=1}, ['Probe Droid']={hp=5, n=1}, ['Stormtrooper']={hp=3, n=3},
+    ['Stormtrooper Elite']={hp=5, n=3}, ['E-Web Engineer (1x2)']={hp=5, n=1}, ['Darth Vader']={hp=16, n=1}}
+  W.cardRows = {}
+  W.wounds = {}
+  -- getTable and setTable on an object, as TTS keeps a script table: a copy each way.
+  function W.tableOn(obj)
+    obj.tables = obj.tables or {}
+    obj.getTable = function(k) return copyOf(obj.tables[k]) end
+    obj.setTable = function(k, v) obj.tables[k] = copyOf(v); return true end
+  end
+  -- A figure token as the mod's token script keeps it (audit B4 to B6): health and strain, the bar prefix, the status
+  -- icons and the activation. onClickEx with a condition's name turns it off; any other id clamps and redraws, and at 0
+  -- health a hero is wounded (the sheet turns over, health back to full, endurance down 1) and an Imperial figure is
+  -- taken off (destroyed when its group has one figure, otherwise put beside its card).
+  local STATS = {Weakened=true, Stunned=true, Focused=true, Hidden=true, Bleeding=true}
+  function W.token(obj, hp, strain, prefix, card, units)
+    obj.script = {health={value=hp, max=hp}, Strain={value=0, max=strain}, prefix=prefix, stats={}, refreshed=0}
+    obj.getTable = function(k) return copyOf(obj.script[k]) end
+    obj.setTable = function(k, v) obj.script[k] = copyOf(v); return true end
+    obj.call = function(fn, arg)
+      local s = obj.script
+      if fn=='getPrefix' then return s.prefix end
+      if fn=='addstat' then s.stats[arg] = true; return true end
+      if fn=='onClickEx' then
+        local id = arg and arg.id
+        if STATS[id] then s.stats[id] = false; return true end
+        s.refreshed = s.refreshed+1
+        s.health.value = math.max(0, math.min(s.health.max, s.health.value))
+        if s.health.value==0 and s.Strain.max>0 then
+          W.wounds[obj.nickname] = (W.wounds[obj.nickname] or 0)+1
+          s.health.value, s.Strain.max = s.health.max, s.Strain.max-1
+        elseif s.health.value==0 and string.sub(s.prefix, 1, 1)=='G' then
+          if units==1 then obj.destruct() else local c = W.byGuid[card]; obj.pos = {x=c.pos.x, y=1, z=c.pos.z+3} end
+        end
+        return true
+      end
+    end
+    return obj
+  end
   if not opts.bare then
     W.make{guid=P.seats.Black.hand, type='Scripting', name='HandTrigger', pos={x=-28.48, y=3, z=-102.19}}
     W.make{guid=P.gmArea.fog, type='Scripting', name='FogOfWarTrigger', pos={x=35.36, y=3, z=-70.61}}
@@ -140,7 +207,24 @@ function FakeTTS.imperialAssault(P, opts)
       end
       Spawn = function(object, colour, reloaded)
         if colour=='White' then return end
-        W.spawns[#W.spawns+1] = {name=object.nickname, colour=colour, reloaded=reloaded, at={x=object.pos.x, z=object.pos.z}, rotY=object.rot.y}
+        W.spawns[#W.spawns+1] = {name=object.nickname, colour=colour, reloaded=reloaded, at={x=object.pos.x, z=object.pos.z}, rotY=object.rot.y, drawn=W.deployDrawn}
+        if (W.heroSheet or {})[object.nickname]~=object then
+          -- A deployment card (audit C1): every figure of the group beside the card, described "Current Map", each with
+          -- a bar row G1 to G16 and an entry in the card's shared Details row; it fails, as the mod's does, on a card
+          -- with no Details.
+          local data = object.getTable and object.getTable('Details')
+          if not data then error('attempt to index a nil value (Details)') end
+          W.gBars = (W.gBars or 0)+1
+          local row = W.cardRows[object.nickname]
+          for i=1,data[6] do
+            local t = W.token(W.make{type='Model', nickname=object.nickname, description='Current Map', pos={x=object.pos.x, y=1, z=object.pos.z+(i-2)*1.5}},
+              data[4], data[5], 'G'..W.gBars..'U'..i, object.guid, data[6])
+            row[13][#row[13]+1] = {t.guid, object.guid, t.script.prefix, '#242526'}
+          end
+          object.setTable('Details', row)
+          object.buttons = {{label='Attack', click_function='Attack'}, {label='Defense', click_function='Defense'}}
+          return
+        end
         object.buttons = {{label='Attack', click_function='Hero1Pressed'}, {label='W', click_function='Hero_Flip'}}
         object.locked = true
         local bag = W.byGuid[IASetup.CLASS_BAG]
@@ -150,8 +234,22 @@ function FakeTTS.imperialAssault(P, opts)
             break
           end
         end
-        W.make{type='Figurine', nickname=object.nickname..' figure', pos={x=object.pos.x, y=1, z=object.pos.z+6}}
+        -- The hero's figure (audit B1): named for the hero, described "Token", with a hero bar row P1 to P4.
+        W.pBars = (W.pBars or 0)+1
+        W.token(W.make{type='Figurine', nickname=object.nickname, description='Token', pos={x=object.pos.x, y=1, z=object.pos.z+6}},
+          10, 4, 'P'..W.pBars, object.guid, 1)
       end
+    end
+    -- The mod's global UI, for the activation icons (audit B6): toggleAT swaps one between Start and End.
+    W.ui = {}
+    UI.getAttribute = function(id, attr)
+      if not W.ui[id] and string.find(id, '_AT$') then W.ui[id] = {image='Activation_Start'} end
+      return W.ui[id] and W.ui[id][attr]
+    end
+    toggleAT = function(player, option, id)
+      local e = W.ui[id] or {image='Activation_Start'}
+      W.ui[id] = e
+      e.image = e.image=='Activation_Start' and 'Activation_End' or 'Activation_Start'
     end
     spawnObject = function(spec)
       local obj = decorate(W.make{type=spec.type, pos=spec.position, rot=spec.rotation})

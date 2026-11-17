@@ -1,0 +1,148 @@
+-- The Imperial Assault table agent and the mod's own figures (tts/imperial-assault/agent/modfigures.lua): on the mod's
+-- map, each Imperial group comes from its deployment card through the mod's Spawn, one card at a time (two cards of one
+-- name share the mod's data row), the heroes are the figures their sheets put out, and Buddy pushes health, strain,
+-- conditions and activations from its own state to them. Buddy's own pawns when the mod's cards aren't there.
+-- Run by src/run-lua.js with the agent bundle.
+local bundle = arg and arg[1]
+assert(bundle, 'pass the Imperial Assault agent bundle (src/run-lua.js does)')
+dofile('test/fake-tts.lua')
+dofile(bundle)
+dofile('test/fake-imperial-assault.lua')
+local J, A, MM, MF = Workshop.json, IAAgent, IAModMap, IAModFigures
+local function eq(a, b, label) assert(a==b, (label or 'value')..': '..tostring(a)..' ~= '..tostring(b)) end
+
+local W
+local calls = 0
+local function fresh(opts)
+  W = FakeTTS.imperialAssault(IAProfile, opts)
+  W.installIA()
+  TTSBuddy.imperialAssault = A.newState()
+  return W
+end
+local function call(req)
+  calls = calls+1
+  req.protocol = req.protocol or 2
+  req.callId = req.callId or calls
+  local res = J.decode(TTSBuddy.handle(J.encode(req)))
+  W.frame()
+  return res
+end
+local function st() return TTSBuddy.imperialAssault end
+local function control(command)
+  return call{op='control', requestId='c'..calls..'-'..command, command=command}
+end
+local function chat() local t = {} for i,s in ipairs(W.said) do t[i] = s.text end return table.concat(t, '\n') end
+local function said(part) return string.find(chat(), part, 1, true)~=nil end
+local function setUp(opts)
+  opts.modSetup, opts.unused = 'done', false
+  fresh(opts)
+  call{op='seats', assign={Blue='person', Red='person'}}
+  W.drag('Fenn Signis', 'Blue'); W.drag('Gaarkhan', 'Red')
+  call{op='public'}
+  W.press('Fenn Signis', 'Blue'); W.press('Gaarkhan', 'Red')
+  for _=1,3 do call{op='public'} end
+  eq(call{op='public'}.phase, 'seating', 'the setup is done')
+  eq(control('start').result, 'applied')
+  W.advance(MM.SETTLE+1)
+end
+local function piece(id) local g = st().pieces['figure:'..id]; return g and W.byGuid[g] end
+local function imperialIds()
+  local out = {}
+  for _,gid in ipairs(st().play.s.groupOrder) do
+    local g = st().play.s.groups[gid]
+    if g.side=='imperial' then for _,id in ipairs(g.figures) do out[#out+1] = id end end
+  end
+  return out
+end
+local function sync() IATable.sync(st(), Workshop.tts(), st().play) end
+
+-- The Empire's groups from their cards, one card at a time ------------------------------------------------------------------
+setUp({})
+for _=1,15 do call{op='public'} end
+local black = {}
+for _,s in ipairs(W.spawns) do if s.colour=='Black' then black[#black+1] = s end end
+eq(#black, 3, 'Aftermath\'s three opening groups spawned through the mod, as Black')
+for i,s in ipairs(black) do
+  eq(s.reloaded, false, 'a real spawn, not the reload mode')
+  eq(s.drawn, i, 'card '..i..' spawned before the next was drawn')
+end
+assert(said('The Empire\'s figures come from the mod\'s deployment cards'), chat())
+local L, grid = st().play.layout, IAMap.maps.aftermath
+for _,id in ipairs(imperialIds()) do
+  local obj = piece(id)
+  assert(obj and obj.description=='Current Map', id..' is the mod\'s own figure')
+  local f = st().play.s.figures[id]
+  local c = IATable.centre(L, grid, f.x, f.y, f.w, f.h)
+  assert(math.abs(obj.pos.x-c.x)<0.01 and math.abs(obj.pos.z-c.z)<0.01, id..' stands on its square')
+end
+-- The heroes are the figures their sheets put out, so Buddy has no pawns at all on the mod's map.
+local fenn = piece('fenn')
+assert(fenn and fenn.description=='Token' and fenn.nickname=='Fenn Signis', 'Fenn is the figure from Fenn\'s sheet')
+local pawns = 0 for _,o in ipairs(W.spawned) do if (o.type=='PlayerPawn' or o.type=='BlockSquare') and o.guid~=st().board then pawns = pawns+1 end end
+eq(pawns, 0, 'no pawns or blocks of Buddy\'s')
+-- A person's move is read from the mod's figure.
+local f = st().play.s.figures.fenn
+local to = IATable.centre(L, grid, f.x+1, f.y)
+fenn.pos = {x=to.x, y=fenn.pos.y, z=to.z}
+local x, y = IATable.readFigure(st(), Workshop.tts(), st().play, 'fenn')
+eq(x, f.x+1, 'read from the hero\'s figure'); eq(y, f.y)
+fenn.pos = {x=IATable.centre(L, grid, f.x, f.y).x, y=fenn.pos.y, z=IATable.centre(L, grid, f.x, f.y).z}
+-- Once every group is out, a request reads nothing more than it did.
+local scans = W.calls.scan
+for _=1,3 do call{op='public'} end
+eq(W.calls.scan, scans, 'no table scans once the figures are out')
+print('Imperial Assault mod figures spawn tests passed')
+
+-- Buddy's state pushed to the mod's figures --------------------------------------------------------------------------------
+local trooperId = st().play.s.groups.stormtrooper.figures[1]
+local trooper = piece(trooperId)
+local tf = st().play.s.figures[trooperId]
+local maxHealth = IATactics.stat(tf, 'health')
+local drawn = trooper.script.refreshed
+tf.damage = 2
+sync()
+eq(trooper.script.health.value, maxHealth-2, 'health pushed'); eq(trooper.script.health.max, maxHealth)
+eq(trooper.script.refreshed, drawn+1, 'the bar redrawn once')
+sync()
+eq(trooper.script.refreshed, drawn+1, 'nothing pushed when nothing changed')
+tf.conditions.stunned = true
+sync()
+eq(trooper.script.stats.Stunned, true, 'Stunned shown on the figure')
+tf.conditions.stunned = nil
+sync()
+eq(trooper.script.stats.Stunned, false, 'and taken off again')
+-- Activation: the group's icon in the mod's bars shows exhausted, then ready again.
+local bar = string.match(trooper.script.prefix, '^(%u%d+)')
+st().play.s.groups.stormtrooper.used = 1
+sync()
+eq(W.ui[bar..'_AT'].image, 'Activation_End', 'the group\'s activation icon')
+st().play.s.groups.stormtrooper.used = 0
+sync()
+eq(W.ui[bar..'_AT'].image, 'Activation_Start', 'readied')
+-- A defeated figure: health 0 through the mod, which takes the figure off; Buddy forgets it and destroys nothing itself.
+local officerId = st().play.s.groups.officer.figures[1]
+local officer = piece(officerId)
+st().play.s.figures[officerId].alive = false
+sync()
+eq(officer.script.health.value, 0, 'health 0 pushed to the defeated figure')
+eq(st().pieces['figure:'..officerId], nil, 'Buddy forgets a defeated figure')
+-- A wounded hero: health 0 once, so the mod turns the sheet over, then Buddy's numbers.
+local ff = st().play.s.figures.fenn
+ff.wounded, ff.damage = true, 1
+sync()
+eq(W.wounds['Fenn Signis'], 1, 'the mod wounded Fenn')
+eq(fenn.script.health.value, IATactics.stat(ff, 'health')-1, 'then Buddy\'s health for the wounded side')
+sync()
+eq(W.wounds['Fenn Signis'], 1, 'wounded once only')
+print('Imperial Assault mod figures push tests passed')
+
+-- Without the mod's deployment cards: Buddy's own pawns for the Empire ------------------------------------------------------
+setUp({noDeployDeck=true})
+for _=1,4 do call{op='public'} end
+assert(said('Buddy can\'t find the mod\'s Imperial deployment cards, so it uses its own pawns for the Empire'), chat())
+for _,id in ipairs(imperialIds()) do
+  local obj = piece(id)
+  assert(obj and obj.type=='PlayerPawn', id..' is a pawn of Buddy\'s')
+end
+eq(piece('fenn').description, 'Token', 'the heroes are still the mod\'s figures')
+print('Imperial Assault mod figures tests passed')
