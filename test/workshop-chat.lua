@@ -30,7 +30,8 @@ do
 end
 
 -- 2. The mod's own onChat still runs first with the same arguments; its result is passed back; a hidden message
--- (the mod returned false) is not read; an error in the mod's handler is raised again.
+-- (the mod returned false) is not read; a message whose mod handler fails is still read, and the failure is kept
+-- for diagnostics instead of being raised into TTS's chat.
 do
   TTSBuddyChatHook = nil; fakeOutput()
   local calls = {}
@@ -46,12 +47,14 @@ do
   eq(onChat('ClearMap', player('Red')), nil, 'the mod result passes through (nil)')
   eq(onChat('nice move', player('Red')), true, 'the mod result passes through (true)')
   eq(onChat('secret command', player('Red')), false, 'a hidden message stays hidden')
-  local ok, err = pcall(onChat, 'boom', player('Red'))
-  assert(not ok and string.find(tostring(err), 'mod failure', 1, true), 'the mod error is raised again')
+  local ok, result = pcall(onChat, 'boom', player('Red'))
+  assert(ok, 'a failing mod handler does not raise out of the hook: '..tostring(result))
+  eq(result, nil, 'the message still shows')
+  has(TTSBuddyChatHook.lastError, 'mod failure', 'the failure is kept')
   eq(#calls, 4, 'the mod saw every message'); eq(calls[1], 'ClearMap|Red')
   local res = C.op(st, {after=0})
-  eq(#res.events, 2, 'the hidden message and the failed one are not read')
-  eq(res.events[1].text, 'ClearMap'); eq(res.events[2].text, 'nice move')
+  eq(#res.events, 3, 'only the hidden message is not read')
+  eq(res.events[1].text, 'ClearMap'); eq(res.events[2].text, 'nice move'); eq(res.events[3].text, 'boom')
 
   -- Loading the agent again wraps once: the mod's handler still runs exactly once per message.
   local st2 = C.newState()
@@ -60,6 +63,34 @@ do
   onChat('again', player('Red'))
   eq(#calls, 1, 'the mod handler runs once after several installs')
   eq(#C.op(st2, {after=0}).events, 1, 'the newest state records it')
+end
+
+-- 2b. Imperial Assault 3D's onChat (docs/notes/imperial-assault-mod-features.md, finding 4): any message of five
+-- characters or fewer is read as a map-tile code, and one starting with h, j, e, c, t, b or l with no number after it
+-- compares nil with a number and raises. Buddy must still read "help", "hi", "end", "back"; a code that parses is
+-- the mod's own and still reaches the mod.
+do
+  TTSBuddyChatHook = nil; fakeOutput()
+  local tiles = {}
+  onChat = function(message, p)
+    if string.len(message)>5 then return end
+    local box = string.lower(string.sub(message, 1, 1))
+    local number = tonumber(string.sub(message, 2, 3)) or tonumber(string.sub(message, 2, 2))
+    if string.find('hjectbl', box, 1, true) then
+      if number>0 then tiles[#tiles+1] = box..number end
+    end
+  end
+  local st = C.newState()
+  C.install(st)
+  for _,word in ipairs({'help', 'hi', 'end', 'back', 'thx', 'cool', 'c5'}) do
+    local ok, err = pcall(onChat, word, player('Blue'))
+    assert(ok, word..' broke the chat hook: '..tostring(err))
+  end
+  local res = C.op(st, {after=0})
+  eq(#res.events, 7, 'every short message is read')
+  eq(res.events[1].text, 'help'); eq(res.events[4].text, 'back')
+  eq(#tiles, 1, "the mod's own tile code still works"); eq(tiles[1], 'c5')
+  assert(TTSBuddyChatHook.lastError, "the mod's failure is kept for diagnostics")
 end
 
 -- 3. Text is cleaned and capped; a message from no seat (a spectator, Grey) is still kept with its colour; the

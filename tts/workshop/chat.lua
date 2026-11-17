@@ -1,8 +1,9 @@
 -- Buddy in the table chat, the table side (docs/table-chat.md). Game-independent; every game's agent bundle has it.
 --
 -- The hook: the global onChat is wrapped once. The mod's own handler, if it had one, runs first with the same
--- arguments and its result goes back to TTS unchanged. A message the mod hid (it returned false) is not read; an
--- error in the mod's handler is raised again. Loading the agent again only points the wrapper at the new state.
+-- arguments and its result goes back to TTS unchanged. A message the mod hid (it returned false) is not read. If the
+-- mod's handler fails, Buddy still reads the message, keeps the error in TTSBuddyChatHook.lastError and raises
+-- nothing. Loading the agent again only points the wrapper at the new state.
 --
 -- The op: chat {after, say, sayId} returns the messages newer than after, and prints each say line, labelled, to
 -- everyone or privately to one colour. A repeated sayId prints nothing, so a re-sent request never says a line twice.
@@ -53,8 +54,9 @@ function C.install(st)
       local previous = hook.previous
       if type(previous)=='function' then
         local ok, value = pcall(previous, message, sender)
-        if not ok then error(value, 0) end
-        result = value
+        -- A failing mod handler (Imperial Assault 3D's raises on short words such as "help") must not cost Buddy the
+        -- message or break TTS's chat: the failure is kept for diagnostics and the message shows as usual.
+        if ok then result = value else hook.lastError = tostring(value) end
       end
       if result==false then return false end
       pcall(C.record, hook.state, message, sender)
