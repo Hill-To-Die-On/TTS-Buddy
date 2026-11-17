@@ -176,7 +176,7 @@ T.UNITS = {
     abilities={overload, {id='priority-target', implemented=true, text='Figures do not block line of sight for its attacks.'}}},
   luke = {name='Luke Skywalker', side='rebel', elite=true, unique=true, figures=1, cost=10, confirmed=SITE,
     traits={'force-user'}, health=10, speed=5, defence={'white'}, block=1,
-    attack={type='ranged', dice={'blue','blue','yellow'}, surges={{cost=1, damage=2}, {cost=1, heal=2}, {cost=1, accuracy=2}}},
+    attack={type='ranged', dice={'blue','green','yellow'}, surges={{cost=1, damage=2}, {cost=1, heal=2}, {cost=1, accuracy=2}}},
     abilities={{id='saber-strike', action=true, effect='saber-strike', implemented=true,
       text='Special action: a melee attack with one red and one yellow die that gains Pierce 3.'},
       {id='inspiring', implemented=true, text='While another friendly figure within 3 spaces attacks, it may reroll one die.'}}},
