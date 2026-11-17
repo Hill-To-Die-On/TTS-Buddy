@@ -334,7 +334,10 @@ export const imperialAssaultAdapter = {
   heroName: hero => heroNames[hero] ?? hero,
   actionText: describeImperialAssaultAction,
   consentText: (view, action) => lowerFirst(action.label),
-  seatingLine: view => `${view.missionInfo?.name ?? 'The mission'} has not started yet. Choose the Rebel seats and heroes on the table or with seat <colour> <role>, then type start. Black is Buddy, the Empire and games master.`,
+  // A blank line, the mission, and what to do about it, one short line each (src/console-format.js).
+  seatingLine: view => ['', `${view.missionInfo?.name ?? 'The mission'} has not started yet.`,
+    '  Choose the Rebel seats and heroes on the table, or with seat <colour> <role>.', '  Black is Buddy, the Empire and games master.',
+    '  Type start when the seats are set.'],
   finishLine: view => view.campaign?.winner
     ? `The campaign is over: the ${view.campaign.winner === 'rebel' ? 'Rebels' : 'Empire'} won.`
     : view.winner === 'rebels' ? `${view.missionInfo?.name ?? 'The mission'} is over: the Rebels won.`

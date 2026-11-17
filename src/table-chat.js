@@ -12,6 +12,8 @@ import { chatComplete, generateOllama } from './player.js';
 // everything (Horrified), and only for a teammate.
 
 export const chatModes = ['on', 'quiet', 'off'];
+// What help lists for the table chat (docs/table-chat.md), as a group for src/console-format.js's commandBlock.
+export const chatCommandGroup = ['Table chat', ['chat on|quiet|off', 'chat <colour> on|quiet|off', 'taunts on|off']];
 export const REPLY_LIMIT = 200;
 const STALE_MS = 30_000;
 const PERSON_GAP_MS = 4_000;

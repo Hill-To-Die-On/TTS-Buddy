@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { commandBlock, say, section } from './console-format.js';
+import { chatCommandGroup } from './table-chat.js';
 
 // Several people and Buddies at one table: the Node side of protocol version 2 (docs/multi-seat.md, with the
 // changes made while building the Horrified agent).
@@ -38,12 +40,18 @@ const reasonText = reply => {
 const agentMissing = error => error?.agentMissing === true;
 const capitalise = name => name ? name[0].toUpperCase() + name.slice(1).toLowerCase() : name;
 
-export const multiSeatCommands = ['start', 'seats', 'seat <colour> <person|buddy|empty>', 'takeover <colour>', 'release <colour>',
-  'yes <colour>', 'no <colour>', 'ok <colour>', 'next', 'answer <colour> <number>', 'done', 'learn <item> <number>', 'pause', 'resume', 'status',
-  'memory', 'stop'];
+// The commands, in the groups help shows them in (src/console-format.js).
+export const multiSeatCommandGroups = [
+  ['Game', ['start', 'status', 'seats', 'seat <colour> <person|buddy|empty>']],
+  ['Turns', ['done', 'next', 'takeover <colour>', 'release <colour>']],
+  ['Answers', ['yes <colour>', 'no <colour>', 'ok <colour>', 'answer <colour> <number>', 'learn <item> <number>']],
+  ['Buddy', ['pause', 'resume', 'memory', 'stop']],
+];
+export const multiSeatCommands = multiSeatCommandGroups.flatMap(([, commands]) => commands);
 // How long a guided pause at a Buddy seat stays on screen before Buddy moves on: time to read it, within limits.
 const defaultReadingMs = text => Math.min(15000, 3000 + 50 * String(text).length);
-const help = 'Commands: ' + multiSeatCommands.join(', ') + '.';
+// Before a game starts, a short moment of its own under a plain line (a game's adapter may bring its own).
+const seatingLines = ['', 'Horrified has not started yet.', '  Choose the seats on the table, or with seat <colour> <role>.', '  Type start when the seats are set.'];
 
 // "Red=person,Blue=buddy" (a Buddy seat may name its player: Blue=buddy:rules). Returns {assign, players} or throws
 // with a plain reason.
@@ -76,10 +84,13 @@ export class MultiSeatSession {
   constructor(client, adapter, {
     playerFor, log = () => {}, record = () => {}, strain, assign = {}, options = {}, remembered = {}, onLearned = () => {}, onView = () => {},
     explain = null, readingMs = defaultReadingMs, now = () => Date.now(), maxResends = 3, maxRejections = 3, maxPollFailures = 5, chat = null,
+    // More commands for help: groups of [title, [command, ...]], for what the game's launcher handles itself (Imperial Assault's fact).
+    extraCommands = [],
   }) {
     this.client = client;
     // Buddy in the table chat (src/table-chat.js, docs/table-chat.md): read and answered once a tick, after the poll.
     this.chat = chat;
+    this.extraCommands = extraCommands;
     this.explain = explain;
     this.readingMs = readingMs;
     this.now = now;
@@ -162,10 +173,16 @@ export class MultiSeatSession {
     }
   }
 
+  // A moment said once: one line, or several (a heading and what goes under it).
   once(key, line) {
     if (this.said.has(key)) return;
     this.said.add(key);
-    this.log(line);
+    say(this.log, [].concat(line));
+  }
+
+  // The commands, in short grouped lines, with the table chat's when Buddy can chat.
+  help() {
+    say(this.log, commandBlock([...multiSeatCommandGroups, ...this.extraCommands, ...(this.chat ? [chatCommandGroup] : [])]));
   }
 
   label(colour) {
@@ -187,7 +204,10 @@ export class MultiSeatSession {
     const known = colour && seats.some(seat => seat.colour === colour);
     const needSeat = () => {
       if (!colour) this.log(`Say which seat, for example ${name} Blue.`);
-      else if (!known) this.log(`${colour} is not a seat at this table. ${this.seatsLine()}`);
+      else if (!known) {
+        this.log(`${colour} is not a seat at this table.`);
+        say(this.log, this.seatsLines());
+      }
       return colour && known;
     };
     switch (name) {
@@ -199,7 +219,7 @@ export class MultiSeatSession {
         this.log(this.view ? this.adapter.describe(this.view) : 'Buddy has no view of the table yet.');
         return;
       case 'seats':
-        this.log(this.seatsLine());
+        say(this.log, this.seatsLines());
         return;
       case 'seat': {
         const role = (words[2] ?? '').toLowerCase();
@@ -315,7 +335,8 @@ export class MultiSeatSession {
         this.queue('resume');
         return;
       default:
-        this.log(help);
+        // help, and anything that is not a command, shows the commands.
+        this.help();
     }
   }
 
@@ -324,15 +345,15 @@ export class MultiSeatSession {
     this.controls.push({ command, label, attempts: 0, request: { op: 'control', requestId: randomUUID(), command, ...fields } });
   }
 
-  seatsLine() {
+  // A heading and a line for each seat: "Red: person (the Mayor)".
+  seatsLines() {
     const seats = this.view?.seats;
-    if (!seats?.length) return 'Buddy has not seen the seats yet.';
-    const shown = seats.map(seat => {
+    if (!seats?.length) return ['Buddy has not seen the seats yet.'];
+    return section('Seats', seats.map(seat => {
       const role = this.view.phase === 'seating' && this.assign[seat.colour] ? this.assign[seat.colour] : seat.controller;
       const who = role === 'buddy' ? 'Buddy' : role;
-      return `${seat.colour} ${who}${role !== 'empty' && seat.hero ? ` (${this.adapter.heroName(seat.hero)})` : ''}`;
-    });
-    return `Seats: ${shown.join(', ')}.`;
+      return `${seat.colour}: ${who}${role !== 'empty' && seat.hero ? ` (${this.adapter.heroName(seat.hero)})` : ''}`;
+    }));
   }
 
   async flushControls() {
@@ -366,7 +387,7 @@ export class MultiSeatSession {
     this.assignPending = false;
     if (reply.ok === false || reply.result === 'rejected') this.log(`The table turned down the seats${reasonText(reply)}.`);
     await this.poll();
-    this.log(this.seatsLine());
+    say(this.log, this.seatsLines());
   }
 
   async poll() {
@@ -537,7 +558,7 @@ export class MultiSeatSession {
     if (this.lost) return;
     if (view.phase === 'seating') {
       if (view.status !== 'tutorial') {
-        this.once(`seating:${view.matchId}`, this.adapter.seatingLine?.(view) ?? 'Horrified has not started yet. Choose the seats on the table or with seat <colour> <role>, then type start.');
+        this.once(`seating:${view.matchId}`, this.adapter.seatingLine?.(view) ?? seatingLines);
       }
       return;
     }

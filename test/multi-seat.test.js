@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chooseHorrifiedRules, defaultHorrifiedSettings, horrifiedAdapter, validateHorrifiedSeatView } from '../src/horrified.js';
-import { MultiSeatSession, parseMonsters, parseSeats } from '../src/multi-seat.js';
+import { MultiSeatSession, multiSeatCommands, parseMonsters, parseSeats } from '../src/multi-seat.js';
+import { blockAfter, hasBlankBefore, tooLong } from './console-lines.js';
 import { RealHorrified } from './real-horrified.mjs';
 
 // Protocol version 2 end to end against the real Horrified table agent (tts/horrified/agent-files.json) on the Lua
@@ -77,8 +78,14 @@ function personTurn(real, session, state) {
 test('three Buddy seats and one person play a whole game of Horrified against the real table agent', async () => {
   const { real, session, lines, records, seen, sent } = await setup({ assign: { Red: 'person', Yellow: 'buddy', Green: 'buddy', Blue: 'buddy' }, seed: 11 });
   await session.tick();
-  assert.ok(lines.includes('Horrified has not started yet. Choose the seats on the table or with seat <colour> <role>, then type start.'));
-  assert.ok(lines.includes('Seats: Red person (the Mayor), Yellow Buddy (the Archaeologist), Green Buddy (the Explorer), Blue Buddy (the Scientist), Purple empty, Pink empty, Orange empty.'), lines.join('\n'));
+  // The seating moment is short lines under a heading, with a blank line before each.
+  const seating = lines.indexOf('Horrified has not started yet.');
+  assert.ok(seating > 0 && lines[seating - 1] === '', lines.join('\n'));
+  assert.deepEqual(blockAfter(lines, 'Horrified has not started yet.'), ['Choose the seats on the table, or with seat <colour> <role>.', 'Type start when the seats are set.']);
+  assert.ok(hasBlankBefore(lines, lines.lastIndexOf('Seats')), lines.join('\n'));
+  assert.deepEqual(blockAfter(lines, 'Seats'), ['Red: person (the Mayor)', 'Yellow: Buddy (the Archaeologist)', 'Green: Buddy (the Explorer)', 'Blue: Buddy (the Scientist)',
+    'Purple: empty', 'Pink: empty', 'Orange: empty'], lines.join('\n'));
+  assert.deepEqual(tooLong(lines), []);
   session.command('start');
   const state = { moves: 0 };
   for (let i = 0; i < 4000 && real.public().phase !== 'finished'; i++) {
@@ -228,9 +235,11 @@ test('seats are chosen before the start, and takeover, release, done, learn and 
   await session.tick();
   session.command('seat Green buddy');
   await session.tick();
-  assert.ok(lines.includes('Seats: Red person (the Mayor), Yellow empty, Green Buddy (the Explorer), Blue Buddy (the Scientist), Purple empty, Pink empty, Orange empty.'), lines.join('\n'));
+  assert.deepEqual(blockAfter(lines, 'Seats'), ['Red: person (the Mayor)', 'Yellow: empty', 'Green: Buddy (the Explorer)', 'Blue: Buddy (the Scientist)',
+    'Purple: empty', 'Pink: empty', 'Orange: empty'], lines.join('\n'));
   session.command('seat Plaid buddy');
-  assert.match(lines.at(-1), /^Plaid is not a seat at this table\. Seats: /);
+  assert.ok(lines.includes('Plaid is not a seat at this table.'), lines.join('\n'));
+  assert.equal(blockAfter(lines, 'Seats').length, 7, 'the seats follow it');
   session.command('seat Green robot');
   assert.equal(lines.at(-1), 'Say person, buddy or empty, for example seat Blue buddy.');
   session.command('start');
@@ -257,8 +266,25 @@ test('seats are chosen before the start, and takeover, release, done, learn and 
   session.command('done');
   await session.tick();
   assert.match(lines.find(line => /^The table (accepted|turned down) done for Red/.test(line)), /done for Red/);
+  const before = lines.length;
+  session.command('help');
+  const helped = lines.slice(before);
   session.command('dance');
-  assert.equal(lines.at(-1), 'Commands: start, seats, seat <colour> <person|buddy|empty>, takeover <colour>, release <colour>, yes <colour>, no <colour>, ok <colour>, next, answer <colour> <number>, done, learn <item> <number>, pause, resume, status, memory, stop.');
+  assert.deepEqual(lines.slice(before + helped.length), helped, 'an unknown command shows the same help');
+});
+
+test('help lists every command in short grouped lines under a heading, after a blank line', async () => {
+  const { session, lines } = await setup({ assign: { Red: 'person', Blue: 'buddy' } });
+  await session.tick();
+  const before = lines.length;
+  session.command('help');
+  const shown = lines.slice(before);
+  assert.deepEqual(shown.slice(0, 2), ['', 'Commands']);
+  assert.ok(shown.slice(2).every(line => line.startsWith('  ')), shown.join('\n'));
+  assert.ok(shown.length >= 4, 'grouped, not one block of text');
+  assert.deepEqual(tooLong(shown), []);
+  for (const command of multiSeatCommands) assert.ok(shown.some(line => line.includes(command)), `help shows ${command}`);
+  assert.ok(!shown.some(line => /^Commands: /.test(line)), 'not a single Commands: paragraph');
 });
 
 test('Item numbers Buddy remembers go to the table with the next start, and any it could not use are reported', async () => {

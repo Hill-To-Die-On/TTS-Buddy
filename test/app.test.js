@@ -11,6 +11,7 @@ import { FakeFlammeRouge, tableHandler } from './fake-flamme-rouge.js';
 import { mockTts } from './mock-tts.js';
 import { readConnection } from '../src/brain.js';
 import { GB } from '../src/resources.js';
+import { blockAfter, tooLong } from './console-lines.js';
 
 async function until(predicate, what, timeoutMs = 8000) {
   const end = Date.now() + timeoutMs;
@@ -67,11 +68,22 @@ test('start-buddy --baseline races Flamme Rouge to the finish with the rules-bas
   clearInterval(human);
   stdin.write('status\n');
   await until(() => lines.some(line => /race finished/.test(line)), 'the status line');
+  stdin.write('help\n');
+  await until(() => lines.includes('Commands'), 'the help');
   stdin.write('stop\n');
   assert.equal(await run, 0);
 
   assert.equal(handler.state.installs, 1);
-  assert.match(lines.join('\n'), /Buddy joined Flamme Rouge \(deterministic, table agent fake-agent 1\)\. Commands: start, ready, reveal, pause, resume, status, memory, stop\./);
+  // The join is a short moment of its own: a blank line, the join line, and where to find the commands.
+  const joinAt = lines.indexOf('Buddy joined Flamme Rouge (deterministic, table agent fake-agent 1).');
+  assert.ok(joinAt > 0, lines.join('\n'));
+  assert.equal(lines[joinAt - 1], '');
+  assert.equal(lines[joinAt + 1], 'Type help for the commands.');
+  assert.ok(!lines.some(line => /Commands: /.test(line)), 'no paragraph of commands');
+  assert.equal(lines[lines.indexOf('Commands') - 1], '', 'a blank line before the commands');
+  assert.deepEqual(blockAfter(lines, 'Commands').slice(0, 2), ['Game: start, ready, reveal, status', 'Buddy: pause, resume, memory, stop']);
+  assert.deepEqual(tooLong(lines.slice(joinAt - 1, joinAt + 2)), []);
+  assert.deepEqual(tooLong(blockAfter(lines, 'Commands')), []);
   const records = readFileSync(historyFile, 'utf8').trim().split('\n').map(line => JSON.parse(line));
   assert.ok(records.length >= 2);
   assert.ok(records.every(entry => entry.game === 'flamme-rouge'));
@@ -132,10 +144,15 @@ test('Signal Run still runs its own loop unchanged after recognition', async t =
   }, { measure: async () => { measured++; } });
   await until(() => inspects.length >= 2, 'Signal Run inspections');
   stdin.write('dance\n');
-  await until(() => lines.includes('Commands: pause, resume, memory, stop'), 'the Signal Run help');
+  await until(() => lines.includes('Commands'), 'the Signal Run help');
+  assert.deepEqual(blockAfter(lines, 'Commands'), ['Buddy: pause, resume, memory, stop']);
+  stdin.write('help\n');
+  await until(() => lines.filter(line => line === 'Commands').length === 2, 'help typed by name');
   stdin.write('stop\n');
   assert.equal(await run, 0);
-  assert.ok(lines.includes('Buddy started (deterministic). Commands: pause, resume, memory, stop. Use the table controls for takeover.'));
+  const started = lines.indexOf('Buddy started (deterministic).');
+  assert.ok(started > 0 && lines[started - 1] === '', lines.join('\n'));
+  assert.deepEqual(lines.slice(started + 1, started + 3), ['Use the table controls for takeover.', 'Type help for the commands.']);
   assert.equal(scripts.length, 1, 'only the probe ran as Lua');
   assert.ok(inspects.every(message => message.type === 'inspect' && message.protocol === 1));
   assert.equal(measured, 0, 'the rules-based Buddy needs no graphics memory, so nothing is measured');

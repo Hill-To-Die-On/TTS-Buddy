@@ -12,6 +12,7 @@ import { imperialBrainLine, imperialPrivacyLine, rebelSeatProblem } from '../src
 import { Bridge } from '../src/bridge.js';
 import { loadCampaign } from '../src/ia-campaign.js';
 import { tableHandler } from './fake-flamme-rouge.js';
+import { blockAfter, hasBlankBefore, tooLong } from './console-lines.js';
 import { mockTts } from './mock-tts.js';
 import { RealImperialAssault } from './real-imperial-assault.mjs';
 
@@ -49,9 +50,10 @@ test('start-buddy plays Imperial Assault on version 2: Buddy as the Empire, peop
     selectPlayer: async () => assert.fail('the baseline needs no model'),
   });
   await until(() => lines.some(line => /^Buddy joined Imperial Assault/.test(line)), 'joining');
-  await until(() => lines.some(line => /^Seats: /.test(line)), 'the seats');
+  await until(() => lines.includes('Seats'), 'the seats');
   // The heroes named with --heroes go with the start, so the seats show the table's own choice until then.
-  assert.ok(lines.includes('Seats: Black Buddy, Blue person (Fenn Signis), Red person (Gaarkhan), Green empty, Purple empty.'), lines.filter(l => /^Seats/.test(l)).join('\n'));
+  assert.deepEqual(blockAfter(lines, 'Seats'), ['Black: Buddy', 'Blue: person (Fenn Signis)', 'Red: person (Gaarkhan)', 'Green: empty', 'Purple: empty'], lines.join('\n'));
+  assert.ok(hasBlankBefore(lines, lines.lastIndexOf('Seats')));
   stdin.write('start\n');
   await until(() => lines.includes('The table accepted start.'), 'the start');
   const pub = real.public();
@@ -75,9 +77,22 @@ test('start-buddy plays Imperial Assault on version 2: Buddy as the Empire, peop
   assert.equal(real.public().state.objects.find(o => o.id === 'terminal-1').destroyed, true);
   stdin.write('fact nonsense\n');
   await until(() => lines.some(line => /^Say fact destroyed/.test(line)), 'the fact help');
+  stdin.write('help\n');
+  await until(() => lines.includes('Commands'), 'the help');
   stdin.write('stop\n');
   assert.equal(await run, 0);
-  assert.match(lines.find(line => /^Buddy joined Imperial Assault/.test(line)), /table agent imperial-assault-agent\/2.*Black is Buddy, the Empire and games master, using Buddy's Imperial player/);
+  // The join is its own short moment: the join line first, then what Buddy plays, then where the commands are.
+  const joined = lines.findIndex(line => /^Buddy joined Imperial Assault/.test(line));
+  assert.equal(lines[joined], 'Buddy joined Imperial Assault (table agent imperial-assault-agent/2).');
+  assert.equal(lines[joined - 1], '', 'a blank line before the join');
+  assert.equal(lines[joined + 1], "  Black is Buddy, the Empire and games master, using Buddy's Imperial player.");
+  assert.equal(lines[joined + 2], 'Type help for the commands.');
+  assert.deepEqual(tooLong(lines.slice(joined, joined + 3)), [], 'no line of the join is a block of text');
+  assert.deepEqual(tooLong(blockAfter(lines, 'Commands')), []);
+  const helpAt = lines.lastIndexOf('Commands');
+  assert.ok(helpAt > 0, 'help was typed');
+  assert.ok(blockAfter(lines, 'Commands').some(line => /^Imperial Assault: fact <destroyed\|doorOpened> <id>, continue$/.test(line)), blockAfter(lines, 'Commands').join('\n'));
+  assert.ok(blockAfter(lines, 'Commands').some(line => /^Table chat: /.test(line)));
   for (const line of lines) assert.ok(!/E-Web|reserve/.test(line) || /reserves arrive|deploys/.test(line), `the Buddy window gives away a secret: ${line}`);
 });
 
@@ -104,7 +119,7 @@ test('start-buddy --campaign starts a play group\'s campaign, and refuses a name
     brainPort: 0, brainFile: join(home, 'brain.json'), selectPlayer: async () => assert.fail('the baseline needs no model'),
   });
   await until(() => said.includes('Buddy will begin a new Core campaign for friday when you type start.'), 'the campaign line');
-  await until(() => said.some(line => /^Seats: /.test(line)), 'the seats');
+  await until(() => said.includes('Seats'), 'the seats');
   stdin.write('start\n');
   await until(() => said.includes('The table accepted start.'), 'the start');
   assert.equal(real.public().campaign.group, 'friday');
@@ -139,7 +154,7 @@ test('start-buddy --assistant at Imperial Assault keeps the assistant\'s reasons
   assert.ok(lines.includes(imperialBrainLine({ url, file: brainFile })), lines.join('\n'));
   assert.ok(lines.includes(imperialPrivacyLine), 'the Imperial Assault privacy line');
   assert.ok(!lines.includes(assistantPrivacyLine), 'not the usual one');
-  await until(() => lines.some(line => /^Seats: /.test(line)), 'the seats');
+  await until(() => lines.includes('Seats'), 'the seats');
   stdin.write('start\n');
   await until(() => lines.includes('The table accepted start.'), 'the start');
   // A mission choice for the Empire, put to the assistant; it answers with a reason that gives a secret away.

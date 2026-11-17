@@ -79,6 +79,7 @@ Built 2026-11-13, tested offline only ([table chat](../../docs/table-chat.md)). 
 - The chat is read at most once a second with nothing to send. An unknown-op answer, or three failures in a row, turns chat off for the game (found 2026-11-13: polling a fake table every 5 ms tick ran Windows out of loopback ports).
 - Limits: one reply per person every 4 seconds, 6 lines a minute per table, replies at most 200 characters and two sentences, dropped after 30 seconds or when the round or turn changes (replies about a move on any revision change). Taunts at most one every 4 minutes and one a round, from fixed lists, only on public moments.
 - Settings: `--chat on|quiet|off` and `--no-taunts` at start-up; `chat on|quiet|off`, `chat <colour> on|quiet|off` and `taunts on|off` in the Buddy window; `buddy quiet`, `buddy chat on|off|quiet` and `buddy taunts on|off` in the table chat. Default on, and quiet in a guided game or tutorial.
+- Buddy window layout (src/console-format.js): short lines under plain headings (`Seats`, `Commands`), a blank line before each moment, and the real console wraps anything longer than 100 characters at word boundaries, never inside a URL, a path or a typed command. Joining a game says `Type help for the commands.`; `help` (or any unknown command) lists the commands in groups, with the table chat's when chat is on. Seats are one line each (`Red: person (the Mayor)`).
 
 ## Tutorial Mode
 

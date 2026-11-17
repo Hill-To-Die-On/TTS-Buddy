@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assistantPlayer, assistantPrivacyLine } from '../src/assistant.js';
-import { FlammeRougeSession } from '../src/fr-session.js';
+import { FlammeRougeSession, flammeRougeCommandGroups } from '../src/fr-session.js';
 import { Session } from '../src/session.js';
 
 // The desktop assistant behind the same pick seam a local model uses (docs/desktop-assistants.md).
@@ -52,5 +52,5 @@ test('baseline hands a Flamme Rouge game to the rules-based player only when an 
 
   const plain = new FlammeRougeSession(client, rules, { log: line => lines.push(line) });
   plain.command('baseline');
-  assert.match(lines.at(-1), /^Commands: start, ready, reveal, pause, resume, status, memory, stop\.$/);
+  assert.deepEqual(lines.slice(-2 - flammeRougeCommandGroups.length, -flammeRougeCommandGroups.length), ['', 'Commands'], 'an unknown command shows the commands');
 });
