@@ -179,6 +179,17 @@ for _,id in ipairs(imperialIds()) do
 end
 print('Imperial Assault mod figures next mission tests passed')
 
+-- A Buddy restarted mid-campaign doesn't remember the last mission's map, but the table shows it: cleared all the same.
+setUp({})
+for _=1,15 do call{op='public'} end
+st().modMapOut = nil
+W.make{type='Deck', nickname='Side mission deck', description='Buddy: side mission deck', pos={x=62.5, y=1, z=-12.2},
+  rot={x=0, y=0, z=180}, cards={811, 812}, cardNames={'A Simple Task', 'Viper\'s Den'}}
+assert(A.beginMission(st(), Workshop.tts(), 'a-simple-task', 2))
+eq(W.clears, 1, 'what the mod laid out for a mission is still on the table, so Clear Map runs first')
+assert(said('Buddy cleared the last mission from the table with the mod\'s Clear Map'), chat())
+print('Imperial Assault mod figures restart tests passed')
+
 -- A mission whose card can't be found says so, and Buddy draws its own grid.
 setUp({})
 for _=1,15 do call{op='public'} end

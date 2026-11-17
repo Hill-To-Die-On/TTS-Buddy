@@ -170,7 +170,15 @@ function M.waiting(st) return st.mapLoad~=nil and not st.mapLoad.done end
 -- each hero's figure back on its sheet, unwounded. Buddy's own pieces are gone by then (IATable.clear).
 function M.clearPrevious(st, T)
   local was = st.modMapOut
-  if not was then return false end
+  if not was then
+    -- A Buddy restarted mid-campaign doesn't remember the last map, but the table shows what the mod laid out for a
+    -- mission: one look over the table, with the mod's setup on it, at a mission's start.
+    if not (st.setupSnap and st.setupSnap.phase~='none') then return false end
+    for _,obj in ipairs(T.objects()) do
+      if obj.getDescription()=='Current Map' then was = 'the last mission'; break end
+    end
+    if not was then return false end
+  end
   st.modMapOut = nil
   local ok = IATable.callMod('clearmap')
   if st.setupCache then st.setupCache.force = true end
