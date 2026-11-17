@@ -16,6 +16,8 @@ Tick the box and move the line to Resolved once it is settled.
 
 ## Open
 
+- [ ] 2026-11-17: does the mod's 3D Aftermath match the Campaign Guide? `docs/imperial-assault.md`, `docs/imperial-assault-campaign.md`, `docs/notes/imperial-assault-live-load.md`, `profile.lua`, `agent/table.lua` and `maps/aftermath-placement.lua` say it doesn't, so Buddy draws its own grid. `docs/notes/imperial-assault-mod-features.md` (a read-only audit of the mod's scripts) says it does. Model GUID `3f7997` is shared by Aftermath in the Core bag and Siege on Geonosis in the Lothal bag, and the earlier check read Siege on Geonosis. All 30 Core maps fit their grids. Not settled yet: a live load of Aftermath's map is needed to confirm before the docs and placement data change (ia-agent). Found by the mod-features audit (Claude Code).
+
 
 
 ## Resolved
