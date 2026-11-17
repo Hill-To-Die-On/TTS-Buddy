@@ -30,12 +30,14 @@
 --   templates(situation) -> per ending: rush (the chain alone) and enable (with the enablers first); the Empire's hold,
 --                      screen (hold with guards on what the Rebels need) and focus (wound every hero); jobs from the
 --                      mission's rules when a side knows no ending it can work on.
---   steer              a stub for S4: returns 0.
+--   steer(intent, option, score) -> IASituation.steer(intent, option): the floor's intent term (S4, see below).
 --   observe(fact)      keeps a public fact (kind, by, target, round, amount...) for the opponent model (S6); a fact
 --                      with a hidden, reserved, events or hand field is refused. adapter.facts() lists them.
 --   explain(plan, situation) -> {unknown=} what the plan isn't counting (unmodelled abilities, guessed links).
 -- IASituation.imperialView(match) -> the Imperial planner's view, built from IAView.of(match, 'imperial') and copies.
 -- IASituation.DEFAULTS, IASituation.settings(t): the named weights, merged and checked as StrategyCore.settings does.
+-- IASituation.steer(intent, option, settings) -> the floor's term for one option under a seat's copy of an intent (S4;
+--   pure, so a Rebel seat scores its options from rv.team alone).
 -- Each side's IAEval work is done in a memo of its own ('plan-rebel', 'plan-imperial'); the caller's is put back.
 IASituation = IASituation or {}
 local S = IASituation
@@ -52,6 +54,12 @@ S.DEFAULTS = {
   rangedReach = 4,      -- spaces a ranged figure works from, for travel
   threatReach = 5,      -- spaces beyond its speed an opposing ranged figure threatens
   jobs = 8,             -- most targets one counted ending lists
+  -- The floor's intent terms (S4, IASituation.steer), in the floor's own points, times the intent's weight:
+  steerMove = 3,        -- each space nearer a working intent's place (less the reach the work needs)
+  steerWork = 30,       -- the interaction that works the intent's objective (a terminal, a door, a token)
+  steerAttack = 20,     -- each point of damage expected on the intent's target (an object, or a figure it hunts)
+  steerScreen = 2,      -- each space a screen stands beyond 2 from the piece it screens
+  steerGuard = 4,       -- attacking a figure that threatens the piece it screens
 }
 function S.settings(t)
   local out = {}
@@ -198,17 +206,29 @@ local function reach(ctx)
   ctx.startRegions = start
 end
 
--- The door to pass last on the way to these squares, or nil when they can be walked to now (or never).
-local function gateOf(ctx, squares)
+-- The door to pass last on the way to these squares, or nil when they can be walked to now (or never). A way through
+-- door except (the door the thing at these squares opens) is taken only when there is no other: a terminal beside the
+-- door it opens is worked from the near side (A Simple Task's hangar terminal), never behind its own door.
+local function gateOf(ctx, squares, except)
   local rs = regionsOf(ctx, squares)
-  local best = nil
+  local best, fallback = nil, nil
   for _,r in ipairs(rs) do if has(ctx.startRegions, r) then return nil end end
   for _,r in ipairs(rs) do
     if ctx.reached[r] then
-      local n, rr = 0, r
-      while ctx.via[rr] do n = n+1; rr = ctx.via[rr].from end
-      if not best or n<best.n then best = {n=n, door=ctx.via[r].door} end
+      local n, rr, uses = 0, r, false
+      while ctx.via[rr] do
+        if except and ctx.via[rr].door==except then uses = true end
+        n = n+1; rr = ctx.via[rr].from
+      end
+      local cand = {n=n, door=ctx.via[r].door}
+      if uses then
+        if not fallback or n<fallback.n then fallback = cand end
+      elseif not best or n<best.n then best = cand end
     end
+  end
+  if not best and fallback then
+    if fallback.door==except then return nil, false end
+    best = fallback
   end
   return best and best.door or nil, #rs>0 and best==nil
 end
@@ -407,10 +427,10 @@ local doorNode, gated, jobNodes, allNode, carrierNode = nil, nil, nil, nil, nil
 -- A node at a place behind closed doors needs the last door on the way; each door needs the one before it.
 function gated(ctx, o)
   if not o.place or #o.place==0 then return o end
-  local door, never = gateOf(ctx, o.place)
+  local door, never = gateOf(ctx, o.place, o.opens)
   if door and door~=o.target then
     local d = doorNode(ctx, door)
-    if d then addOnce(o.needs, d.id) end
+    if d and d.id~=o.id then addOnce(o.needs, d.id) end -- a step never needs itself
   elseif never and not o.impossible then
     o.impossible, o.why = true, 'cannot be walked to'
   end
@@ -669,6 +689,24 @@ function carrierNode(ctx, token)
     if r.kind=='carry' and has(list(r.tokens), token) and not pool then pool = list(r.tokens) end
   end
   pool = pool or {token}
+  -- Secret face-down tokens go by neutral names in the Rebel view ('hidden-1' ...; IAView.rebel, opts.hidden), and a
+  -- rule naming tokens the view doesn't show (the keycard, or 'hidden' where a lock named its carrier) means one of
+  -- them, so every secret token stands for it, each as likely as the next (as player/rebel.lua reads it).
+  local secret = {}
+  for tid in pairs(s.tokens or {}) do if type(tid)=='string' and tid:match('^hidden%-%d+$') then secret[#secret+1] = tid end end
+  table.sort(secret)
+  local board = {}
+  if #secret>0 then
+    local unseen = true
+    for _,t in ipairs(pool) do if (s.tokens or {})[t] and not t:match('^hidden%-%d+$') then unseen = false end end
+    if unseen then
+      pool = secret
+      for _,tid in ipairs(secret) do
+        local t = s.tokens[tid]
+        if t.active~=false and t.x then board[#board+1] = {t.x, t.y} end
+      end
+    end
+  end
   local holders, place = {}, {}
   for _,fid in ipairs(s.order or {}) do
     local f = s.figures[fid]
@@ -678,7 +716,8 @@ function carrierNode(ctx, token)
       if holds and f.side~=ctx.side then holders[#holders+1] = fid; for _,sq in ipairs(T.squaresOf(f)) do place[#place+1] = sq end end
     end
   end
-  if #holders==0 then return nil end
+  for _,sq in ipairs(board) do place[#place+1] = sq end
+  if #holders==0 and #board==0 then return nil end
   local o = add(ctx, {id='take:'..token, kind='take', target=token, name='take '..token, place=place, holders=holders,
     odds=1/#pool, by=ctx.side})
   return gated(ctx, o)
@@ -733,10 +772,16 @@ local function escapeNode(ctx, who, label, count)
     end
     -- already carried by one of the side's figures: nothing to take
     local carried = false
+    local carriers = {}
     for _,fid in ipairs(s.order or {}) do
       local f = s.figures[fid]
-      if f.alive and f.side==side and f.carrying then for _,t in ipairs(list(rule.carrying)) do if f.carrying[t] then carried = true end end end
+      if f.alive and f.side==side and f.carrying then
+        for _,t in ipairs(list(rule.carrying)) do if f.carrying[t] then carried = true; addOnce(carriers, fid) end end
+      end
     end
+    -- (S4) the one who carries it is the one who leaves: only a carrier escapes, and before anyone carries it a piece's
+    -- way out goes by the token (rate's travel), so nobody waits at the exit empty-handed
+    if carried then o.carriers = carriers else o.takes = takes end
     if not carried then for _,id in ipairs(takes) do addOnce(o.needs, id) end
       if #takes==0 then o.impossible, o.why = true, 'nothing to carry out is on the board' end
     end
@@ -999,6 +1044,7 @@ local function figureRate(ctx, f, o)
     if o.by and not fits(o.by, f, side) then return 0 end
     return 1
   elseif k=='escape' then
+    if o.carriers and not has(o.carriers, f.id) then return 0 end
     if o.who and not fits(o.who, f, side) then return 0 end
     if o.by and not fits(o.by, f, side) then return 0 end
     return 1/math.max(1, o.count or 1)
@@ -1049,6 +1095,13 @@ local function pieceRate(ctx, p, o, from)
       elseif fromObj and fromObj.place and #fromObj.place>0 then
         local d = distTo(ctx, o)
         for _,sq in ipairs(fromObj.place) do local v = d[key(sq[1], sq[2])] if v and (not spaces or v<spaces) then spaces = v end end
+      elseif o.kind=='escape' and o.takes and ctx.obj[o.takes[1]] and (ctx.obj[o.takes[1]].place or {})[1] then
+        -- nobody carries what it needs yet: the way out goes by the token
+        local tk = ctx.obj[o.takes[1]]
+        local a = spacesTo(ctx, tk, f)
+        local d, b = distTo(ctx, o), nil
+        for _,sq in ipairs(tk.place) do local v = d[key(sq[1], sq[2])] if v and (not b or v<b) then b = v end end
+        if a and b then spaces = a+b end
       else spaces = spacesTo(ctx, o, f) end
       if spaces then
         local speed = math.max(1, T.stat(f, 'speed') or 4)
@@ -1344,8 +1397,42 @@ local function read(view, side, set)
   return ctx
 end
 
+-- The floor's intent terms (S4) ---------------------------------------------------------------------------------------
+-- S.steer(intent, option, settings) -> the points the floor adds to one option for one piece's intent. Pure: the intent
+-- is a seat's copy (IARebelPlan.team: task, weight, object, place, figures) and the option a description the floor
+-- builds from what it already computes, so it needs no planner state:
+--   {type='place', spaces=n}   standing at a square n spaces (walking) from the intent's place, less the work's reach;
+--                              for a screen, n spaces from the piece it screens
+--   {type='interact', target=} an interaction with that target (a terminal, door, token or figure id)
+--   {type='attack', target=, ev=, threatens=}  an attack expecting ev damage; threatens: the target could attack the
+--                              piece this one screens
+-- Working (work, enable): nearer the place, working the objective, damage on its target. A screen (screen, escort):
+-- near the screened piece, hitting what threatens it. A hunt: damage on its figures. Reserve and unknown tasks: 0.
+function S.steer(intent, option, set)
+  set = set or S.DEFAULTS
+  if type(intent)~='table' or type(option)~='table' then return 0 end
+  local w = tonumber(intent.weight) or 0
+  if w<=0 then return 0 end
+  local task, kind = intent.task, option.type
+  if task=='work' or task=='enable' or task=='hunt' then
+    if kind=='place' then
+      if task=='hunt' or type(option.spaces)~='number' then return 0 end
+      return -w*set.steerMove*math.max(0, option.spaces)
+    elseif kind=='interact' then
+      if option.target~=nil and option.target==intent.object and task~='hunt' then return w*set.steerWork end
+    elseif kind=='attack' then
+      local hit = option.target~=nil and (option.target==intent.object or has(intent.figures, option.target))
+      if hit then return w*set.steerAttack*math.max(0, tonumber(option.ev) or 0) end
+    end
+  elseif task=='screen' or task=='escort' then
+    if kind=='place' and type(option.spaces)=='number' then return -w*set.steerScreen*math.max(0, option.spaces-2) end
+    if kind=='attack' and option.threatens then return w*set.steerGuard*math.min(1, math.max(0, tonumber(option.ev) or 1)) end
+  end
+  return 0
+end
+
 -- The adapter ---------------------------------------------------------------------------------------------------------
-local PUBLIC_FACT = {kind=true, by=true, target=true, round=true, amount=true, damage=true, figure=true, group=true,
+local PUBLIC_FACT ={kind=true, by=true, target=true, round=true, amount=true, damage=true, figure=true, group=true,
   side=true, at=true, to=true, from=true, result=true, card=true, door=true, token=true, strain=true}
 
 function S.adapter(side, settings)
@@ -1392,8 +1479,8 @@ function S.adapter(side, settings)
     return share, risk
   end
   a.templates = function(sit) local ctx = last.ctx return ctx and ctx.templates or {} end
-  -- S4 writes the floor's intent terms; until then a plan changes no score.
-  a.steer = function(intent, option, score) return 0 end
+  -- The floor's intent term for one option (S.steer, below).
+  a.steer = function(intent, option, score) return S.steer(intent, option, set) end
   a.observe = function(fact)
     if type(fact)~='table' or type(fact.kind)~='string' then return false end
     local copy = {}

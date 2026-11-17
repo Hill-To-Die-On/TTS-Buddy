@@ -73,6 +73,9 @@ S.DEFAULTS = {
   chanceSlope = 1.5,   -- how sharply the chance to finish rises with each spare round (a logistic curve)
   chanceShift = 0.5,   -- rounds added to the margin first, so a plan that just fits is better than even
   tempo = 0.5,         -- each round to spare when the goal is done, times the chance of doing it
+  stepTempo = 0,       -- the same for every other step worth something (0: only the goal's spare rounds count)
+  partial = 0,         -- each share of a step worth something done by the clock but not finished, times its value
+                       -- (0: only finished steps count; S4's IA plans use it so a door that can't fall still draws work)
   risk = 1,            -- each point of expected loss the adapter reports, per round a piece is exposed
   intent = 1,          -- the weight of a working piece's intent for the floor
   supportIntent = 0.5, -- the weight of a support task's intent
@@ -268,10 +271,12 @@ end
 -- When each step finishes, in rounds from now (nil if not within the horizon): pieces work their step once they get
 -- there and its needs are done; a step's rate is the sum of its pieces' rates, raised by enablers done in the plan;
 -- when a step is done its pieces move on to the first unfinished step that can be worked (else the first unfinished).
-local function simulate(sit, ev, assign, set)
+-- With stop (rounds from now), it also gives each step's remaining work at that time (remAt).
+local function simulate(sit, ev, assign, set, stop)
   local steps, pieces, work = ev.steps, sit.pieces, ev.work
   local n, np, horizon = #ev.steps, #sit.pieces, set.horizon
   local rem, doneAt, ready, rateNow, at, arrive = {}, {}, {}, {}, {}, {}
+  local remAt = nil
   for i=1,n do rem[i] = steps[i].remaining; ready[i] = #steps[i].needs==0 end
   for pi=1,np do
     local s = assign[pi]
@@ -295,6 +300,10 @@ local function simulate(sit, ev, assign, set)
       rateNow[i] = r
     end
     for pi=1,np do if at[pi] and arrive[pi]>t+DONE and arrive[pi]-t<dt then dt = arrive[pi]-t end end
+    if stop and not remAt and (dt==INF or t+dt>=stop) and t<stop then
+      remAt = {}
+      for i=1,n do remAt[i] = math.max(0, rem[i]-rateNow[i]*(stop-t)) end
+    end
     if dt==INF or t+dt>horizon then break end
     t = t+dt
     local finished = false
@@ -336,7 +345,8 @@ local function simulate(sit, ev, assign, set)
       end
     end
   end
-  return doneAt
+  if stop and not remAt then remAt = {} for i=1,n do remAt[i] = math.max(0, rem[i]) end end
+  return doneAt, remAt
 end
 
 -- Score = value times chance to finish, for every step worth something, + tempo (rounds to spare on the goal, times
@@ -344,13 +354,21 @@ end
 -- until the goal is done or the clock runs out). Kills have no term of their own: they count through the adapter's
 -- rates and risks.
 local function evaluate(sit, ev, assign, set)
-  local doneAt = simulate(sit, ev, assign, set)
+  local doneAt, remAt = simulate(sit, ev, assign, set, set.partial>0 and leftOf(sit, set) or nil)
   local score, finishes = 0, {}
   for i,st in ipairs(ev.steps) do
     local f = doneAt[i] or INF
     finishes[i] = f
     local v = num(st.obj.value, 0)
-    if v~=0 and f<INF then score = score+v*chance(set, leftFor(sit, set, st.obj)-f) end
+    if v~=0 and f<INF then
+      local l = leftFor(sit, set, st.obj)
+      local c = chance(set, l-f)
+      score = score+v*c
+      if i~=ev.goal and set.stepTempo>0 and l>f then score = score+set.stepTempo*(l-f)*c end
+    end
+    if v~=0 and remAt and (f==INF or f>leftFor(sit, set, st.obj)) then
+      score = score+set.partial*v*math.max(0, st.remaining-remAt[i])
+    end
   end
   local goal = ev.steps[ev.goal]
   local finish = finishes[ev.goal]

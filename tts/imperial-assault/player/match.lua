@@ -5,7 +5,7 @@
 --
 -- IAMatch.new{mission=, heroes={'fenn', ...}, activations=, seed=, random=, settings=, rebelSettings=, rebels=, ask=,
 --   accept=, check=, threatLevel=, heroCards={hero={card, ...}}, imperialCards={...}, attachments={[card]=unitId},
---   partyRewards=false, open={unit...}}
+--   partyRewards=false, open={unit...}, plan=, planSettings=, imperialPlan=, imperialPlanSettings=}
 --   Sets the mission up through IARunner.new and answers the setup's decisions (open groups, optional deployment,
 --   where heroes start, Heroic's token). rebels, if given, splits the heroes between Rebel players: {{id=,
 --   kind='buddy'|'person'|'script', heroes={...}, choose=fn}, ...}. 'buddy' is the Rebel Buddy (IARebel, a teammate who
@@ -19,6 +19,15 @@
 --   the mission is over.
 -- IAMatch.play(m)       -> plays to the end: {winner=, ending=, rounds=, choices=, time=, slowest=, questions=, ...}
 -- IAMatch.notify(m, f)  -> a fact reported as the host would (IARunner.fact).
+-- Team plans (strategy phase S4, docs/strategy.md section 3): plan=true gives the Rebels a planner
+--   (IARebelPlan.new(planSettings)), m.plans.rebel, whose plan each Rebel player's view carries as rv.team (the Rebel
+--   Buddies steer by it; the scripted person ignores it); imperialPlan=true gives the Empire one, m.plans.imperial,
+--   whose plan reaches the Imperial view as view.hidden.plan (steering nothing until S5). Each planner is fed only its
+--   own side's view (IAMatch.planView) and keeps its own state and IAEval memo; m.planTimes lists the Rebel planner's
+--   seconds per planning decision. Both off by default. Needs the strategy files loaded (IARebelPlan, IASituation).
+-- IAMatch.planView(m, side) -> the view a side's planner reads: IAView.rebel of the side (no seat's own or partners,
+--   no legal list), or IASituation.imperialView(m).
+-- IAMatch.plan(m, side) -> brings that side's plan up to date (IARebelPlan.update), if it has a planner.
 --
 -- The match is the runner itself (m.s, m.tracker, m.objects, m.activePoints, m.reserve, m.secret, m.hand()), with the
 -- players and statistics added, so the players' views read it as they read the live table.
@@ -66,6 +75,13 @@ function M.new(o)
     st.byController[ctrl.id] = {kind=ctrl.kind, heroes=ctrl.heroes, choices=0, proposals=0, accepted=0, waits=0}
   end
   m.nextController = 1
+  -- One planner per side, each with its own state (none unless asked).
+  m.plans = {}
+  m.planTimes = {}
+  if o.plan then m.plans.rebel = IARebelPlan.new(o.planSettings and assert(IARebelPlan.settings(o.planSettings)) or nil) end
+  if o.imperialPlan then
+    m.plans.imperial = IARebelPlan.planner('imperial', o.imperialPlanSettings and assert(IARebelPlan.settings(o.imperialPlanSettings)) or nil)
+  end
   -- The setup's decisions, answered by the players.
   for _=1,100 do
     if not R.decision(m) or m.over then break end
@@ -79,6 +95,20 @@ function M.legal(m) return R.legal(m) end
 function M.view(m, side)
   m.currentLegal = nil
   return IAView.of(m, side)
+end
+
+function M.planView(m, side)
+  if side=='imperial' then return IASituation.imperialView(m) end
+  return IAView.rebel(m.s, m.tracker, {revealed=m.revealed, done=m.done, doneBy=m.doneBy, hidden=m.hidden, legal={}})
+end
+
+function M.plan(m, side)
+  local p = m.plans and m.plans[side]
+  if not p then return nil end
+  local n = #p.times
+  local plan = IARebelPlan.update(p, M.planView(m, side))
+  if side=='rebel' and #p.times>n then m.planTimes[#m.planTimes+1] = p.times[#p.times] end
+  return plan
 end
 
 -- A runner ask the players' question builders don't know, as a list of choices: squares (where a hero starts, where
@@ -207,7 +237,8 @@ end
 -- players. Built from the state and the tracker only, never from the Empire's reserves, hand or secrets.
 local function rebelView(m, ctrl, legal, extra)
   local opts = {legal=legal, own={}, partners={}, script=ctrl.kind~='buddy', declined={}, revealed=m.revealed,
-    secret=m.secret.rebel, done=m.done, doneBy=m.doneBy, hidden=m.hidden, hints=m.useHints and M.hints(m) or nil}
+    secret=m.secret.rebel, done=m.done, doneBy=m.doneBy, hidden=m.hidden, hints=m.useHints and M.hints(m) or nil,
+    team=m.plans and m.plans.rebel and IARebelPlan.team(m.plans.rebel) or nil}
   for _,h in ipairs(ctrl.heroes) do opts.own[#opts.own+1] = h end
   for _,h in ipairs(m.heroes) do if m.controllerOf[h]~=ctrl then opts.partners[#opts.partners+1] = h end end
   -- allies the Rebels control are played by the first Rebel player
@@ -259,6 +290,7 @@ end
 -- offered its own heroes, and the Rebel Buddy may wait for the other player to go first. Allies go to the first player.
 function M.rebelChoice(m, legal)
   local s = m.s
+  M.plan(m, 'rebel')
   if #m.rebels==1 then return askRebel(m, m.rebels[1], legal) end
   local hero = IARebel.concerns(s)
   if hero and not m.controllerOf[hero] then return askRebel(m, m.rebels[1], legal) end
@@ -302,7 +334,10 @@ function M.step(m)
   local t0 = clock()
   local c = nil
   if side=='rebel' then c = M.rebelChoice(m, legal)
-  else c = m.players[side](s, m.tracker, IAView.of(m, side)) end
+  else
+    M.plan(m, side)
+    c = m.players[side](s, m.tracker, IAView.of(m, side))
+  end
   local dt = clock()-t0
   m.currentLegal = nil
   m.stats.choices[side] = m.stats.choices[side]+1
