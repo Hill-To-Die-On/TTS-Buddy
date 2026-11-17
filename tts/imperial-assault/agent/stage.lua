@@ -97,6 +97,7 @@ function S.choices(cs)
       elseif ch.kind=='buy' then x.label = 'Buy '..cardName(ch.card)..' for '..heroName(ch.hero)..' ('..ch.cost..' credits)'
       elseif ch.kind=='sell' then x.label = heroName(ch.hero)..' sells '..cardName(ch.card)..' for '..ch.credits..' credits'
       elseif ch.kind=='luck' then x.label, x.shared = 'Draw one more Item from tier '..ch.tier, true
+      elseif r.upgrade and r.upgrade.phase=='class' then x.label, x.shared = 'Done with the class cards: on to the Items', true
       else x.label, x.shared = 'Done with the Rebel upgrades', true end
     end
     out[#out+1] = x
@@ -147,9 +148,12 @@ end
 
 -- What everyone may see of the record (IACampaign.rebelView), and a line about where it stands.
 function S.publicRecord(cs) return IACampaign.rebelView(cs.record) end
+-- Where the campaign stands, in words for the table (the record's step ids are not).
+local STEPS = {rebelUpgrade='the Rebel upgrades', imperialUpgrade='the Imperial upgrades', mission='choosing the next mission',
+  playing='the mission', finished='the end of the campaign'}
 function S.summary(cs)
   local r = cs.record
   local stage = campaign().stages[r.stage]
   return 'Campaign stage '..r.stage..' of '..#campaign().stages..(stage and stage.kind and (' ('..stage.kind..')') or '')..': '..
-    r.credits..' credits, '..r.influence..' influence. Now: '..tostring(r.step)..'.'
+    r.credits..' credits, '..r.influence..' influence. Now: '..(STEPS[r.step] or tostring(r.step))..'.'
 end

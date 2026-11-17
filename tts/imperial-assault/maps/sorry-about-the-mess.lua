@@ -12,7 +12,7 @@
 -- Cross-checked on 12 November 2026: the file drawn over the scan, and the darkness across every internal edge measured
 -- (a straight seam reads like the board edge, a jigsaw seam or open floor lighter). It agreed square by square.
 --
--- North is the top of the guide's map. The mod's own model of this mission has not been lined up: see alignment.
+-- North is the top of the guide's map. The mod's own model of it fits this grid offline: see alignment.
 local function block(x1, y1, x2, y2, skip)
   local out = {}
   for y=y1,y2 do for x=x1,x2 do if not (skip and skip[x..','..y]) then out[#out+1] = x..','..y end end end
@@ -65,7 +65,7 @@ IAMap.define{
   -- 14,10); 10B the south-west yard (label at 4,10). The others (03B, 32B, 36B, 39B) are the back room, the street and
   -- the joins; their exact squares were not needed.
   table = nil,
-  alignment = 'Not lined up with the mod\'s 3D table: no placement file for this mission yet. Line it up from a live load, by reading where the loaded map\'s door, crates and points sit on the table.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x -2.41, z 2.29, square 4.350, turn 0, 4 of 4 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's door, crates and points sit.",
 }
 -- Unsure: whether the cantina's light rail between rows 4 and 5 (columns 12 to 15) is a wall (read as decoration, no
 -- dark line); whether the cantina's west side at rows 4 and 5 is open to the back room (read as open, light seams);

@@ -10,8 +10,8 @@
 -- (a straight seam reads like the board edge, a jigsaw seam or open floor lighter). It found one straight seam the
 -- first reading had left open (8,6 and 9,6 S); everything else agreed.
 --
--- North is the top of the guide's map. The mod's own Indebted table has not been lined up with this grid: see
--- alignment below.
+-- North is the top of the guide's map. The mod's own Indebted model fits this grid offline, to be confirmed
+-- live: see alignment below.
 IAMap.define{
   id = 'indebted', name = 'Indebted', mission = 'indebted',
   trust = 'drafted', sure = 'high',
@@ -68,5 +68,5 @@ IAMap.define{
   tiles = {'01A', '04A', '06A', '18A', '22A', '23A', '28A', '33A', '36A', '36A', '39A', '39A', '39A'}, -- as the guide lists them
   -- Only 33A (the Cell) is named on the page; the small labels on the other tiles are not read.
   table = nil,
-  alignment = 'Not lined up with the mod\'s Indebted table. Line it up from a live load: read where the loaded map\'s cell door, terminals and pulse cannons sit on the table.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x -5.42, z 1.36, square 4.050, turn 0, 7 of 7 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's cell door, terminals and pulse cannons sit.",
 }

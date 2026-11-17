@@ -13,7 +13,7 @@
 -- Cross-checked on 12 November 2026: the file drawn over the scan, and the darkness across every internal edge measured
 -- (a straight seam reads like the board edge, a jigsaw seam or open floor lighter). It agreed square by square.
 --
--- North is the top of the guide's map. The mod's own model of this mission has not been lined up: see alignment.
+-- North is the top of the guide's map. The mod's own model of it fits this grid offline: see alignment.
 local function block(x1, y1, x2, y2, skip)
   local out = {}
   for y=y1,y2 do for x=x1,x2 do if not (skip and skip[x..','..y]) then out[#out+1] = x..','..y end end end
@@ -82,7 +82,7 @@ IAMap.define{
   -- east yard (label at 13,6); 07B the west yard (label at 1,5); 11B the south-west (label at 1,9); 01B the Garage. The
   -- others (02B, 06B, 10B) are the north-east yard and the south yard; their exact squares were not needed.
   table = nil,
-  alignment = 'Not lined up with the mod\'s 3D table: no placement file for this mission yet. Line it up from a live load, by reading where the loaded map\'s doors, terminal, crates and points sit on the table.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x -0.95, z 1.00, square 4.100, turn 0, 5 of 5 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's doors, terminal, crates and points sit.",
 }
 -- Unsure: the edge between the strip at column 9 and the north-east yard at rows 1 to 3 (a grey line, read as open);
 -- the two ditch edges in the east yard (faint red lines, read as impassable); whether the dotted lines are impassable

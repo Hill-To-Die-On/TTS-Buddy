@@ -16,7 +16,7 @@
 -- area is that room only. The seam at 9,10 S is half hidden by the green point's token; it has no dark wall line and the
 -- connector's outline runs down under the token, so it is open, as is 10,10 S.
 --
--- North is the top of the guide's map. Not lined up with the mod's 3D table yet: see alignment below.
+-- North is the top of the guide's map. Its place on the mod's table: see alignment below.
 local function block(x1, y1, x2, y2)
   local out = {}
   for y=y1,y2 do for x=x1,x2 do out[#out+1] = x..','..y end end
@@ -88,5 +88,5 @@ IAMap.define{
   -- Trandoshan Hunters at 15,8 and 14,10. Both E-Web squares are open floor here, so the mission's starting square 7,10
   -- (one square, as units.lua sizes the engineer) sits on the drawn token.
   table = nil,
-  alignment = 'Not lined up with the mod\'s 3D table yet. Line it up from a live load: read where the loaded map\'s doors, terminals and crates sit on the table.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x -2.15, z 1.00, square 4.150, turn 0, 7 of 7 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's doors, terminals and crates sit.",
 }

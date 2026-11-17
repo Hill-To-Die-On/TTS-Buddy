@@ -4,8 +4,8 @@
 -- Walls are the black lines along tile boundaries, checked by measuring how dark each grid edge is (walls about 60 to
 -- 69 on a 0 to 255 scale; seams and open floor lighter) and by eye. Only coordinates and our own labels are here.
 --
--- North is the top of the guide's map. The mod's own 3D Aftermath model has not been lined up with this grid: see
--- alignment below.
+-- North is the top of the guide's map. The mod's own 3D Aftermath model fits this grid offline (read from the cached
+-- save, not yet checked live): see alignment below.
 local function block(x1, y1, x2, y2)
   local out = {}
   for y=y1,y2 do for x=x1,x2 do out[#out+1] = x..','..y end end
@@ -62,5 +62,5 @@ IAMap.define{
   -- Storage Room, 36B the nooks at 4,3 to 4,4 and 12,6 to 12,7, 32B the room at 9,3 to 10,4, 38B the jungle at 4,6 to
   -- 6,7 (label at 5,6), 35B the corridor at 7,6 to 7,7, 25B the Atrium. 07A is not labelled; it is the south-west jungle.
   table = nil,
-  alignment = 'Not lined up with the mod\'s 3D Aftermath model. Its marker positions (maps/aftermath-placement.lua) do not fit this grid under any quarter turn, mirror or shift: the best fit matches 2 of its 12 markers to a token of the same kind. Its tile names (six Core 18s, three Tyrants of Lothal tiles) do not match the guide\'s tile list either. Line it up from a live load: read where the loaded map\'s door, terminals and crates sit on the table.',
+  alignment = 'The mod\'s own 3D Aftermath model (the one in the Core 3D maps bag, not the same-GUID Siege on Geonosis in the Lothal bag) fits this grid offline, to be confirmed live: its four terminals, three crates and Rebel entrance token land on the squares above of the same kind, its door on the edge between columns 6 and 7 at rows 6 and 7, and its named Core tiles where the guide\'s labels put them. Under the mapping in maps/aftermath-placement.lua, guide square (c, r) is at table x = 6c - 40.5, z = 26.5 - 6r (the layout origin is x -1.5, z -0.5, one square 6.0, no turn). No table field is set until one live reading of the loaded map\'s terminals confirms it.',
 }

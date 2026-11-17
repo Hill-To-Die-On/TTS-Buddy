@@ -128,7 +128,7 @@ eq(p.fired[2], 'lockdown')
 local reseal = find(P.legal(p), function(c) return c.type=='decide' and string.find(c.label, 'shuts', 1, true) end)
 assert(reseal, 'the reseal option: '..P.legal(p)[1].label)
 news = act(p, function(c) return c.key==reseal.key end)
-assert(any(news, 'The Empire choose'), table.concat(news, ' | '))
+assert(any(news, 'The Empire chooses: '), table.concat(news, ' | '))
 eq(s.doors['atrium-door'].open, false); eq(p.activePoints.red, true); eq(p.lockedToRebel['atrium-door'], true)
 local door = s.objects['atrium-door']
 assert(door and door.door=='atrium-door' and door.unit.health==8 and #door.unit.defence==1, 'the resealed door is an object to attack')

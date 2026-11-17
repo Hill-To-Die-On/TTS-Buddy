@@ -13,7 +13,7 @@
 -- red edge on the board was found by scanning each grid edge for strongly red pixels. One wall was wrong (4,3 E, now
 -- open) and the passage ends were settled as open; see the notes below. Everything else was confirmed.
 --
--- North is the top of the guide's map. Not lined up with the mod's 3D table yet: see alignment below.
+-- North is the top of the guide's map. Its place on the mod's table: see alignment below.
 IAMap.define{
   id = 'impounded', name = 'Impounded', mission = 'impounded',
   trust = 'drafted', sure = 'high',
@@ -86,5 +86,5 @@ IAMap.define{
   -- both bases inside their portraits; which row each base takes is not printed.
   tiles = {'01B', '02B', '05B', '10B', '14B', '18B', '22A', '23A', '25A', '28A', '31A', '35A', '36A', '36A', '38A', '38A'}, -- as the guide lists them
   table = nil,
-  alignment = 'Not lined up with the mod\'s 3D table yet. Line it up from a live load: read where the loaded map\'s doors, terminal and crates sit on the table.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x -5.73, z 21.06, square 4.400, turn 180?, 2 of 2 markers matched with no mirror. Only two markers were matched, so a half turn fits as well as the true one and the origin lands well off the table centre: treat it as unknown until checked live. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's doors, terminal and crates sit.",
 }

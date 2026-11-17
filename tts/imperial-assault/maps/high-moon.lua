@@ -9,8 +9,8 @@
 -- (a straight seam reads like the board edge, a jigsaw seam or open floor lighter). It agreed square by square; the few dark
 -- edges the measure flagged are figures and the bar's dark floor, not tile rims.
 --
--- North is the top of the guide's map. The mod's own High Moon table has not been lined up with this grid: see
--- alignment below.
+-- North is the top of the guide's map. The mod's own High Moon model fits this grid offline, to be confirmed
+-- live: see alignment below.
 local function block(x1, y1, x2, y2)
   local out = {}
   for y=y1,y2 do for x=x1,x2 do out[#out+1] = x..','..y end end
@@ -73,5 +73,5 @@ IAMap.define{
   -- (label near 4,13), 11B the west strip (1,9), 06B the south steps (8,14), and the two 36B the nooks at 8,7 to 9,8
   -- and 11,10 to 12,10. The others are not placed.
   table = nil,
-  alignment = 'Not lined up with the mod\'s High Moon table. Line it up from a live load: read where the loaded map\'s Bar door, crates and deployment points sit on the table.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x 2.13, z -2.01, square 4.550, turn 0, 4 of 4 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's Bar door, crates and deployment points sit.",
 }

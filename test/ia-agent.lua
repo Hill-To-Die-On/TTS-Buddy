@@ -73,12 +73,11 @@ local okRaise = pcall(TTSBuddy.handle, nil); assert(okRaise, 'never raises')
 fresh({bare=true})
 local other = call{op='hello'}
 eq(other.game, 'unknown'); eq(other.table.matched, false); has(other.table.problems[1], 'is not on the table')
--- After the mod's own setup (Done on its expansions menu) the expansion bags are destroyed and its menu stays: Buddy
--- must still recognise the table then (found live on 17 November 2026).
+-- After the mod's own setup the expansion bags are destroyed (Done on its expansions menu), and the help menu's own
+-- Done destroys the menu too: Buddy must still recognise the table then (found live on 17 November 2026). The fake table
+-- has neither the Core Set bag nor the menu; the Imperial playmat, which stays, marks it.
 fresh()
-local bag = W.byGuid[IAProfile.campaignBags[1].guid]
-W.dying[#W.dying+1] = bag; W.frame()
-W.make{guid=IAProfile.pieces.menu, type='Tile', name='Custom_Tile', pos={x=0, y=1, z=0}, locked=true}
+eq(W.byGuid[IAProfile.campaignBags[1].guid], nil); eq(W.byGuid[IAProfile.pieces.menu], nil)
 local afterSetup = call{op='hello'}
 eq(afterSetup.game, 'imperial-assault', 'recognised after the mod\'s setup'); eq(afterSetup.table.matched, true, 'matched after the mod\'s setup')
 print('Imperial Assault agent hello tests passed')
@@ -234,7 +233,11 @@ local function step(limit, stop)
 end
 assert(step(200, function() return st().play.s.round>=2 end), 'round 2 reached')
 eq(W.mod.round, 2, 'the mod\'s round followed'); eq(W.mod.threat, st().play.s.threat, 'and its threat')
-has(table.concat(W.mod.calls, ' '), 'EndofRound:Black', 'called as Black')
+-- Through the mod's quiet setters (no chat line per step, no wrap at round 20 or threat level 6), and the activation
+-- icons readied with flipATs at the end of the round; never the panel's clickers.
+local modCalls = table.concat(W.mod.calls, ' ')
+has(modCalls, 'setRound:2', 'the round set exactly'); has(modCalls, 'flipATs', 'the activation icons readied')
+assert(not string.find(modCalls, 'EndofRound', 1, true) and not string.find(modCalls, 'ThreatAdd', 1, true), 'no clicker loops: '..modCalls)
 assert(said('Round 1 is over.')); assert(said('Round 2 begins'))
 print('Imperial Assault agent round tests passed')
 
@@ -450,7 +453,37 @@ assert(said('A new Core campaign begins for friday.'))
 local _, praw = call{op='public'}
 hasnt(praw, 'agendaHand', 'the public view'); hasnt(praw, 'sideDeck', 'the public view')
 local _, rraw = view('Red'); hasnt(rraw, 'agendaHand', 'the Rebel Buddy\'s view'); hasnt(rraw, 'sideDeck', 'the Rebel Buddy\'s view')
-local bv = view('Black'); has(bv.you.record, 'agendaHand', 'Black carries the record to save')
+-- Black's view carries the campaign record only when the campaign keeper asks for it, to save: every other view of
+-- Black's stays small (the overnight run's Under Siege, item 10).
+local bv = view('Black'); eq(bv.you.record, nil, 'not in every view of Black\'s')
+bv = call{op='view', seat='Black', record=true}; has(bv.you.record, 'agendaHand', 'Black carries the record to save when asked')
+-- Black's pick is worked out once a revision: asked again (a retry after a timeout), it comes back without the work.
+do
+  local plain, n = IAImperial.choose, 0
+  IAImperial.choose = function(...) n = n+1; return plain(...) end
+  local a1 = view('Black'); local a2 = view('Black')
+  IAImperial.choose = plain
+  eq(a1.suggested, a2.suggested, 'the same pick')
+  assert(n<=1, 'worked out once a revision, not each time it is asked: '..n)
+end
+-- A reply too big for Buddy's bridge (64 KB) comes back as a short error that says so, instead of never arriving.
+do
+  local limit = IAAgent.MAX_REPLY
+  IAAgent.MAX_REPLY = 2000
+  local res = J.decode(TTSBuddy.handle(J.encode({protocol=2, op='view', seat='Black', callId='big'})))
+  IAAgent.MAX_REPLY = limit
+  eq(res.ok, false, 'an error, not a reply the bridge would drop'); has(res.error, 'too large'); eq(res.callId, 'big')
+  assert(said('too large'), 'and said at the table')
+end
+-- A request that takes long is said at the table, once for its kind and revision, so a stall can be told apart.
+do
+  local slow = IAAgent.SLOW
+  IAAgent.SLOW = -1
+  call{op='public'}; call{op='public'}
+  IAAgent.SLOW = slow
+  local n = 0 for _,s in ipairs(W.said) do if string.find(s.text, 'seconds to answer', 1, true) then n = n+1 end end
+  eq(n, 1, 'said once')
+end
 -- The heroes bring their cards from the record: class cards and the Legendary reward of a two-hero campaign.
 for _,h in ipairs(st().campaign.record.heroes) do
   local f = st().play.s.figures[h.id]
@@ -524,6 +557,17 @@ eq(pub.phase, 'campaign'); assert(pub.campaign.need, 'the next mission is waitin
 local stageChat = table.concat((function() local t = {} for i,s in ipairs(W.said) do t[i] = s.text end return t end)(), '\n')
 hasnt(stageChat, 'agenda card', 'the Empire\'s purchases stay secret')
 hasnt(stageChat, 'nothing to buy', 'the Empire\'s last step reads as a choice, whether or not it had any')
+-- Names, never ids, for the people at the table: no step, card or mission id (camelCase or a hyphenated mission id).
+for line in string.gmatch(stageChat, '[^\n]+') do
+  assert(not string.find(line, '%f[%w]%l+%u%l'), 'an id in the chat: '..line)
+  assert(not string.find(line, 'mission: %l+%-%l'), 'a mission id in the chat: '..line)
+end
+has(stageChat, 'Now: the Rebel upgrades', 'where the campaign stands, in words')
+-- The mod's Rebel Credits and Rebel XP trackers follow the record through the stage (setCredits, setXP; the mod's XP
+-- is one number for the party: the heroes' unspent XP together).
+local rec = st().campaign.record
+local partyXP = 0 for _,h in ipairs(rec.heroes) do partyXP = partyXP+(h.xp or 0) end
+eq(W.mod.credits, rec.credits, 'the mod\'s credits tracker'); eq(W.mod.xp, partyXP, 'the mod\'s XP tracker')
 -- Imperial class cards are open information (Rules Reference Guide): each one Black takes is said, and the class, XP
 -- and class cards of the Empire are in the public campaign view. Agenda cards are not.
 local classTaken = 0
@@ -544,7 +588,7 @@ pub = call{op='public'}
 eq(pub.phase, 'playing'); eq(pub.mission, need)
 eq(pub.state.threatLevel, IACampaigns.core.stages[pub.campaign.stage].threatLevel, 'the campaign\'s threat level')
 -- A saved record carries on: a fresh table started from Black's record plays the same mission.
-local saved = J.decode(view('Black').you.record)
+local saved = J.decode(call{op='view', seat='Black', record=true}.you.record)
 fresh()
 call{op='seats', assign={Blue='person', Red='buddy'}}
 eq(control('start', {campaign={group='friday', record=saved}}).result, 'applied')
@@ -598,6 +642,29 @@ local L2 = IATable.layoutFor(st().play)
 local px, py = IATable.squareAt(L2, grid, pawn('stormtrooper-1').pos)
 eq(px, 2); eq(py, 4)
 eq(control('layout', {square=2}).result, 'rejected', 'not during a mission')
+-- An all-Buddy stage between missions (the overnight run): each Rebel Buddy takes its own hero's class cards before the
+-- class card part ends (a done there ends it for every hero), and says what its done means.
+fresh()
+call{op='seats', assign={Blue='buddy', Red='buddy'}}
+eq(control('start', {campaign={group='allbuddy'}, heroes={Blue='fenn', Red='gaarkhan'}}).result, 'applied')
+do
+  local r = st().campaign.record
+  IATable.clear(st(), Workshop.tts())
+  st().play, st().phase = nil, 'campaign'
+  r.step, r.part, r.current = 'rebelUpgrade', 'rebelUpgrade', nil
+  r.upgrade = {side='rebel', phase='class'}
+  for _,h in ipairs(r.heroes) do h.xp = 1 end
+  A.bump(st())
+  for _=1,20 do
+    if not (r.upgrade and r.upgrade.phase=='class') then break end
+    local w = call{op='public'}.waitingFor[1]
+    if not w then break end
+    local v = view(w.seat)
+    eq(act(w.seat, v.suggested, v).result, 'applied')
+  end
+  for _,h in ipairs(r.heroes) do eq(h.xp, 0, h.id..' took a class card before the class card part ended') end
+  assert(said('No more class cards for me: on to the Items.'), 'a done in the class card part says so')
+end
 -- Without the mod's tracker functions nothing breaks.
 fresh({noTrackers=true})
 call{op='seats', assign={Blue='person', Red='person'}}

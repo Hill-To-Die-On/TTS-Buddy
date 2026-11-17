@@ -18,17 +18,23 @@ export const imperialAssaultResources = Object.freeze({ ...defaultResources });
 
 const colours = new Set(['Black', 'Blue', 'Red', 'Green', 'Purple']);
 const controllers = new Set(['person', 'buddy', 'empty']);
-const phases = new Set(['seating', 'playing', 'campaign', 'finished']);
+// setup: the mod's own campaign setup is under way on the table (tts/imperial-assault/agent/setup.lua).
+const phases = new Set(['setup', 'seating', 'playing', 'campaign', 'finished']);
 const statuses = new Set(['running', 'paused']);
 const waitKinds = new Set(['turn', 'decision', 'campaign', 'consent']);
 const sides = new Set(['imperial', 'rebel']);
-const actionTypes = new Set(['activate', 'move', 'spend', 'strain', 'attack', 'interact', 'rest', 'recover', 'special',
-  'surges', 'reroll', 'cleave', 'ordered', 'followAttack', 'endOfRound', 'end', 'decide', 'campaign', 'consent']);
+// Every kind of choice the tactics make (tactics/rules.lua, T.legal), the mission's decisions, the stage and the setup.
+// card: a class card or ability card used (Tactical Movement, Wookiee Fortitude); choose, push and place: answers to an
+// ability's prompt.
+const actionTypes = new Set(['setup', 'activate', 'move', 'spend', 'strain', 'attack', 'interact', 'rest', 'recover', 'special',
+  'surges', 'reroll', 'cleave', 'ordered', 'followAttack', 'endOfRound', 'end', 'decide', 'campaign', 'consent', 'card', 'choose',
+  'push', 'place']);
 export const heroNames = { fenn: 'Fenn Signis', gaarkhan: 'Gaarkhan', diala: 'Diala Passil', jyn: 'Jyn Odan', mak: "Mak Eshka'rey", gideon: 'Gideon Argus' };
 export const imperialSeat = 'Black';
 
-function invalid() {
-  throw Error('Invalid table view');
+// why: what could not be read, said in the Buddy window once (src/multi-seat.js).
+function invalid(why) {
+  throw Error(why ? `Invalid table view: ${why}` : 'Invalid table view');
 }
 const int = (value, min = 0, max = 100000) => Number.isSafeInteger(value) && value >= min && value <= max;
 const id = value => typeof value === 'string' && /^[A-Za-z~][A-Za-z0-9 ._:,|~'-]{0,79}$/.test(value);
@@ -149,20 +155,26 @@ export function validateImperialAssaultPublic(view) {
     announcements: list(view.announcements, 60).map(item => int(item?.seq) ? { seq: item.seq, text: line(item.text, 400) } : invalid()),
     winner: ['rebels', 'empire', 'none'].includes(view.winner) ? view.winner : view.winner == null ? null : invalid(),
     result: validateResult(view.result), campaign: validateCampaign(view.campaign),
+    // The mod's own campaign setup is on the table (its organisers decide the seats).
+    modSetup: view.modSetup === true,
     // Read by the version 2 loop; Imperial Assault has no tutorial or guided pauses yet.
     guide: null, tutorial: null, guided: null,
   };
 }
 
 function validateAction(action) {
-  if (!action || typeof action.id !== 'string' || !/^[\x21-\x7e]{1,60}$/.test(action.id) || !actionTypes.has(action.type)) invalid();
+  if (!action || typeof action.id !== 'string' || !/^[\x21-\x7e]{1,60}$/.test(action.id)) invalid('a choice without a proper id');
+  if (!actionTypes.has(action.type)) invalid(`an action of a kind Buddy doesn't know (${String(action.type).replace(/[^\w-]/g, '').slice(0, 30)})`);
   const out = { id: action.id, type: action.type, label: line(action.label, 160) };
   const copy = (field, check) => { if (action[field] !== undefined && action[field] !== null) out[field] = check(action[field]); };
   copy('figure', asId); copy('group', asId); copy('target', asId); copy('hero', asKey);
   copy('to', value => square(value) ? value : invalid()); copy('square', value => square(value) ? value : invalid());
   copy('space', value => square(value) ? value : invalid());
   copy('condition', asKey); copy('ability', asKey); copy('with', asKey); copy('kind', asKey);
-  copy('option', value => int(value, 1, 40) ? value : invalid()); copy('letter', value => letter(value) ? value : invalid());
+  copy('card', asKey);
+  // A number in a list, or a word a card or prompt answers with (Wookiee Fortitude's heal, a condition's name).
+  copy('option', value => int(value, 1, 40) || (typeof value === 'string' && /^[A-Za-z][A-Za-z0-9 _-]{0,39}$/.test(value)) ? value : invalid(`a choice's option ${typeof value}`));
+  copy('letter', value => letter(value) ? value : invalid());
   copy('cost', value => count(value)); copy('answer', value => value === 'yes' || value === 'no' ? value : invalid());
   copy('needsConsentFrom', asColour);
   copy('spend', value => list(value, 10).map(n => int(n, 1, 20) ? n : invalid()));
@@ -334,7 +346,13 @@ export const imperialAssaultAdapter = {
   heroName: hero => heroNames[hero] ?? hero,
   actionText: describeImperialAssaultAction,
   consentText: (view, action) => lowerFirst(action.label),
-  seatingLine: view => `${view.missionInfo?.name ?? 'The mission'} has not started yet. Choose the Rebel seats and heroes on the table or with seat <colour> <role>, then type start. Black is Buddy, the Empire and games master.`,
+  // A blank line, the mission, and what to do about it, one short line each (src/console-format.js).
+  // After the mod's own setup the organisers have decided the seats and heroes: only start is left.
+  seatingLine: view => view.modSetup
+    ? ['', `${view.missionInfo?.name ?? 'The mission'} is ready to start.`, "  Type start, or press Start the mission on Buddy's board."]
+    : ['', `${view.missionInfo?.name ?? 'The mission'} has not started yet.`,
+      '  Choose the Rebel seats and heroes on the table, or with seat <colour> <role>.', '  Black is Buddy, the Empire and games master.',
+      '  Type start when the seats are set.'],
   finishLine: view => view.campaign?.winner
     ? `The campaign is over: the ${view.campaign.winner === 'rebel' ? 'Rebels' : 'Empire'} won.`
     : view.winner === 'rebels' ? `${view.missionInfo?.name ?? 'The mission'} is over: the Rebels won.`
@@ -379,7 +397,8 @@ export function campaignKeeper({ client, group, home, log = () => {}, install = 
       const mark = `${view.matchId}:${c.stage}:${c.step}:${c.played.length}:${c.credits}:${c.influence}:${c.current}:${c.heroes.map(h => `${h.xp}/${h.items.length}/${h.classCards.length}`).join(',')}`;
       if (mark !== saved) {
         try {
-          const black = validateImperialAssaultSeatView(await client.call({ op: 'view', seat: imperialSeat }), imperialSeat);
+          // The record comes only when asked for, so Black's other views stay small.
+          const black = validateImperialAssaultSeatView(await client.call({ op: 'view', seat: imperialSeat, record: true }), imperialSeat);
           if (black.you.record) {
             save({ home, group, record: JSON.parse(black.you.record) });
             saved = mark;

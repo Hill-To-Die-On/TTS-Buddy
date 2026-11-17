@@ -14,7 +14,7 @@
 -- labels are here.
 --
 -- Unsure: the wall at 13,8 E (as in Last Stand). The guide's pointer for the Clearing runs to tile 06B; its squares
--- are read from the tile seams. North is the top of the guide's map. Not lined up with the mod's table yet.
+-- are read from the tile seams. North is the top of the guide's map. Its place on the mod's table: see alignment.
 local function block(x1, y1, x2, y2, skip)
   local out = {}
   for y=y1,y2 do for x=x1,x2 do
@@ -90,5 +90,5 @@ IAMap.define{
   },
   tiles = {'02B', '05B', '06B', '10B', '13B', '14B', '17B', '18B', '19A', '20A', '23A', '24B', '28A', '32B', '32B', '37B', '39B'},
   table = nil,
-  alignment = 'Not lined up with the mod\'s table. Line it up from a live load of the finale.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x -3.10, z 0.04, square 3.300, turn 0, 4 of 4 markers matched with no mirror. No table field is set until a live reading confirms it.",
 }

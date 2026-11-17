@@ -15,7 +15,7 @@
 -- Unsure (sure = medium): whether any jungle seam hides a wall the art does not show, and whether the stair squares
 -- themselves are meant to be entered.
 --
--- North is the top of the guide's map. The mod's own 3D model has not been lined up with this grid.
+-- North is the top of the guide's map. The mod's own 3D model fits this grid offline (see alignment).
 local function block(x1, y1, x2, y2, out)
   out = out or {}
   for y=y1,y2 do for x=x1,x2 do out[#out+1] = x..','..y end end
@@ -85,5 +85,5 @@ IAMap.define{
   },
   tiles = {'01A', '02A', '04A', '05A', '07A', '10A', '12A', '14A', '14A', '17A', '22B', '25B', '28B', '31B', '32B', '33B', '35B', '36B', '36B', '38B', '38B', '38B'},
   table = nil,
-  alignment = 'Not lined up with the mod\'s table yet: read where the loaded map\'s doors and terminals sit.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x 2.09, z -0.09, square 3.400, turn 0, 8 of 8 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's doors and terminals sit.",
 }

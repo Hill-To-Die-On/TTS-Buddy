@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chooseRulesBased } from '../src/flamme-rouge.js';
-import { FlammeRougeSession } from '../src/fr-session.js';
+import { FlammeRougeSession, flammeRougeCommandGroups, flammeRougeCommands } from '../src/fr-session.js';
 import { GB, Strain } from '../src/resources.js';
 
 const rider = (id, pos) => ({ id, team: id.split('-')[0], kind: id.split('-')[1], pos, lane: 1 });
@@ -203,7 +203,7 @@ test('pause and resume are local first and also sent to the table; status and st
   buddy.command('status');
   assert.match(lines.at(-1), /Round 1: choosing cards/);
   buddy.command('dance');
-  assert.match(lines.at(-1), /Commands: start, ready, reveal, pause, resume, status, memory, stop/);
+  assert.deepEqual(lines.slice(-2 - flammeRougeCommandGroups.length), ['', 'Commands', ...flammeRougeCommandGroups.map(([name, commands]) => `  ${name}: ${commands.join(', ')}`)]);
   buddy.command('stop');
   assert.equal(buddy.stopped, true);
   await buddy.tick();
@@ -387,4 +387,19 @@ test('stop with nothing new to record takes one last look and writes nothing twi
   await buddy.run({ pollMs: 0, sleep: async () => buddy.command('stop') });
   assert.deepEqual(records.map(entry => entry.type), ['round']);
   assert.equal(client.calls.filter(request => request.op === 'view').length, 2);
+});
+
+test('help lists every Flamme Rouge command in short grouped lines, with the table chat commands when chat is on', () => {
+  const lines = [];
+  const quiet = new FlammeRougeSession({ call: async () => { throw Error('no table'); } }, async () => 'x', { log: line => lines.push(line) });
+  quiet.command('help');
+  assert.deepEqual(lines.slice(0, 2), ['', 'Commands']);
+  for (const command of flammeRougeCommands) assert.ok(lines.some(line => line.includes(command)), command);
+  assert.ok(lines.every(line => line.length <= 100));
+  assert.ok(!lines.some(line => /^Commands: /.test(line)));
+  assert.ok(!lines.some(line => /chat on/.test(line)), 'no chat commands without a table chat');
+  lines.length = 0;
+  const chatting = new FlammeRougeSession({ call: async () => { throw Error('no table'); } }, async () => 'x', { log: line => lines.push(line), chat: { command: () => false } });
+  chatting.command('help');
+  assert.ok(lines.includes('  Table chat: chat on|quiet|off, chat <colour> on|quiet|off, taunts on|off'), lines.join('\n'));
 });

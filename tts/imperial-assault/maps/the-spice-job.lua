@@ -11,7 +11,7 @@
 -- (a straight seam reads like the board edge, a jigsaw seam or open floor lighter). It agreed square by square. The
 -- cantina's blue outline, traced by colour, closes against its rim round exactly the grating squares marked difficult.
 --
--- North is the top of the guide's map. The mod's own model of this map has not been lined up: see alignment below.
+-- North is the top of the guide's map. The mod's own model of it fits this grid offline: see alignment.
 local function block(x1, y1, x2, y2, skip)
   local out = {}
   for y=y1,y2 do for x=x1,x2 do
@@ -79,5 +79,5 @@ IAMap.define{
   -- belong to the Spice Room rather than to the rooms beside it; and the grating squares read as difficult terrain
   -- (the blue outlines are clear, but 4,2 and 5,2 sit under a deployment point and a crate).
   table = nil,
-  alignment = 'Not lined up with the mod\'s table: the mod\'s model of this map has not been read. Line it up from a live load by reading where the loaded map\'s doors, crates and deployment points sit.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x 1.33, z -0.97, square 4.650, turn 0, 4 of 4 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's doors, crates and deployment points sit.",
 }

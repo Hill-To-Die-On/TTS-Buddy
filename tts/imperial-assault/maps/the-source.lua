@@ -12,7 +12,7 @@
 -- Inspection Station's conveyor (rows 1 and 2) is a wall (read as open: no black line on the square edge); the Nexu
 -- bases (their printed tokens are larger than their bases).
 --
--- North is the top of the guide's map. Not yet lined up with the mod's table.
+-- North is the top of the guide's map. Its place on the mod's table: see alignment.
 local function block(x1, y1, x2, y2)
   local out = {}
   for y=y1,y2 do for x=x1,x2 do out[#out+1] = x..','..y end end
@@ -78,5 +78,5 @@ IAMap.define{
   },
   tiles = {'19B', '20B', '21A', '22A', '23B', '24B', '28A', '29A', '30B', '31A', '35A', '35B', '36A', '36A', '36B', '36B', '37B'}, -- as the guide lists them
   table = nil,
-  alignment = 'Not lined up with the mod\'s table yet: read where the loaded map\'s doors, terminal and crates sit from a live load.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x 1.96, z 0.53, square 4.393, turn 0, 5 of 5 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's doors, terminal and crates sit.",
 }

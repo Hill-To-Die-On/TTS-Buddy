@@ -184,7 +184,9 @@ test('the memory command says what Buddy knows and how far each part is trusted'
     'Rules: built in, reviewed. Written by hand and tested.',
     'Tuned settings: learned on this PC on 11 November 2026, tested. Won 260 of 400 simulated races.',
     'History: learned on this PC on 11 November 2026, played. 1 record in this folder, plus 3 in the old tts-buddy-history.jsonl.',
-    'Trust goes from drafted to tested, played and reviewed. To clear what Buddy learned, start it with --reset-learnings test-game, or with --forget-game test-game to delete this folder.',
+    'Trust goes from drafted to tested, played and reviewed.',
+    'To clear what Buddy learned, start it with --reset-learnings test-game.',
+    'To delete this folder, start it with --forget-game test-game.',
   ]);
   assert.ok(lines.every(line => !/\u2014/.test(line)));
   assert.deepEqual(describeMemory(null, { title: 'Test Game' }), ['Buddy has no memory of Test Game open this time.']);

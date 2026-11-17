@@ -3,11 +3,12 @@ import { createInterface } from 'node:readline';
 import { createInterface as createPrompt } from 'node:readline/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { assistantPlayer, assistantPrivacyLine, brainLine } from './assistant.js';
+import { commandBlock, consoleLog, helpHint, moment, say } from './console-format.js';
 import { Recogniser, pingTable, waitForSupportedTable } from './attach.js';
 import { BrainPort, brainFilePath, defaultBrainPort } from './brain.js';
 import { Bridge } from './bridge.js';
 import { chooseFlammeRougeModel, chooseRulesBased, defaultFlammeRougeSettings, flammeRougeResources } from './flamme-rouge.js';
-import { FlammeRougeSession, flammeRougeCommands } from './fr-session.js';
+import { FlammeRougeSession } from './fr-session.js';
 import { GameMemory, countOldHistory, describeMemory, gameFolder, isGameId, memoryHome as memoryHomePath, oldHistoryName } from './game-memory.js';
 import { knownPacks, packFor } from './game-packs.js';
 import {
@@ -18,7 +19,7 @@ import {
   parseFact, parseHeroes, rebelSeatProblem,
 } from './imperial-assault.js';
 import { isPlayGroup, loadCampaign as loadCampaignRecord } from './ia-campaign.js';
-import { MultiSeatSession, multiSeatCommands, parseMonsters, parseSeats } from './multi-seat.js';
+import { MultiSeatSession, parseMonsters, parseSeats } from './multi-seat.js';
 import { historyRecord } from './history.js';
 import { flammeRougeSettingsFrom, horrifiedSettingsFrom, rememberedItems, saveLearnedItems, testedModels } from './learnings.js';
 import { createHandover, freeBorrowed } from './handover.js';
@@ -64,7 +65,7 @@ const rulesPlayer = () => ({ label: 'deterministic', kind: 'rules', choose: asyn
 
 export async function runBuddy({
   argv = process.argv.slice(2), env = process.env, stdin = process.stdin, stdout = process.stdout,
-  log = console.log, error = console.error, bridge = new Bridge(), loadSource, sleep = delay,
+  log = consoleLog(), error = console.error, bridge = new Bridge(), loadSource, sleep = delay,
   pollMs = 1000, recheckMs = 3000, historyFile, selectPlayer = selectLocalPlayer,
   measure = options => measureHardware(options), strain: strainOptions = {}, games = defaultGames,
   brainPort = defaultBrainPort, brainFile = brainFilePath({ env }), assistantTimeoutMs = 60_000,
@@ -201,6 +202,7 @@ export async function runBuddy({
     }
   };
   const showMemory = game => {
+    log('');
     for (const line of describeMemory(memory, { oldHistory: countOldHistory(oldHistoryFile, game), title: gameNames[game] })) log(line);
   };
 
@@ -620,7 +622,7 @@ async function replaceModel(replace, { log, mayUnload, ask, memoryHome, withoutI
   return withoutInput(() => replace.run({ report: log }));
 }
 
-const signalRunHelp = 'Commands: pause, resume, memory, stop';
+const signalRunCommands = [['Buddy', ['pause', 'resume', 'memory', 'stop']]];
 
 // Signal Run, exactly as before Workshop tables were added, plus the memory command.
 async function runSignalRun({ bridge, player, strain, log, appendHistory, setLine, isStopped, stop, sleep, pollMs, switchToRules, showMemory }) {
@@ -660,7 +662,7 @@ async function runSignalRun({ bridge, player, strain, log, appendHistory, setLin
         break;
       case 'baseline':
         if (!assistantPlays) {
-          log(signalRunHelp);
+          say(log, commandBlock(signalRunCommands));
           break;
         }
         assistantPlays = false;
@@ -675,11 +677,12 @@ async function runSignalRun({ bridge, player, strain, log, appendHistory, setLin
         stop();
         break;
       default:
-        log(signalRunHelp);
+        // help, and anything that is not a command, shows the commands.
+        say(log, commandBlock(signalRunCommands));
     }
   });
 
-  log('Buddy started (' + player.label + '). Commands: pause, resume, memory, stop. Use the table controls for takeover.');
+  say(log, [...moment(`Buddy started (${player.label}).`), 'Use the table controls for takeover.', helpHint]);
   while (!isStopped()) {
     if (session.mode === 'running') {
       await session.turn();
@@ -696,7 +699,6 @@ async function runSignalRun({ bridge, player, strain, log, appendHistory, setLin
 // whether it ended because the table agent was lost.
 // Buddy in the table chat (docs/table-chat.md): one per game session. It talks with the player Buddy chose, read each
 // time so a mid-game hand-over is followed; TableChat decides where a desktop assistant may speak.
-export const chatHelp = 'Table chat: chat on|quiet|off, chat <colour> on|quiet|off, taunts on|off.';
 function tableChat(game, player, { log, chatOptions = {} }) {
   const voice = () => (typeof player?.talk === 'function' ? { kind: player.kind === 'assistant' ? 'assistant' : 'local', talk: player.talk } : null);
   return new TableChat({ profile: chatProfiles[game], voice, log, mode: chatOptions.mode ?? null, taunts: chatOptions.taunts !== false });
@@ -716,7 +718,7 @@ async function runFlammeRouge({
     if (/^memory$/i.test(line.trim())) showMemory('flamme-rouge');
     else session.command(line);
   });
-  log(`Buddy joined Flamme Rouge (${player.label}, table agent ${hello.agent}). Commands: ${flammeRougeCommands.join(', ')}. ${chatHelp}`);
+  say(log, [...moment(`Buddy joined Flamme Rouge (${player.label}, table agent ${hello.agent}).`), helpHint]);
   if (previous) session.carryOver(previous);
   await session.run({ pollMs, sleep });
   return session;
@@ -773,7 +775,7 @@ async function runHorrified({
       log('Every Buddy seat will use the rules-based player for the rest of this game.');
     } else session.command(text);
   });
-  log(`Buddy joined Horrified (${player.label}, table agent ${hello.agent}). Commands: ${multiSeatCommands.join(', ')}. ${chatHelp}`);
+  say(log, [...moment(`Buddy joined Horrified (${player.label}, table agent ${hello.agent}).`), helpHint]);
   await session.run({ pollMs, sleep });
   return session;
 }
@@ -805,8 +807,13 @@ async function runImperialAssault({
   const session = new MultiSeatSession(client, imperialAssaultAdapter, {
     playerFor: colour => colour === 'Black' ? imperial : rebel, log, record: appendHistory, strain, assign: seats.assign,
     options, onView: view => keeper.view(view), chat: tableChat('imperial-assault', player, { log, chatOptions }),
+    // help lists what this launcher handles itself beside the table commands.
+    extraCommands: [['Imperial Assault', ['fact <destroyed|doorOpened> <id>', 'continue', 'setup core']]],
   });
   keeper.attach(session);
+  // What Buddy was started with goes to the table first: defaults and suggestions for the mod's own setup, where the
+  // heroes on the organisers have the last word (tts/imperial-assault/agent/setup-flow.lua).
+  session.queue('options', { ...(heroes && { heroes }), ...(options.campaign && { campaign: options.campaign }) }, null);
   setLine(line => {
     const text = line.trim();
     // stop ends the launcher and, through session.command, the table loop.
@@ -815,6 +822,8 @@ async function runImperialAssault({
       session.command(text);
     } else if (/^memory$/i.test(text)) showMemory('imperial-assault');
     else if (/^continue$/i.test(text)) session.queue('continue');
+    // setup core: Buddy unticks the eight expansions on the mod's menu and presses its Done (a Core campaign).
+    else if (/^setup\s+core$/i.test(text)) session.queue('setupCore', {}, 'setup core');
     else if (/^fact\b/i.test(text)) {
       try {
         session.queue('fact', { fact: parseFact(text.replace(/^fact\s*/i, '')) });
@@ -823,8 +832,7 @@ async function runImperialAssault({
       }
     } else session.command(text);
   });
-  log(`Buddy joined Imperial Assault (table agent ${hello.agent}). Black is Buddy, the Empire and games master, using ${imperial.label}. ` +
-    `Commands: ${[...multiSeatCommands, 'fact <destroyed|doorOpened> <id>', 'continue'].join(', ')}. ${chatHelp}`);
+  say(log, [...moment(`Buddy joined Imperial Assault (table agent ${hello.agent}).`, [`Black is Buddy, the Empire and games master, using ${imperial.label}.`]), helpHint]);
   await session.run({ pollMs, sleep });
   return session;
 }

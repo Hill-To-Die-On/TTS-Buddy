@@ -9,7 +9,8 @@ local function downOf(rot) local z=(rot.z or 0)%360; return z>90 and z<270 end
 
 function FakeTTS.new(opts)
   opts = opts or {}
-  local W = {objects={}, byGuid={}, time=0, said={}, lines=nil, xml=nil, reads={}, nextGuid=1, hands={}, players=opts.players or {{color='Red', host=true}}, waits={}}
+  -- calls: what the agent asked of the table, for the request budget tests (scan: getObjects; reads: object reads).
+  local W = {calls={scan=0, reads=0}, objects={}, byGuid={}, time=0, said={}, lines=nil, xml=nil, reads={}, nextGuid=1, hands={}, players=opts.players or {{color='Red', host=true}}, waits={}}
 
   function W.newGuid() W.nextGuid=W.nextGuid+1; return string.format('f%05d', W.nextGuid) end
   local function register(obj) W.objects[#W.objects+1]=obj; W.byGuid[obj.guid]=obj; return obj end
@@ -77,11 +78,11 @@ function FakeTTS.new(opts)
         if p.guid then at = nil; for i,n in ipairs(obj.contents) do if type(n)=='table' and n.guid==p.guid then at = i end end end
         if not at or not obj.contents[at] then error('not in this bag') end
         local n = table.remove(obj.contents, at)
-        return W.make{guid=n.guid, type=n.type or 'Tile', nickname=n.name, description=n.description, pos=p.position or obj.pos}
+        return W.make{guid=n.guid, type=n.type or 'Tile', nickname=n.name, description=n.description, pos=p.position or obj.pos, rot=p.rotation, cards=n.cards, cardNames=n.cardNames}
       end
       obj.putObject = function(o)
         unregister(o)
-        table.insert(obj.contents, {guid=o.guid, name=o.nickname, description=o.description, type=o.type})
+        table.insert(obj.contents, {guid=o.guid, name=o.nickname, description=o.description, type=o.type, cards=o.cards, cardNames=o.cardNames})
         return obj
       end
     end
@@ -122,14 +123,22 @@ function FakeTTS.new(opts)
         elseif p.index then at = p.index+1 end
         if not at or not obj.cards[at] then error('no such card in this deck') end
         local id, guid = table.remove(obj.cards, at), table.remove(obj.cardGuids, at)
-        local card = W.make{guid=guid, type='Card', cardId=id, pos=p.position or obj.pos, rot=p.rotation or obj.rot}
+        -- A named card keeps its name out of the deck, and the deck's names stay in step with its cards.
+        local name = obj.cardNames and table.remove(obj.cardNames, at)
+        local card = W.make{guid=guid, type='Card', cardId=id, nickname=name, pos=p.position or obj.pos, rot=p.rotation or obj.rot}
         if #obj.cards==1 then
           -- As on the live table, the emptied deck is still listed until the next frame.
-          obj.remainder = W.make{guid=table.remove(obj.cardGuids, 1), type='Card', cardId=table.remove(obj.cards, 1), pos=obj.pos, rot=obj.rot}
+          local last = obj.cardNames and table.remove(obj.cardNames, 1)
+          obj.remainder = W.make{guid=table.remove(obj.cardGuids, 1), type='Card', cardId=table.remove(obj.cards, 1), nickname=last, pos=obj.pos, rot=obj.rot}
           W.dying[#W.dying+1] = obj
         end
         return card
       end
+    end
+    -- Each read of an object counts, as each is a call into TTS on its main thread.
+    for _,k in ipairs({'getPosition', 'getRotation', 'getName', 'getDescription', 'getButtons', 'getLock', 'getObjects', 'getQuantity', 'getSnapPoints'}) do
+      local fn = obj[k]
+      if fn then obj[k] = function(...) W.calls.reads = W.calls.reads+1; return fn(...) end end
     end
     return register(obj)
   end
@@ -158,7 +167,7 @@ function FakeTTS.new(opts)
 
   function W.install()
     getObjectFromGUID = function(guid) return W.byGuid[guid] end
-    getObjects = function() local out={} for i,o in ipairs(W.objects) do out[i]=o end return out end
+    getObjects = function() W.calls.scan = W.calls.scan+1; local out={} for i,o in ipairs(W.objects) do out[i]=o end return out end
     getAllObjects = nil
     broadcastToAll = function(text) W.said[#W.said+1]={text=text, loud=true} end
     printToAll = function(text) W.said[#W.said+1]={text=text, loud=false} end

@@ -17,8 +17,8 @@ import { RealImperialAssault } from './real-imperial-assault.mjs';
 const secrets = ['E-Web', 'reserve', 'picks one response', 'reseal', 'Every terminal now has 7', 'agendaHand', 'sideDeck'];
 const secretFree = (text, label) => { for (const secret of secrets) assert.ok(!text.includes(secret), `${label} gives away ${secret}: ${text.slice(0, 300)}`); };
 
-async function setup({ assign, seed = 4, failFirstAct = false, options = {}, pick = null, group = null, home = null } = {}) {
-  const real = await RealImperialAssault.create();
+async function setup({ assign, seed = 4, failFirstAct = false, options = {}, pick = null, group = null, home = null, table = {} } = {}) {
+  const real = await RealImperialAssault.create(table);
   const lines = [];
   const records = [];
   const sent = [];
@@ -76,6 +76,26 @@ test('the public and seat views are whitelisted, and Black alone gets the Empire
   assert.throws(() => validateImperialAssaultSeatView(real.view('Blue'), 'Red'), /Invalid table view/);
   assert.throws(() => validateImperialAssaultPublic({ ...real.public(), waitingFor: [{ seat: 'Teal', kind: 'turn' }] }), /Invalid table view/);
   assert.match(describeImperialAssaultPublic(pub), /^Aftermath, round 1\. Threat 0, threat level 2\. Terminals left: 4 of 4\./);
+});
+
+test('a hero\'s class card choices read in its seat view (the overnight run\'s Tactical Movement)', async () => {
+  const real = await RealImperialAssault.create();
+  real.handle({ op: 'seats', protocol: 2, assign: { Blue: 'person', Red: 'person' } });
+  assert.equal(real.handle({ op: 'control', protocol: 2, requestId: 's1', command: 'start', seed: 2, heroes: { Blue: 'fenn', Red: 'gaarkhan' } }).result, 'applied');
+  // Fenn holds Tactical Movement and Gaarkhan Wookiee Fortitude, as heroes do after a campaign stage.
+  real.run("local s = TTSBuddy.imperialAssault.play.s; s.figures.fenn.cards = {tacticalMovement=true}; s.figures.gaarkhan.cards = {wookieeFortitude=true}; s.figures.gaarkhan.damage = 2");
+  const activate = validateImperialAssaultSeatView(real.view('Blue'), 'Blue').legalActions.findIndex(a => a.type === 'activate' && /Fenn/.test(a.label));
+  assert.equal(real.handle({ op: 'control', protocol: 2, requestId: 'a1', command: 'answer', seat: 'Blue', option: activate + 1 }).result, 'applied');
+  const blue = validateImperialAssaultSeatView(real.view('Blue'), 'Blue');
+  const card = blue.legalActions.find(a => a.type === 'card');
+  assert.ok(card, `Tactical Movement is offered: ${blue.legalActions.map(a => a.type).join(', ')}`);
+  assert.equal(card.card, 'tacticalMovement');
+  // Every kind of choice the tactics make is one Node reads, and a card's option may be a word (Wookiee Fortitude's heal).
+  for (const type of ['card', 'choose', 'push', 'place']) {
+    assert.equal(validateImperialAssaultSeatView({ ...real.view('Blue'), legalActions: [{ id: 'x:1', type, label: type, card: 'wookieeFortitude', option: 'heal' }] }, 'Blue').legalActions[0].type, type);
+  }
+  // A view that can't be read says why.
+  assert.throws(() => validateImperialAssaultSeatView({ ...real.view('Blue'), legalActions: [{ id: 'x:1', type: 'teleport', label: 'x' }] }, 'Blue'), /an action of a kind Buddy doesn't know \(teleport\)/);
 });
 
 test('Black plays its player\'s pick, and puts a bigger choice to a stronger model, never off the list', async () => {
@@ -220,9 +240,64 @@ test('the campaign: Buddy saves the play group\'s record and loads the next miss
   assert.ok(!lines.some(l => /agenda/i.test(l)), 'the Empire\'s purchases stay secret');
 });
 
+// The mod's own campaign setup, through the session loop as it runs at the table: Buddy says each step, a Rebel Buddy
+// takes its hero, Black takes its class and builds its agenda deck, the person agrees the greens, and only then does
+// the seating (and start) come.
+test('Buddy guides the mod\'s own campaign setup and takes its part, before any start', async () => {
+  const run = await setup({ assign: { Blue: 'person', Red: 'buddy' }, table: { modSetup: 'choosing', unused: false } });
+  run.session.queue('options', { heroes: { Red: 'gaarkhan' }, campaign: { group: 'friday' } }, null);
+  for (let i = 0; i < 6; i++) await run.session.tick();
+  assert.ok(run.lines.some(l => l.startsWith('Setup: ')), run.lines.join('\n'));
+  assert.ok(!run.lines.some(l => /has not started yet/.test(l)), 'no seating or start before the setup is done');
+  assert.equal(run.real.eval("return tostring((IASetup.matAt(W.heroSheet['Gaarkhan'].pos)))"), 'Red', 'the Rebel Buddy put its hero on its organiser: ' + run.lines.join('\n'));
+  run.real.run("W.drag('Jyn Odan', 'Blue')");
+  for (let i = 0; i < 3; i++) await run.session.tick();
+  assert.ok(run.lines.some(l => l.includes('Blue: press the button with Jyn Odan')), 'a person is reminded to press the button on their sheet');
+  run.real.run("W.press('Jyn Odan', 'Blue')");
+  for (let i = 0; i < 20 && !run.lines.some(l => /^Waiting for Blue to say yes or no/.test(l)); i++) await run.session.tick();
+  assert.ok(run.lines.some(l => /^Waiting for Blue to say yes or no/.test(l)), run.lines.join('\n'));
+  run.session.command('yes Blue');
+  for (let i = 0; i < 6; i++) await run.session.tick();
+  const pub = validateImperialAssaultPublic(run.real.public());
+  assert.equal(pub.phase, 'seating', pub.note);
+  // The organisers decided the seats: the window says start, not "choose the seats".
+  assert.equal(pub.modSetup, true);
+  assert.ok(run.lines.some(l => /^Aftermath is ready to start\.$/.test(l)), 'now the start line: ' + run.lines.join('\n'));
+  assert.ok(!run.lines.some(l => /has not started yet|Type start when the seats are set/.test(l)), 'not the seating lines');
+  for (const set of ['Imperial Industry', 'Agents of the Empire', 'Retaliation']) {
+    for (const l of run.lines) assert.ok(!l.includes(set), `the Buddy window names an agenda set: ${l}`);
+  }
+});
+
+// While the mod's setup waits on people (nothing changed, no Buddy seat to serve), Buddy polls less often: every request
+// runs on TTS's main thread.
+test('during the mod\'s setup, an idle table is polled every two seconds rather than every one', async () => {
+  const run = await setup({ assign: { Blue: 'person', Red: 'person' }, table: { modSetup: 'choosing', unused: false } });
+  const waits = [];
+  await run.session.run({ pollMs: 1000, sleep: async ms => { waits.push(ms); if (waits.length >= 6) run.session.stopped = true; } });
+  assert.equal(waits[0], 1000, 'the first poll after a change comes at the usual pace');
+  assert.ok(waits.slice(-3).every(ms => ms === 2000), `then, once the seats have settled, every two seconds: ${waits.join(', ')}`);
+  // People drag their heroes: the table changes, and the pace comes back.
+  run.real.run("W.drag('Fenn Signis', 'Blue')");
+  run.session.stopped = false;
+  waits.length = 0;
+  await run.session.run({ pollMs: 1000, sleep: async ms => { waits.push(ms); if (waits.length >= 1) run.session.stopped = true; } });
+  assert.equal(waits[0], 1000, 'a change brings back the usual pace');
+});
+
 test('a mission\'s files are read for the table, and only Lua missions Buddy has', async () => {
   const source = await missionSource('a-new-threat');
   assert.match(source, /^do\n/);
   assert.match(source, /IAMap\.define/); assert.match(source, /IAMissions\['a-new-threat'\]/);
   await assert.rejects(() => missionSource('../secret'), /not a mission/);
+});
+
+test('the campaign keeper asks for Black\'s record only when it saves, so Black\'s other views stay small', async () => {
+  const calls = [];
+  const view = { campaign: { stage: 1, step: 'rebelUpgrade', played: [], credits: 0, influence: 0, current: null, heroes: [] }, matchId: 'm' };
+  const client = { call: async request => { calls.push(request); return { ok: true }; } };
+  const keeper = campaignKeeper({ client, group: 'g', home: 'nowhere', save: () => {}, log: () => {} });
+  await keeper.view(view);
+  assert.equal(calls.length, 1);
+  assert.deepEqual({ op: calls[0].op, seat: calls[0].seat, record: calls[0].record }, { op: 'view', seat: 'Black', record: true });
 });

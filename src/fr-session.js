@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { commandBlock, say } from './console-format.js';
 import { describeView, validateView } from './flamme-rouge.js';
 import { flammeRougeFinish, flammeRougeRound } from './history.js';
+import { chatCommandGroup } from './table-chat.js';
 
-export const flammeRougeCommands = ['start', 'ready', 'reveal', 'pause', 'resume', 'status', 'memory', 'stop'];
+// The commands, in the groups help shows them in (src/console-format.js).
+export const flammeRougeCommandGroups = [['Game', ['start', 'ready', 'reveal', 'status']], ['Buddy', ['pause', 'resume', 'memory', 'stop']]];
+export const flammeRougeCommands = flammeRougeCommandGroups.flatMap(([, commands]) => commands);
 const controlCommands = new Set(['start', 'ready', 'reveal', 'pause', 'resume']);
-const help = 'Commands: ' + flammeRougeCommands.join(', ') + '.';
 
 // The call script reports when the TTSBuddy global is gone, as after another table is loaded.
 const agentMissing = error => error?.agentMissing === true;
@@ -125,8 +128,9 @@ export class FlammeRougeSession {
       this.log(this.view ? describeView(this.view) : 'Buddy has no view of the table yet.');
       return;
     }
+    // help, and anything that is not a command, shows the commands.
     if (!controlCommands.has(name)) {
-      this.log(help);
+      this.help();
       return;
     }
     if (name === 'pause') {
@@ -138,6 +142,10 @@ export class FlammeRougeSession {
       this.log('Buddy resumed and will look at the table again.');
     }
     this.controls.push({ command: name, attempts: 0, request: { op: 'control', requestId: randomUUID(), command: name } });
+  }
+
+  help() {
+    say(this.log, commandBlock([...flammeRougeCommandGroups, ...(this.chat ? [chatCommandGroup] : [])]));
   }
 
   canAct(view) {

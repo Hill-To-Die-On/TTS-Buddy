@@ -165,6 +165,12 @@ function IT.sync(st, T, p)
   local L, grid = layoutFor(p), gridOf(p)
   local s = p.s
   local changed = 0
+  -- On the mod's map, the mod's own figures (agent/modfigures.lua): Buddy's numbers pushed to them first.
+  local MF = IAModFigures
+  if MF then MF.push(st, T, p) end
+  -- The mod's terminals, crates and doors on its map, likewise (agent/modmap.lua).
+  if IAModMap then changed = changed+IAModMap.pushPieces(st, T, p) end
+  local function mods(k) return MF~=nil and MF.owned(st, k) end
   local function place(k, pos, make, name, description, tint)
     local obj = piece(st, T, k)
     if not obj then
@@ -174,7 +180,7 @@ function IT.sync(st, T, p)
       -- A piece someone is holding is left alone until they put it down.
       T.move(obj, pos); changed = changed+1
     end
-    if obj then
+    if obj and not mods(k) then
       local said = st.labels[k]
       local now = name..'|'..(description or '')
       if said~=now then setup(obj, name, description, tint); st.labels[k] = now end
@@ -182,6 +188,8 @@ function IT.sync(st, T, p)
     return obj
   end
   local function drop(k)
+    -- A figure of the mod's is never destroyed by Buddy: IAModFigures.push gave it 0 health, and the mod took it off.
+    if mods(k) then st.pieces[k], st.labels[k], st.modOwned[k] = nil, nil, nil; return end
     local obj = piece(st, T, k)
     if obj then pcall(function() obj.destruct() end); changed = changed+1 end
     st.pieces[k] = nil; st.labels[k] = nil
@@ -191,6 +199,8 @@ function IT.sync(st, T, p)
     local k = 'figure:'..id
     if IAPlay.isObject(f) then
       -- An attackable object (a terminal, a resealed door) has a marker below, not a pawn.
+    elseif f.alive and MF and MF.pending(st, id) then
+      -- Its group's figures are on their way from the mod's deployment card: no pawn meanwhile.
     elseif f.alive then
       local pos = IT.centre(L, grid, f.x, f.y, f.w, f.h)
       pos.y = L.y+0.5
@@ -259,9 +269,10 @@ end
 -- Takes every piece of Buddy's off the table and puts the mod's own lines back.
 function IT.clear(st, T)
   for k,g in pairs(st.pieces) do
-    local obj = T.get(g)
+    local obj = not (IAModFigures and IAModFigures.owned(st, k)) and T.get(g)
     if obj then pcall(function() obj.destruct() end) end
   end
+  if IAModFigures then IAModFigures.clear(st) end
   st.pieces, st.labels, st.labelled, st.linesSig = {}, {}, false, nil
   if st.modLines then T.lines(st.modLines); st.modLines = nil end
 end
@@ -290,29 +301,50 @@ local function read(name)
   return nil
 end
 
--- Brings the mod's threat, threat level and round to the play's. Each loop is bounded, so a function that does
--- nothing (or something else) can't hang the table. Returns what it did, for the tests and the notes.
+-- Brings the mod's threat, threat level and round to the play's, through the mod's quiet setters (setRound,
+-- setThreatLevel, setThreat: one number each, no chat line, no colour check, no cap; audit finding 3), never the
+-- panel's clickers, which print a line a step and wrap (round 20 back to 1 with no threat, threat level 6 back to 2).
+-- When the round moves on, flipATs readies the mod's activation icons. In a campaign, setCredits shows the party's
+-- credits. Buddy keeps threat within 0 to 20 itself. Returns what it did, for the tests and the notes.
 function IT.syncTrackers(st, T, p)
   if st.trackers==false then return {} end
   local s = p.s
   local did = {}
+  local function set(setter, getter, want)
+    if want==nil then return end
+    if read(getter)~=want and call(setter, want) then did[#did+1] = setter end
+  end
   local round = read('getRound')
-  if round and round<s.round then
-    for _=1,math.min(20, s.round-round) do if call('EndofRound', IT.BLACK) then did[#did+1] = 'EndofRound' end end
-  end
-  local level = read('getThreatLevel')
-  if level and s.threatLevel and level~=s.threatLevel then
-    for _=1,5 do
-      if read('getThreatLevel')==s.threatLevel then break end
-      if call('ThreatLevelAdd', IT.BLACK) then did[#did+1] = 'ThreatLevelAdd' end
+  if round and round~=s.round then
+    if round<s.round and call('flipATs') then
+      did[#did+1] = 'flipATs'
+      if IAModFigures then IAModFigures.readied(st) end
     end
+    if call('setRound', s.round) then did[#did+1] = 'setRound' end
   end
-  for _=1,25 do
-    local threat = read('getThreat')
-    if not threat or threat==(s.threat or 0) then break end
-    local name = threat<(s.threat or 0) and 'ThreatAdd' or 'ThreatSub'
-    if not call(name, IT.BLACK) then break end
-    did[#did+1] = name
+  set('setThreatLevel', 'getThreatLevel', s.threatLevel)
+  set('setThreat', 'getThreat', math.max(0, math.min(20, s.threat or 0)))
+  for _,d in ipairs(IT.syncCampaign(st)) do did[#did+1] = d end
+  return did
+end
+
+-- The mod's Rebel Credits and Rebel XP trackers from the campaign record, through its quiet setters (setCredits,
+-- setXP; the mod keeps one XP number for the party, so it shows the heroes' unspent XP together). Called whenever the
+-- record moves on: after a mission's result, each choice between missions, and with the other trackers.
+function IT.syncCampaign(st)
+  local did = {}
+  local cs = st.campaign
+  local r = cs and cs.record
+  if not r or st.trackers==false then return did end
+  if r.credits and st.creditsShown~=r.credits and call('setCredits', r.credits) then
+    st.creditsShown = r.credits
+    did[#did+1] = 'setCredits'
+  end
+  local xp = 0
+  for _,h in ipairs(r.heroes or {}) do xp = xp+(h.xp or 0) end
+  if st.xpShown~=xp and call('setXP', xp) then
+    st.xpShown = xp
+    did[#did+1] = 'setXP'
   end
   return did
 end

@@ -20,7 +20,7 @@ IAMissions['chain-of-command'] = {
 
   map = {
     grid = 'chain-of-command',   -- IAMap.maps['chain-of-command']
-    placement = nil,             -- the mod's table: not lined up yet
+    placement = nil,             -- the mod's table: the model fits offline (D3), no placement file yet
     areas = {'operations-room', 'hangar'},
     objects = {
       {id='terminal-1', kind='terminal', at='10,4'},

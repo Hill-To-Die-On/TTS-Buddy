@@ -77,7 +77,7 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
 **Stage A, survey: done offline on 11 November 2026.** Full notes are in [the stage A notes](notes/imperial-assault-stage-a.md).
 - **Blocker: the mod's files aren't on this PC.** It has never been loaded here, so none of its 1,553 files have been downloaded: no map models or images, no card images, no PDFs. One live load in TTS would download them all.
 - **The mission texts:** whether either of the two unnamed PDFs is the Campaign Guide can't be told until they're downloaded. The mod's Aftermath story card carries no mission text.
-- **The map table:** 135 entries are in use. 116 are whole 3D map models placed from a bag, and 19 are flat images that also list their doors, crates, tokens and terminals. Aftermath's pieces sit on a square grid, so where every tile and marker goes is known. Which squares each tile covers, and its walls and terrain, are in the files not yet downloaded.
+- **The map table:** 135 entries are in use. 116 are whole 3D map models placed from a bag, and 19 are flat images that also list their doors, crates, tokens and terminals. Aftermath's pieces sit on a square grid and fit the Campaign Guide's grid offline, so where every tile and marker goes is known (to be confirmed live). The tile meshes and images, which show each tile's walls and terrain, are in the files not yet downloaded; the guide's own map gave the grid.
 - **The mod's script:**
   - drawing a story card gives it a button that loads the map and pieces;
   - deployment cards spawn figure tokens;
@@ -90,7 +90,7 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
 **Stage B so far.**
 - `tts/imperial-assault/profile.lua` describes the table, drafted and mostly high confidence. Unit speeds, costs and abilities are missing because they're only on the card images.
 - `tts/imperial-assault/rule-sheet.md` is Buddy's own-words rule sheet. `rules-coverage.md` lists every rule with a test position, each marked sure or to check against the Rules Reference Guide.
-- `maps/FORMAT.md` and `maps/map.lua` set out the grid format, and `maps/training-yard.lua` is an original practice map. Aftermath's placement of 17 tiles and 12 markers is mapped; its playable grid isn't yet.
+- `maps/FORMAT.md` and `maps/map.lua` set out the grid format, and `maps/training-yard.lua` is an original practice map. Aftermath's playable grid is `maps/aftermath.lua`, and `maps/aftermath-placement.lua` holds the mod's own Aftermath model (eight Core tiles, four terminals, three crates, a door and the Rebel entrance token), which fits that grid offline and is to be confirmed live. The placement file first described Siege on Geonosis by mistake (the same model GUID, in the Lothal bag).
 - **The tactical rules engine is built** in `tts/imperial-assault/tactics/`, with a full reference in its README. It covers:
   - the six dice, using the mod's own face table;
   - units as data;
@@ -138,7 +138,7 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
   - the Storage Room and the Atrium.
 
   The map format gained blocking edges and named areas.
-- **The mission matches the guide.** It now has four terminals, not the three read from the mod's markers. Every object, point and starting figure has its square, and the checker cross-checks a mission against its grid.
+- **The mission matches the guide.** It has four terminals, as the guide does. The three first read from the mod's markers came from Siege on Geonosis; the real Aftermath model has four too. Every object, point and starting figure has its square, and the checker cross-checks a mission against its grid.
 - **The Core campaign's structure** is data in `missions/core-campaign.lua`:
   - the log's 11 stages, with threat levels 2 to 6;
   - all 30 missions;
@@ -156,7 +156,7 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
   - Hidden and Bleeding, whose cards aren't in the books.
   - The heroes' weapons in play. Their class decks are now read for the campaign (below), but the weapons' attacks belong to the tactics engine.
   - Command cards, and what class and agenda cards do in play. The campaign layer below keeps their ids, costs and summaries.
-  - Placing the grid on the TTS table. The mod's 3D Aftermath doesn't match the guide's layout under any rotation or offset, so the map has to be loaded once in TTS to find its door, terminals and crates.
+  - Placing the grid on the TTS table. The mod's 3D Aftermath fits the guide's grid offline (square (c, r) at table x = 6c - 40.5, z = 26.5 - 6r), but one live load in TTS is still needed to confirm it by reading the door, terminals and crates.
 
 **The campaign layer, 12 November 2026.** A Core campaign can now run in the rules logic from Aftermath to a finale, with the record carried between missions. It's in `tts/imperial-assault/campaign/`, with a full reference in its README.
 - **The campaign record** is plain data that saves as JSON. It holds:
@@ -214,11 +214,11 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
 - **Tests:** `test/ia-player.lua` checks that every choice is legal and that games finish. It checks that the Empire never reads a Rebel secret and that each view holds only its own side's secrets. It also has hand-built positions with a clearly best move: shoot the nearly wounded hero; damage or accuracy surges by range; Self-Destruct or not; step into the doorway; reseal the door or harden the terminals; reinforce at the threatened terminal. It covers the lettered questions and the token rule too.
 **The table agent and the Node side, 12 November 2026.** Built and tested offline. The live check is still to do: host TTS was closed, and the test VM froze before TTS could start. The split of the work is in [the Core campaign plan](imperial-assault-campaign.md).
 - **Seats:** Black is Buddy, the Empire and games master, and can't be taken over. The Rebel seats are people, each with a hero: Fenn, Gaarkhan or Diala, the heroes the rules have so far.
-- **The map is Buddy's own grid, unless the live check finds the mod's matches.** The grid is drawn on the table where the mod puts Aftermath, with numbered columns and rows. Buddy puts its own pawns on it, and blocks for the terminals and crates. The mod's own 3D Aftermath, as cached, doesn't match the Campaign Guide's layout. If the mod's mission-load map turns out to line up, a layout setting puts Buddy's pawns on the mod's tiles instead.
+- **The map is the mod's own 3D map, with Buddy's own grid as the fallback.** The mod's Aftermath model (the one in the Core 3D maps bag) fits the Campaign Guide's grid offline: its four terminals, three crates and Rebel entrance token land on squares of the same kind, and its door on the edge between columns 6 and 7 at rows 6 and 7 (`docs/notes/imperial-assault-mod-features.md`, D3, and `maps/aftermath-placement.lua`). That fit is still to be confirmed live. An earlier offline check said it didn't match; it had read Siege on Geonosis, which shares Aftermath's model GUID `3f7997` in the Lothal bag. Buddy loads the mission on the mod's own map and moves the mod's own figures to the layout in D3 (origin x -1.5, z -0.5, square 6.0, no turn): the heroes' figures from their sheets, and each Imperial group spawned from its deployment card through the mod, one card at a time, with Buddy's health, conditions and activations pushed to them. If the live reading disagrees, Buddy falls back to its own grid, drawn on the table where the mod puts Aftermath, with its own pawns and blocks for the terminals and crates.
 - **Playing:**
-  - People move their hero's pawn, and Buddy reads where it was put down. Every choice is also a button on Buddy's board beside the map, and Done ends an activation.
+  - People move their hero's figure (or Buddy's pawn on its own grid), and Buddy reads where it was put down. Every choice is also a button on Buddy's board beside the map, and Done ends an activation.
   - Dice are rolled in the rules logic and shown in chat and on the board.
-  - Threat, threat level and round follow on the mod's own trackers, through its Black-only controls.
+  - Threat, threat level and round follow on the mod's own trackers. Its setters (`setThreat`, `setThreatLevel`, `setRound`) are open to any script and print nothing; only the panel's click handlers check for Black. (An earlier version of this page said the trackers changed only through Black-only controls.)
 - **As games master** Buddy reports every fact to the mission tracker and carries out what fires:
   - the reserves at Fortified, with the Empire choosing the E-Web's point;
   - Lockdown's choice;

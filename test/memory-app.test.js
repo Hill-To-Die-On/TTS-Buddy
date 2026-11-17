@@ -13,6 +13,7 @@ import { builtInPack } from '../src/game-packs.js';
 import { saveBenchmarkResult, saveTunedSettings } from '../src/learnings.js';
 import { GB } from '../src/resources.js';
 import { FakeFlammeRouge, tableHandler } from './fake-flamme-rouge.js';
+import { blockAfter } from './console-lines.js';
 import { mockTts } from './mock-tts.js';
 
 // Buddy's start-up with each game's memory (docs/game-memory.md, first steps and "Done means").
@@ -94,6 +95,7 @@ test('a fresh start creates the game memory and puts its history there; a second
   assert.equal(await second.run, 0);
   assert.equal(JSON.parse(readFileSync(join(folder, 'index.json'), 'utf8')).createdAt, index.createdAt, 'read back, not made again');
   const shown = second.lines.slice(second.lines.findIndex(line => /^What Buddy knows about Flamme Rouge/.test(line)));
+  assert.equal(second.lines[second.lines.findIndex(line => /^What Buddy knows about Flamme Rouge/.test(line)) - 1], '', 'a blank line before the memory');
   assert.equal(shown[0], `What Buddy knows about Flamme Rouge, kept in ${folder}:`);
   assert.equal(shown[1], "Table profile: built in, reviewed. Measured by hand from the Workshop table's cached save, and checked by hello on the live table.");
   assert.match(shown.find(line => /^History: /.test(line)), new RegExp(`^History: learned on this PC on \\d+ \\w+ \\d{4}, played\\. ${records.length} records in this folder\\.$`));
@@ -189,13 +191,13 @@ test('Signal Run keeps its history in its own memory folder and answers the memo
   stdin.write('memory\n');
   await until(() => lines.some(line => /^What Buddy knows about Signal Run/.test(line)), 'the memory lines');
   stdin.write('help\n');
-  await until(() => lines.includes('Commands: pause, resume, memory, stop'), 'the help line');
+  await until(() => lines.includes('  Buddy: pause, resume, memory, stop'), 'the help lines');
   stdin.write('stop\n');
   assert.equal(await run, 0);
   const record = JSON.parse(readFileSync(join(home, 'games', 'signal-run', 'history.jsonl'), 'utf8').split('\n')[0]);
   assert.equal(record.matchId, 'm1');
   assert.doesNotMatch(JSON.stringify(record), /Jam/);
-  assert.ok(lines.includes('Buddy started (deterministic). Commands: pause, resume, memory, stop. Use the table controls for takeover.'));
+  assert.ok(lines.includes('Buddy started (deterministic).') && lines.includes('Use the table controls for takeover.') && lines.includes('Type help for the commands.'));
   assert.ok(lines.includes('Score Human 1, Buddy 0; turn human, running'), lines.join('\n'));
   assert.ok(lines.every(line => !/—/.test(line)), 'no em dashes in anything a player reads');
 });
@@ -300,7 +302,7 @@ test('start-buddy --seats plays Horrified on version 2 with three Buddies and a 
   const { stdin, lines, run } = await launch(t, agent, {
     home, argv: ['--local', '--baseline', '--seats', 'Red=person,Blue=buddy,Yellow=buddy,Orange=buddy', '--monsters', 'dracula,creature'],
   });
-  await until(() => lines.some(line => /^Seats: /.test(line)), 'the seats');
+  await until(() => lines.includes('Seats'), 'the seats');
   stdin.write('start\n');
   await until(() => lines.includes('The table accepted start.'), 'the start');
   const unknown = real.public().state.unknownItems[0];
@@ -334,8 +336,13 @@ test('start-buddy --seats plays Horrified on version 2 with three Buddies and a 
   stdin.write('stop\n');
   assert.equal(await run, 0);
 
-  assert.ok(lines.includes('Seats: Red person (the Mayor), Yellow Buddy (the Archaeologist), Green empty, Blue Buddy (the Scientist), Purple empty, Pink empty, Orange Buddy (the Inspector).'), lines.filter(l => /^Seats/.test(l)).join('\n'));
-  assert.match(lines.find(line => /^Buddy joined Horrified/.test(line)), /^Buddy joined Horrified \(deterministic, table agent horrified-agent\/1\)\. Commands: start, seats, /);
+  assert.deepEqual(blockAfter(lines, 'Seats'), ['Red: person (the Mayor)', 'Yellow: Buddy (the Archaeologist)', 'Green: empty', 'Blue: Buddy (the Scientist)',
+    'Purple: empty', 'Pink: empty', 'Orange: Buddy (the Inspector)'], lines.join('\n'));
+  const joined = lines.findIndex(line => /^Buddy joined Horrified/.test(line));
+  assert.equal(lines[joined], 'Buddy joined Horrified (deterministic, table agent horrified-agent/1).');
+  assert.equal(lines[joined - 1], '', 'a blank line before the join');
+  assert.equal(lines[joined + 1], 'Type help for the commands.');
+  assert.ok(!lines.some(line => /^Commands: /.test(line)));
   assert.ok(lines.includes('Blue (Buddy, the Scientist) will use the rules-based player.'));
   assert.ok(lines.includes("Buddy's rules-based play for Horrified uses its built-in settings."));
   assert.ok(lines.includes('Table profile: learned, in the game pack, drafted. Drafted from a survey of the unpacked Universal Monsters table; not yet checked in a played game.'));
@@ -375,7 +382,7 @@ test("Horrified's tuned settings in memory are loaded at start-up, said in one l
     },
   };
   const { stdin, lines, run } = await launch(t, agent, { home, argv: ['--local', '--baseline', '--seats', 'Blue=buddy,Yellow=buddy', '--monsters', 'dracula,creature'] });
-  await until(() => lines.some(line => /^Seats: /.test(line)), 'the seats');
+  await until(() => lines.includes('Seats'), 'the seats');
   stdin.write('start\n');
   await until(() => acted.some(entry => entry.couldEnd), "a Buddy's move in the Hero Phase", 60_000);
   stdin.write('stop\n');
@@ -393,16 +400,21 @@ test('start-buddy --guided sends guided with the start, and the baseline says it
   const fromNode = [];
   const agent = { handle: request => { fromNode.push(request); return real.handle(request); } };
   const { stdin, lines, run } = await launch(t, agent, { home, argv: ['--local', '--baseline', '--guided', '--seats', 'Red=person,Blue=buddy', '--monsters', 'dracula,creature'] });
-  await until(() => lines.some(line => /^Seats: /.test(line)), 'the seats');
+  await until(() => lines.includes('Seats'), 'the seats');
   stdin.write('start\n');
   await until(() => lines.includes('The table accepted start.'), 'the start');
+  stdin.write('help\n');
+  await until(() => lines.includes('Commands'), 'the help');
   stdin.write('stop\n');
   assert.equal(await run, 0);
   const start = fromNode.find(request => request.op === 'control' && request.command === 'start');
   assert.equal(start.guided, true);
   assert.deepEqual(start.monsters, ['dracula', 'creature']);
   assert.ok(lines.includes("This is a guided game. With --baseline Buddy has no model, so each pause shows the table's own words without a note from Buddy."), lines.join('\n'));
-  assert.match(lines.find(line => /^Buddy joined Horrified/.test(line)), /ok <colour>, next, /);
+  const commands = blockAfter(lines, 'Commands').join('\n');
+  assert.match(commands, /ok <colour>/);
+  assert.match(commands, /\bnext\b/);
+  assert.match(commands, /^Table chat: chat on\|quiet\|off/m);
 });
 
 test('--seats or --monsters with a mistake is refused before anything starts', async () => {

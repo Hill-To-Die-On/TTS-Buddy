@@ -13,7 +13,7 @@
 -- the light strip across the big south room (rows 8 and 9) are floor art: the square lines run through them and they
 -- have no red or blue outline. No E-Web is drawn on this map.
 --
--- North is the top of the guide's map. Not lined up with the mod's 3D table yet: see alignment below.
+-- North is the top of the guide's map. Its place on the mod's table: see alignment below.
 --
 -- The mission has no entrance: the Rebels set up on any empty squares. The format needs one entrance to check that
 -- every square can be reached, so the entrance point below (7,7, in the middle of the big south room) is only an
@@ -75,5 +75,5 @@ IAMap.define{
   -- at 9,3), 28B the south-east room (label at 12,9), 18B the south-west room's foot (label at 4,10), 31B the south-west
   -- room's rows 7 and 8 (label at 3,8), 39B its row 9 (label at 4,9).
   table = nil,
-  alignment = 'Not lined up with the mod\'s 3D table yet. Line it up from a live load: read where the loaded map\'s doors, caches and crates sit on the table.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x -7.55, z 11.65, square 5.034, turn 180?, 2 of 2 markers matched with no mirror. Only two markers were matched, so a half turn fits as well as the true one and the origin lands well off the table centre: treat it as unknown until checked live. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's doors, caches and crates sit.",
 }

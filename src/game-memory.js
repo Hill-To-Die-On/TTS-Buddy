@@ -257,7 +257,8 @@ export function describeMemory(memory, { oldHistory = 0, title } = {}) {
     lines.push(`${part.title}: ${where}, ${part.trust}. ${basis}`);
   }
   if (!memory.part('history') && oldHistory) lines.push(`History: ${oldHistory} records in the old ${oldHistoryName}, none in this folder yet.`);
-  lines.push(`Trust goes from drafted to tested, played and reviewed. To clear what Buddy learned, start it with --reset-learnings ${memory.index.game}, ` +
-    `or with --forget-game ${memory.index.game} to delete this folder.`);
+  lines.push('Trust goes from drafted to tested, played and reviewed.',
+    `To clear what Buddy learned, start it with --reset-learnings ${memory.index.game}.`,
+    `To delete this folder, start it with --forget-game ${memory.index.game}.`);
   return lines;
 }

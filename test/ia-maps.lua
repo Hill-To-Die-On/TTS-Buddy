@@ -112,19 +112,24 @@ eq(#M.pointsOf(yard, 'deployment'), 4); eq(#M.pointsOf(yard, 'terminal'), 2)
 eq(M.reachable(yard, 1, 4)['7,1'], nil, 'the north room is behind a door')
 print('Imperial Assault map grid tests passed')
 
--- Aftermath's placement data (not yet a grid): every piece sits on the square grid it claims.
+-- Aftermath's placement data: the mod's own Aftermath model (Core 3D bag), as read from the cached save. Its pieces
+-- sit on the model's own square grid, and the model is placed the way the mod's LoadMap places it.
 dofile('tts/imperial-assault/maps/aftermath-placement.lua')
 local A = IAMapPlacement.aftermath
 assert(A and #A.tiles>0 and #A.markers>0, 'Aftermath placement data loads')
+assert(A.status:find('offline', 1, true) and A.status:find('confirmed live', 1, true), 'described as fitting offline, to be confirmed live')
+eq(A.bag, '60e8b6', 'the Core 3D bag, not the Lothal bag that shares the model GUID')
+eq(A.load.x, -1.5); eq(A.load.y, 1.37); eq(A.load.z, 5.5); eq(A.load.rotation, 270); eq(A.load.scale, 1.4)
 local function nearHalf(v) return math.abs(v*2-math.floor(v*2+0.5))<0.15 end
 for _,t in ipairs(A.tiles) do assert(nearHalf(t.x) and nearHalf(t.z), t.name..' sits on the square grid') end
-local terminals, doors, crates = 0, 0, 0
-for _,mk in ipairs(A.markers) do
-  if string.find(mk.name, 'Terminal', 1, true) then terminals = terminals+1 end
-  if mk.name=='Door' then doors = doors+1 end
-  if mk.name=='Crate' then crates = crates+1 end
-end
-eq(terminals, 3, 'the mod model has three terminal markers'); eq(doors, 1, 'one door'); eq(crates, 3, 'three crates')
+local counts = {}
+for _,mk in ipairs(A.markers) do counts[mk.kind] = (counts[mk.kind] or 0)+1 end
+eq(counts.terminal, 4, 'the real Aftermath model has four terminals'); eq(counts.door, 1, 'one door'); eq(counts.crate, 3, 'three crates')
+eq(counts.entrance, 1, 'one Rebel entrance token')
+for _,mk in ipairs(A.markers) do assert(not mk.name:find('Battle Droid', 1, true) and not mk.name:find('Blue Terminal', 1, true), 'nothing from Siege on Geonosis') end
+local named = {}
+for _,t in ipairs(A.tiles) do named[#named+1] = t.name end
+eq(table.concat(named, ', '), 'Core 7, Core 10, Core 18, Core 22, Core 25, Core 32, Core 35, Core 38', 'the named Core tiles')
 print('Imperial Assault Aftermath placement tests passed')
 
 -- Aftermath's grid, read from the Campaign Guide's mission map (maps/aftermath.lua).
@@ -169,6 +174,59 @@ eq(table.concat(list, ' '), '5,2 4,7 11,8', 'three crates')
 eq(#af.areas['storage-room'], 16); eq(#af.areas.atrium, 14)
 eq(M.areaOf(af, 6, 3), 'storage-room'); eq(M.areaOf(af, 9, 5), 'atrium'); eq(M.areaOf(af, 8, 8), 'atrium'); eq(M.areaOf(af, 7, 6), nil)
 eq(table.concat(M.maps.aftermath.tiles, ' '), '07A 10A 18A 22B 25B 32B 35B 36B 36B 38B', 'the guide\'s tile list')
-eq(M.maps.aftermath.table, nil, 'not yet placed on the mod\'s table (see alignment)')
-assert(M.maps.aftermath.alignment and M.maps.aftermath.alignment:find('do not fit'), 'says why it is not lined up with the mod model')
+eq(M.maps.aftermath.table, nil, 'no table field until the live check confirms the fit (see alignment)')
+assert(M.maps.aftermath.alignment and M.maps.aftermath.alignment:find('fits this grid offline', 1, true), 'says the mod model fits offline')
+assert(not M.maps.aftermath.alignment:find('do not fit', 1, true), 'and no longer says it does not')
+
+-- The fit: every terminal, crate and the entrance of the mod's model lands on a square of the same kind in the grid
+-- above, under the mapping col = 6.5 - z, row = 3.5 - x, and the door lands on the edge between columns 6 and 7, rows 6 and 7.
+local kinds = {terminal=true, crate=true, entrance=true}
+local matched = 0
+for _,mk in ipairs(A.markers) do
+  local col, row = IAMapPlacement.guideOf(A, mk.x, mk.z)
+  assert(math.abs(col-mk.col)<0.011 and math.abs(row-mk.row)<0.011, mk.guid..': col and row follow from x and z')
+  if kinds[mk.kind] then
+    local c, r = math.floor(col+0.5), math.floor(row+0.5)
+    assert(math.abs(col-c)<=0.45 and math.abs(row-r)<=0.45, mk.kind..' '..mk.guid..' sits within 0.45 of a square centre')
+    local found = false
+    for _,p in ipairs(M.pointsOf(af, mk.kind)) do if p.x==c and p.y==r then found = true end end
+    assert(found, mk.kind..' '..mk.guid..' lands on '..c..','..r..', which has no '..mk.kind..' in maps/aftermath.lua')
+    eq(mk.at, c..','..r, mk.guid..' recorded square')
+    local tx, tz = IAMapPlacement.tableOf(A, col, row)
+    assert(math.abs(tx-mk.table.x)<0.15 and math.abs(tz-mk.table.z)<0.15, mk.guid..': the table position follows from the mapping')
+    matched = matched+1
+  end
+end
+eq(matched, 8, 'four terminals, three crates and the entrance')
+-- Every point of those kinds in the grid has a marker on it, so none is left over either way.
+local function pointCount(kind) return #M.pointsOf(af, kind) end
+eq(pointCount('terminal'), 4); eq(pointCount('crate'), 3); eq(pointCount('entrance'), 1)
+-- The door: on the edge between columns 6 and 7 (within a quarter square) and rows 6 and 7, where the guide's door is.
+for _,mk in ipairs(A.markers) do
+  if mk.kind=='door' then
+    local col, row = IAMapPlacement.guideOf(A, mk.x, mk.z)
+    assert(math.abs(col-6.5)<0.25, 'the door is on the edge between columns 6 and 7')
+    assert(math.abs(row-6.5)<0.25, 'and between rows 6 and 7')
+    assert(M.edge(af, 6, 6, 7, 6)=='door:atrium-door' and M.edge(af, 6, 7, 7, 7)=='door:atrium-door', 'where the guide has its door')
+  end
+end
+-- The grid centre of the table layout: column 6.5 and row 4.5 land on x -1.5, z -0.5, and the square is 6.0.
+local cx, cz = IAMapPlacement.tableOf(A, 6.5, 4.5)
+assert(math.abs(cx+1.5)<1e-9 and math.abs(cz+0.5)<1e-9, 'the grid centre')
+local sx, sz = IAMapPlacement.tableOf(A, 7.5, 5.5)
+assert(math.abs(sx-cx-6)<1e-9 and math.abs(sz-cz+6)<1e-9, 'one square is 6.0 table units')
+-- The named tiles sit where the guide's labels put them (centres, within a tenth of a square).
+local tile = {}
+for _,t in ipairs(A.tiles) do tile[t.name] = t end
+local function near(t, col, row) assert(math.abs(t.col-col)<0.1 and math.abs(t.row-row)<0.1, t.name..' sits at '..col..','..row) end
+near(tile['Core 22'], 6.5, 3.5)  -- the Storage Room, columns 5 to 8, rows 2 to 5
+near(tile['Core 25'], 9.5, 6.5)  -- the Atrium, columns 8 to 11, rows 5 to 8
+near(tile['Core 32'], 9.5, 3.5)  -- the small room, columns 9 and 10, rows 3 and 4
+near(tile['Core 35'], 6.5, 6.5)  -- the corridor and door
+for _,t in ipairs(A.tiles) do
+  local number = t.name:match('Core (%d+)')
+  local listed = false
+  for _,g in ipairs(M.maps.aftermath.tiles) do if tonumber(g:match('^(%d+)'))==tonumber(number) then listed = true end end
+  assert(listed, t.name..' is in the guide tile list')
+end
 print('Imperial Assault Aftermath grid tests passed')

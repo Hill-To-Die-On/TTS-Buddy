@@ -13,7 +13,7 @@
 -- (a straight seam reads 54 to 68 on a 0 to 255 scale, like the board edge; a jigsaw seam or open floor lighter). That
 -- found the straight seams below, which the first reading had left open; everything else agreed.
 --
--- North is the top of the guide's map. The mod's own model of this map has not been lined up with the grid.
+-- North is the top of the guide's map. The mod's own model of it fits this grid offline (see alignment).
 IAMap.define{
   id = 'brushfire', name = 'Brushfire', mission = 'brushfire',
   trust = 'drafted', sure = 'high',
@@ -64,5 +64,5 @@ IAMap.define{
   -- tile with its pool, 8,6 to 11,8; 14A, 12A and 17A the south strip, west to east; 16A the south-east pool tile,
   -- 12,6 to 15,9. The others are not legible on the scan.
   table = nil,
-  alignment = 'Not lined up with the mod\'s 3D model of this map. Line it up from a live load: read where the loaded map\'s crates, explosive tokens and deployment points sit on the table.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x -2.62, z -0.12, square 3.750, turn 0, 4 of 4 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's crates, explosive tokens and deployment points sit.",
 }

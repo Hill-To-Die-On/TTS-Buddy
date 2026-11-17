@@ -19,7 +19,7 @@
 -- debris patches (taken as difficult) and the sludge with the corner floor (taken as open); it could be the other way
 -- round. The edge between the brown room and the small east room (15,12 to 15,13 E) is read as open.
 --
--- North is the top of the guide's map. The mod's own 3D model has not been lined up with this grid.
+-- North is the top of the guide's map. The mod's own 3D model fits this grid offline (see alignment).
 local function block(x1, y1, x2, y2)
   local out = {}
   for y=y1,y2 do for x=x1,x2 do out[#out+1] = x..','..y end end
@@ -84,5 +84,5 @@ IAMap.define{
   },
   tiles = {'19B', '21A', '22A', '23A', '24A', '25A', '27A', '28A', '30A', '32A', '32A', '33A', '34A', '36A', '36B', '36B', '37B'},
   table = nil,
-  alignment = 'Not lined up with the mod\'s table yet: read where the loaded map\'s doors and terminals sit.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x -3.07, z -0.14, square 4.300, turn 0, 3 of 3 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's doors and terminals sit.",
 }

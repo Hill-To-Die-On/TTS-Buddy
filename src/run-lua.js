@@ -85,6 +85,10 @@ const suites = [
   ['test/ia-campaign-play.lua', 'Imperial Assault offline campaign tests passed'],
   ['test/ia-agent-play.lua', 'Imperial Assault play tests passed'],
   ['test/ia-agent.lua', 'Imperial Assault agent tests passed', [iaBundle]],
+  ['test/ia-agent-setup.lua', 'Imperial Assault setup tests passed', [iaBundle]],
+  ['test/ia-agent-modmap.lua', 'Imperial Assault mod map tests passed', [iaBundle]],
+  ['test/ia-agent-modfigures.lua', 'Imperial Assault mod figures tests passed', [iaBundle]],
+  ['test/ia-agent-namespace.lua', 'Imperial Assault namespace tests passed', [iaBundle]],
   // Buddy in the table chat (docs/table-chat.md): each game's agent answers chat and hooks onChat.
   ['test/workshop-chat-agent.lua', 'Agent chat op tests passed', [bundle, '1']],
   ['test/workshop-chat-agent.lua', 'Agent chat op tests passed', [horrifiedBundle, '2']],

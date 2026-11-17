@@ -23,6 +23,12 @@ IAAgent = {}
 local A = IAAgent
 local TX, P, IT, S, J = IATactics, IAPlay, IATable, IAStage, Workshop.json
 A.VERSION = 'imperial-assault-agent/2'
+-- Buddy's bridge drops a reply over 64 KB without a word, so a request then times out on every retry (the overnight
+-- run's Under Siege): a reply over this many bytes comes back as a short error instead (agent/main.lua).
+A.MAX_REPLY = 60000
+-- A request taking longer than this many seconds is said at the table, once for its kind and revision: the bridge
+-- gives each request five seconds.
+A.SLOW = 3
 A.ANNOUNCEMENTS = 40
 A.PAGE = 8
 A.BUTTONS = 14 -- click handlers TTSBuddyIA1 to TTSBuddyIA14 (main.lua)
@@ -30,6 +36,16 @@ A.IMPERIAL = 'Black'
 A.REBELS = {'Blue', 'Red', 'Green', 'Purple'}
 A.CYCLE = {empty='person', person='buddy', buddy='empty'}
 A.BOARD = {x=26, z=21, y=0.6} -- east of the grid, clear of the mod's containers at x 48 (measured live)
+-- With the mission on the mod's own map (which reaches x 35 and z 24 for Aftermath), the board stands east of it, north
+-- of the mod's containers (x 48, z -18 to 12).
+A.BOARD_MODMAP = {x=46, z=21, y=0.6}
+-- Where the board goes: beside the mod's map when the mod's table is set up and the mission's map has a layout.
+function A.boardAt(st)
+  local m = IAMissions and IAMissions[st.mission or 'aftermath']
+  local grid = m and m.map.grid
+  if st.setupSnap and st.setupSnap.phase~='none' and grid and IAModMap.LAYOUTS[grid] then return A.BOARD_MODMAP end
+  return A.BOARD
+end
 
 local function bump(st) st.revision = st.revision+1 end
 local function arr(t) local out = J.array({}) for i,v in ipairs(t or {}) do out[i] = v end return out end
@@ -81,6 +97,7 @@ local function seated()
   end
   return out
 end
+A.seat, A.controller, A.bump, A.people = seat, controller, bump, people
 local function mayPress(st, T, clicker, colour)
   if clicker==colour then return true end
   return not seated()[colour] and clicker==T.host()
@@ -131,11 +148,27 @@ local function stageFor(st, colour)
   local cs = st.campaign
   local mine = seat(st, colour)
   if not mine then return out end
-  for _,ch in ipairs(S.choices(cs)) do
+  local all = S.choices(cs)
+  -- A done ends that part of the Rebel upgrades for every hero, so a Rebel Buddy waits with it while another Rebel
+  -- Buddy's hero still has a class card or an Item to take (the overnight run: Fenn's done closed the class cards
+  -- before Gaarkhan took his). A person may still say done whenever they like.
+  local othersBusy = false
+  if mine.side=='rebel' and mine.controller=='buddy' then
+    for _,s in ipairs(st.seats) do
+      if s.side=='rebel' and s.controller=='buddy' and s.colour~=colour and s.hero then
+        for _,ch in ipairs(all) do
+          if ch.hero==s.hero and (ch.kind=='classCard' or ch.kind=='buy') then othersBusy = true end
+        end
+      end
+    end
+  end
+  for _,ch in ipairs(all) do
     if mine.side=='imperial' then
       if ch.side=='imperial' then out[#out+1] = ch end
     elseif ch.side=='rebel' then
       if ch.hero and ch.hero==mine.hero then out[#out+1] = ch
+      elseif ch.kind=='done' and othersBusy then
+        -- (held back: another Rebel Buddy's hero is still choosing)
       elseif ch.shared or not ch.hero then out[#out+1] = ch end
     end
   end
@@ -154,6 +187,10 @@ local function legalFor(st, colour)
     end
     return out
   end
+  -- The mod's campaign setup (agent/setup-flow.lua): Black's class and agenda, a Rebel Buddy's hero, the greens.
+  if st.phase=='setup' then return IASetup.legal(st, colour) end
+  -- While the mod lays out the mission's map, nobody chooses yet.
+  if IAModMap.waiting(st) then return out end
   if playing(st) then
     local p = st.play
     local list = P.legal(p)
@@ -202,6 +239,11 @@ local function rebelResult(st, colour, actions)
   local res = {rev=st.revision}
   st.rebelPicks[colour] = res
   if #actions==0 or not s0 or s0.side~='rebel' or s0.controller~='buddy' then return res end
+  if st.phase=='setup' then
+    local a = actions[1]
+    res.id, res.reason, res.needsConsentFrom, res.text = a.id, a.reason, a.needsConsentFrom, a.prompt
+    return res
+  end
   local ok, r, why = nil, nil, nil
   if staging(st) then
     local choices = {}
@@ -248,11 +290,12 @@ local function viewAction(a)
   local v = {id=a.id, type=a.type, label=a.label, needsConsentFrom=a.needsConsentFrom}
   local c = a.rules
   if c then
-    for _,k in ipairs({'figure', 'group', 'to', 'target', 'space', 'condition', 'ability', 'with', 'option', 'letter'}) do if c[k]~=nil then v[k] = c[k] end end
+    for _,k in ipairs({'figure', 'group', 'to', 'target', 'space', 'condition', 'ability', 'with', 'option', 'letter', 'card'}) do if c[k]~=nil then v[k] = c[k] end end
     if c.to then v.square = P.squareName(c.to) end
     if c.spend then v.spend = arr(c.spend) end
   end
   if a.stage then v.kind, v.hero, v.cost = a.stage.kind, a.stage.hero, a.stage.cost end
+  if a.type=='setup' then v.kind, v.hero = a.kind, a.hero end
   if a.answer then v.answer = a.answer end
   return v
 end
@@ -262,6 +305,11 @@ function A.waitingFor(st)
   local out = J.array({})
   if st.status~='running' then return out end
   if st.pending then out[1] = {seat=st.pending.seat, kind='consent'}; return out end
+  if st.phase=='setup' then
+    for _,w in ipairs(IASetup.waiting(st)) do out[#out+1] = w end
+    return out
+  end
+  if IAModMap.waiting(st) then return out end
   if playing(st) then
     local p = st.play
     local who = P.chooserSeat(p, A.IMPERIAL)
@@ -348,6 +396,9 @@ end
 
 local function note(st)
   if st.pending then return st.pending.prompt end
+  if st.phase=='setup' then return IASetup.note(st) or '' end
+  if IAModMap.waiting(st) then return 'The mod lays out '..tostring(st.mapLoad.name)..'\'s map; Buddy checks it before play.' end
+  if st.phase=='seating' and st.setupSnap and st.setupSnap.phase~='none' then return 'The setup is done: type start in the Buddy window, or press Start the mission on Buddy\'s board.' end
   if st.phase=='seating' then return 'Choose who plays each Rebel seat and its hero, then Start. Black is Buddy, the Empire and games master.' end
   if st.phase=='finished' then return st.resultText or 'The mission is over.' end
   if st.phase=='campaign' then
@@ -385,6 +436,19 @@ local function campaignView(st)
     winner=r.winner or J.null, summary=S.summary(cs)}
 end
 
+-- The board's state, encoded once for each state of the play and then reused: each request runs on TTS's main thread,
+-- and encoding the figures and objects was most of a poll's work (measured on 17 November 2026). Anything that changes
+-- the state moves the revision or the tactics log, or the threat, the round or the news.
+function A.stateJson(st)
+  local p = st.play
+  if not p then return J.null end
+  local key = st.revision..'|'..#p.s.log..'|'..tostring(p.s.threat)..'|'..tostring(p.s.round)..'|'..#p.news..'|'..tostring(p.over and true)
+  if st.stateCache and st.stateCache.key==key and st.stateCache.play==p then return st.stateCache.raw end
+  local raw = J.raw(J.encode(stateView(st)))
+  st.stateCache = {key=key, raw=raw, play=p}
+  return raw
+end
+
 function A.public(st, T)
   local p = st.play
   local announcements = J.array({})
@@ -399,12 +463,14 @@ function A.public(st, T)
   end
   return {game='imperial-assault', mission=st.mission, matchId=st.matchId, revision=st.revision, phase=st.phase,
     status=st.status, busy=false, round=p and p.s.round or 0, note=note(st), seats=seatList(st), turn=turn, waitingFor=A.waitingFor(st),
-    missionInfo=missionView(st), state=stateView(st), announcements=announcements, winner=st.winner or J.null,
-    result=st.result or J.null, campaign=campaignView(st)}
+    missionInfo=missionView(st), state=A.stateJson(st), announcements=announcements, winner=st.winner or J.null,
+    result=st.result or J.null, campaign=campaignView(st),
+    -- The mod's own campaign setup is on the table: its organisers decide the seats, so the window says start.
+    modSetup=(st.setupSnap~=nil and st.setupSnap.phase~='none')}
 end
 
 -- What only the Imperial seat knows: the reserves, unrevealed events, and the whole campaign record (for saving).
-local function secrets(st)
+local function secrets(st, withRecord)
   local out = {}
   local p = st.play
   if p then
@@ -419,7 +485,8 @@ local function secrets(st)
     for _,e in ipairs(p.mission.endings or {}) do if not P.endingShown(p, e) then keptEndings[#keptEndings+1] = {id=e.id, text=e.text} end end
     out.keptRules, out.keptEndings = keptRules, keptEndings
   end
-  if st.campaign then out.record = IACampaign.toJSON(st.campaign.record) end
+  -- The whole record only when the campaign keeper asks for it, to save (it grows each mission).
+  if st.campaign and withRecord then out.record = IACampaign.toJSON(st.campaign.record) end
   return out
 end
 
@@ -433,15 +500,16 @@ local function questionFor(st, colour, actions)
     for i,o in ipairs(q.options or {}) do options[i] = {letter=o.letter, text=o.text} end
     return {kind=q.kind, text=q.text or '', options=options, answer=q.answer}
   end
-  if staging(st) and #actions>1 then
+  if (staging(st) or st.phase=='setup') and #actions>1 then
     -- IAImperial's stage question ranks by value alone; between missions there is no tactics state to give it, so the
     -- same question is built here: lettered options, the highest value the rules-based answer.
     local options, best, bestV = J.array({}), 1, -math.huge
     for i,a in ipairs(actions) do
       options[i] = {letter=string.char(64+i), text=a.label}
-      local v = a.stage.value or 0
+      local v = (a.stage and a.stage.value) or a.value or 0
       if v>bestV then best, bestV = i, v end
     end
+    if st.phase=='setup' then return {kind='setup', text='Campaign setup: the Empire chooses:', options=options, answer=string.char(64+best)} end
     return {kind='stage', text='Between missions, the Empire chooses:', options=options, answer=string.char(64+best)}
   end
   return nil
@@ -469,7 +537,7 @@ local function suggest(st, colour, actions, question)
   return actions[1].id
 end
 
-function A.view(st, T, colour)
+function A.view(st, T, colour, req)
   local v = A.public(st, T)
   v.seat = colour
   local actions = legalFor(st, colour)
@@ -483,10 +551,16 @@ function A.view(st, T, colour)
   local s0 = seat(st, colour)
   if st.pending and st.pending.seat==colour then v.decision = {kind='consent', prompt=st.pending.prompt, options=list} end
   if colour==A.IMPERIAL then
-    v.you = secrets(st)
+    v.you = secrets(st, req~=nil and req.record==true)
     local q = questionFor(st, colour, actions)
     if q then v.question = q; v.decision = {kind=q.kind, prompt=q.text, options=list} end
-    v.suggested = suggest(st, colour, actions, q) or J.null
+    -- Worked out once a revision: a view asked again (a retry after a timeout) doesn't redo the Empire's thinking.
+    local cached = st.blackPick
+    if cached and cached.rev==st.revision and cached.n==#actions then v.suggested = cached.id
+    else
+      v.suggested = suggest(st, colour, actions, q) or J.null
+      st.blackPick = {rev=st.revision, n=#actions, id=v.suggested}
+    end
   elseif s0 and s0.controller=='buddy' then
     local res = rebelResult(st, colour, actions)
     v.suggested = res.id or J.null
@@ -502,6 +576,12 @@ local function boardEntries(st, T)
   local out = {}
   local function text(t) out[#out+1] = {label=t, id=''} end
   local function press(t, id) out[#out+1] = {label=t, id=id} end
+  -- On the mod's expansions menu (nothing laid out yet): Buddy's offer to set up a Core campaign.
+  if st.phase=='setup' and st.setupSnap and st.setupSnap.phase=='menu' then
+    text(note(st))
+    press('Set up a Core campaign: untick the eight expansions, then Done', 'setupcore')
+    return out
+  end
   if st.phase=='seating' then
     text('Imperial Assault with Buddy'..(st.group and (': campaign '..st.group) or (': '..(IAMissions[st.mission] and IAMissions[st.mission].name or st.mission))))
     text('Black: Buddy, the Empire and games master')
@@ -547,7 +627,8 @@ local function board(st, T)
   local obj = st.board and T.get(st.board)
   if obj then return obj end
   if not spawnObject then return nil end
-  local ok, made = pcall(spawnObject, {type='BlockSquare', position={x=A.BOARD.x, y=A.BOARD.y, z=A.BOARD.z}, rotation={x=0, y=180, z=0}, scale={x=1, y=0.2, z=1}})
+  local at = A.boardAt(st)
+  local ok, made = pcall(spawnObject, {type='BlockSquare', position={x=at.x, y=at.y, z=at.z}, rotation={x=0, y=180, z=0}, scale={x=1, y=0.2, z=1}})
   if not ok or not made then return nil end
   pcall(function() made.setLock(true) end)
   pcall(function() made.setName('Buddy\'s board') end)
@@ -556,8 +637,22 @@ local function board(st, T)
   return made
 end
 
+-- Buddy's board off the table (before the mod lays its cards out where it stands); the next refresh makes it again.
+function A.dropBoard(st, T)
+  local obj = st.board and T.get(st.board)
+  if obj then pcall(function() obj.destruct() end) end
+  st.board, st.boardSig, st.buttons = nil, nil, {}
+  st.pieces.board = nil
+end
+
 function A.refresh(st, T)
+  -- While the mod's setup is under way its cards cover the board's and the grid's places: no board, except on the
+  -- expansions menu, before anything is laid out, for the offer to set up a Core campaign.
   if st.cleared then return end
+  if st.phase=='setup' and not (st.setupSnap and st.setupSnap.phase=='menu') then
+    if st.board then A.dropBoard(st, T) end
+    return
+  end
   local entries = boardEntries(st, T)
   local sig = {}
   for i,e in ipairs(entries) do sig[i] = e.label..'='..e.id end
@@ -611,8 +706,12 @@ local function beginMission(st, T, mission, threatLevel)
   if not ok then return false, 'The mission could not be set up: '..tostring(p) end
   p.layout = st.layout
   if st.play then IT.clear(st, T) end
+  -- The last mission's map off the table first, through the mod's own Clear Map (agent/modmap.lua).
+  IAModMap.clearPrevious(st, T)
   st.play, st.mission, st.winner, st.result, st.resultText = p, mission, nil, nil, nil
   st.matchId = 'imperial-assault-'..tostring(math.floor(T.now()*1000))..'-'..tostring(math.random(100000, 999999))
+  -- The mission's story card, out of the mod's Core story deck, when the mod's setup laid the decks out.
+  if st.setupSnap and st.setupSnap.phase~='none' then pcall(IASetup.placeStory, T, st.setupSnap, mission) end
   st.phase = 'playing'
   st.declined = {}
   bump(st)
@@ -624,10 +723,15 @@ local function beginMission(st, T, mission, threatLevel)
   for _,t in ipairs(P.publicRules(p)) do say(st, T, 'Mission rule: '..t) end
   for _,t in ipairs(P.publicEndings(p)) do say(st, T, 'To win: '..t) end
   say(st, T, 'Round 1. Threat '..(p.s.threat or 0)..', threat level '..(p.s.threatLevel or 0)..'. The Rebels activate first.')
-  IT.sync(st, T, p)
+  -- On the mod's own 3D map when the mod's table is set up and the map has a layout (agent/modmap.lua): its LoadMap now,
+  -- and the pieces once the map has let go of its markers and they check out. Otherwise Buddy's own grid at once.
+  st.mapLoad, st.modPieces = nil, nil
+  if not IAModMap.start(st, T, p) then IT.sync(st, T, p) end
   IT.syncTrackers(st, T, p)
   return true
 end
+
+A.beginMission = beginMission
 
 local function finishMission(st, T)
   local p = st.play
@@ -657,6 +761,7 @@ local function finishMission(st, T)
       return
     end
     say(st, T, 'The result is in the campaign log. '..S.summary(st.campaign))
+    IT.syncCampaign(st)
     enterStage(st, T)
   else
     st.phase = 'finished'
@@ -738,11 +843,13 @@ local function applyStage(st, T, colour, a)
   say(st, T, line)
   st.declined = {}
   bump(st)
+  IT.syncCampaign(st)
   if st.campaign.record.step~='rebelUpgrade' and st.campaign.record.step~='imperialUpgrade' and st.campaign.record.step~='mission' then enterStage(st, T) end
   return true
 end
 
 local function applyAction(st, T, colour, a)
+  if a.type=='setup' then return IASetup.apply(st, T, colour, a) end
   if a.type=='campaign' then return applyStage(st, T, colour, a) end
   -- A Rebel Buddy's reason for its own hero's move, said before the move.
   if a.reason and seat(st, colour).side=='rebel' and controller(st, colour)=='buddy' and a.type~='activate' then
@@ -775,6 +882,7 @@ local function answer(st, T, colour, yes)
     return true
   end
   local k = p.action.rules and p.action.rules.key or (p.action.stage and p.action.stage.id)
+  if p.action.type=='setup' then IASetup.declined(st, p.action) end
   bump(st)
   st.declined[tostring(st.revision)..'|'..tostring(k)] = true
   say(st, T, colour..' says no, so '..seatLabel(st, p.actor)..' chooses again.')
@@ -820,6 +928,10 @@ end
 -- campaign for the seats' heroes, or the play group's saved one, its heroes taken by the Rebel seats in order.
 function A.start(st, T, req)
   if st.phase=='playing' then return false, 'A mission is already being played.' end
+  if st.phase=='setup' then
+    local cur = IASetup.current(st, st.setupSnap)
+    return false, 'The table\'s setup isn\'t finished. '..(cur and cur.text or '')
+  end
   local problems = A.check(T)
   if #problems>0 then return false, problems[1] end
   req = req or {}
@@ -833,9 +945,14 @@ function A.start(st, T, req)
       chosen[colour] = hero
     end
   end
+  -- With the mod's setup on the table, the heroes are the ones on the organisers, not those Buddy was started with.
+  local fromTable = st.setupSnap and st.setupSnap.phase~='none'
+  if fromTable then for _,c in ipairs(A.REBELS) do chosen[c] = seat(st, c).hero end end
   local filled = {}
   for _,c in ipairs(A.REBELS) do if seat(st, c).controller~='empty' then filled[#filled+1] = c end end
   local camp = type(req.campaign)=='table' and req.campaign or nil
+  local built = st.setup and st.setup.campaign
+  if built then camp = {group=built.group or (camp and camp.group)} end
   if camp and type(camp.record)=='table' then
     local heroes = camp.record.heroes or {}
     if #heroes~=#filled then return false, 'The saved campaign has '..#heroes..' heroes and '..#filled..' Rebel seats are taken: seat one for each hero.' end
@@ -851,8 +968,8 @@ function A.start(st, T, req)
   end
   if #heroIds<2 or #heroIds>4 then return false, 'A campaign mission needs two to four heroes; '..#heroIds..' are chosen.' end
   if type(req.seed)=='number' then math.randomseed(req.seed) end
-  local cs = nil
-  if camp then
+  local cs = built
+  if camp and not built then
     local why = nil
     cs, why = S.begin({record=camp.record, group=camp.group, heroes=heroIds, seed=req.seed or math.random(1, 2147483646)})
     if not cs then return false, 'The campaign could not start: '..tostring(why) end
@@ -883,11 +1000,9 @@ function A.check(T)
   end
   need(P0.seats.Black.hand, 'Black\'s hand zone')
   need(P0.gmArea.fog, 'The games master\'s fog of war')
-  -- The mod's own setup (Done on its expansions menu) destroys the expansion bags and keeps its menu, so either marks
-  -- the table: before setup the Core Set bag, after it the menu.
-  total = total+1
-  if T.get(P0.campaignBags[1].guid) or T.get(P0.pieces.menu) then found = found+1
-  else problems[#problems+1] = 'Neither the Core Set bag ('..P0.campaignBags[1].guid..') nor the setup menu ('..P0.pieces.menu..') is on the table.' end
+  -- The Imperial playmat, not the Core Set bag: the mod's own setup destroys every set's bag once the expansions are
+  -- chosen (seen live on 17 November 2026), while the playmat stays.
+  need(IASetup.IMPERIAL.guid, 'The Imperial playmat')
   need(P0.pieces.diceTray, 'The dice tray')
   return problems, found, total
 end
@@ -901,7 +1016,7 @@ end
 function A.seats(st, T, req)
   local res = {seats=seatList(st)}
   if type(req.assign)=='table' then
-    if st.phase~='seating' then res.result, res.reason = 'rejected', 'Seats are fixed once the mission has started.'; return res end
+    if st.phase~='seating' and st.phase~='setup' then res.result, res.reason = 'rejected', 'Seats are fixed once the mission has started.'; return res end
     for colour,c in pairs(req.assign) do
       local s = seat(st, colour)
       if not s then res.result, res.reason = 'rejected', tostring(colour)..' is not an Imperial Assault seat.'; return res end
@@ -921,7 +1036,7 @@ function A.act(st, T, req)
   local colour = req.seat
   if not seat(st, colour) then return outcome(st, 'rejected', 'There is no seat called '..tostring(colour)..'.') end
   if controller(st, colour)~='buddy' then return outcome(st, 'rejected', colour..' is not a Buddy seat.') end
-  if st.phase~='playing' and st.phase~='campaign' then return outcome(st, 'rejected', 'No mission or campaign stage is under way.') end
+  if st.phase~='playing' and st.phase~='campaign' and st.phase~='setup' then return outcome(st, 'rejected', 'No mission, campaign stage or setup is under way.') end
   if st.status~='running' then return outcome(st, 'rejected', 'Buddy is paused.') end
   if req.matchId~=st.matchId then return outcome(st, 'rejected', 'That is not the current mission.') end
   if req.revision~=st.revision then return outcome(st, 'rejected', 'The table has changed since that view.') end
@@ -950,6 +1065,12 @@ function A.control(st, T, req)
   elseif command=='resume' then
     if st.status~='paused' then reason = 'Buddy is not paused.' else st.status = 'running'; bump(st); say(st, T, 'Buddy carries on.'); ok = true end
   elseif command=='start' then ok, reason = A.start(st, T, req)
+  elseif command=='setupCore' then ok, reason = IASetup.core(st, T)
+  elseif command=='options' then
+    -- What Buddy was started with (--heroes, --campaign): defaults and suggestions for the mod's setup.
+    IASetup.state(st).options = {heroes=type(req.heroes)=='table' and req.heroes or nil, campaign=type(req.campaign)=='table' and req.campaign or nil,
+      seed=tonumber(req.seed)}
+    ok = true; bump(st)
   elseif command=='continue' then
     -- The next mission's files are on the table now (the Node side sent them): carry on into it.
     if not (st.campaign and st.campaign.need) then reason = 'Nothing is waiting to be loaded.'
@@ -1016,6 +1137,13 @@ function A.press(st, T, clicker, n)
     return
   end
   if id=='more' then st.page = st.page+1; A.refresh(st, T); return end
+  if id=='setupcore' then
+    -- A person at the table asked for it: Buddy unticks the expansions and presses the menu's Done.
+    local ok, why = IASetup.core(st, T, clicker..' asked Buddy to set up a Core campaign. ')
+    if not ok then say(st, T, why) end
+    A.refresh(st, T)
+    return
+  end
   local colour, rest = string.match(id, '^(%a+)|(.+)$')
   if not colour then return end
   if not mayPress(st, T, clicker, colour) then say(st, T, 'That button is for '..colour..'.'); return end
@@ -1032,7 +1160,28 @@ function A.press(st, T, clicker, n)
   A.refresh(st, T)
 end
 
+-- A newer agent installed over this state (agent/main.lua). Kept: the seats, the mission in play, the campaign, the
+-- announcements (the window's line numbers run on). Dropped: what the old code worked out (the setup's table cache,
+-- the board's signature, the players' picks for this revision) and the setup's said-once guidance, so the new code says
+-- the step it finds. Before any turn, A.tick checks that the table shows the mission in play (IAModMap.verify).
+function A.reinstalled(st)
+  st.setupCache, st.boardSig, st.blackPick, st.rebelPicks = nil, nil, nil, nil
+  if st.phase=='setup' and st.setup then st.setup.told = {} end
+  st.resumeCheck = true
+end
+
 function A.tick(st, T)
+  if st.resumeCheck and st.status~='paused' then
+    st.resumeCheck = nil
+    if st.play and st.phase=='playing' and not st.play.over then IAModMap.verify(st, T, st.play) end
+  end
+  if st.status~='paused' then IASetup.tick(st, T) end
+  if st.status~='paused' and st.play then
+    -- The mod's map settling, then the mod's figures coming out one card at a time (agent/modfigures.lua).
+    local settled = IAModMap.waiting(st) and IAModMap.tick(st, T)
+    local figures = not IAModMap.waiting(st) and IAModFigures.tick(st, T, st.play)
+    if settled or figures then IT.sync(st, T, st.play) end
+  end
   if st.status~='paused' then readMove(st, T) end
   A.refresh(st, T)
 end
