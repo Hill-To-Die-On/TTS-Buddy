@@ -329,15 +329,25 @@ function S.placeClass(T, snap, id)
   return true
 end
 
--- The agenda deck: the chosen sets onto the Imperial playmat face down, made one deck and shuffled. Which sets they
--- were is Black's to know; the table only shows that the Empire built its deck.
+-- The agenda deck: the chosen sets made one face down deck and shuffled, and kept in the games master's fog of war (the
+-- mod lays its own agenda decks face up in the open). Which sets they were is Black's to know; the table only shows
+-- that the Empire built its deck. The fog zone is found at run time by its GUID from the profile (the zone is the mod's
+-- own scripting trigger, not a shared card), falling back to the profile's recorded position.
+function S.fogSpot(T)
+  local g = IAProfile and IAProfile.gmArea or {}
+  local zone = g.fog and T.get(g.fog)
+  local p = zone and T.position(zone)
+  if p and p.x and p.z then return {x=p.x, z=p.z} end
+  return {x=g.x or 35.36, z=g.z or -70.61}
+end
 function S.placeAgenda(T, snap, ids)
   local list = {}
+  local spot = S.fogSpot(T)
   for i,id in ipairs(ids) do
     local a = find(snap.agendas, id)
     local obj = a and T.get(a.guid)
     if not obj then return nil, 'the agenda set '..tostring(id)..' is not on the table' end
-    T.place(obj, at(S.SPOTS.agenda, 0, 0), 0, true, false)
+    T.place(obj, at(spot, 0, 0), 0, true, false)
     list[i] = obj
   end
   local deck = list[1]

@@ -132,12 +132,14 @@ has(black.question.options[1].text, 'Military Might')
 eq(act('Black', nil, black).result, 'applied')
 assert(onImperial(W.classDeck.mm), 'the Military Might deck is on the Imperial playmat')
 assert(said('The Empire takes the Imperial class Military Might.'))
--- The agenda deck: six Core sets in the time period, face down as one deck; which sets is never said.
+-- The agenda deck: six Core sets in the time period, face down as one deck in the games master's fog of war; which sets is never said.
 black = view('Black')
 eq(black.legalActions[1].kind, 'agenda')
 eq(act('Black', nil, black).result, 'applied')
 local agenda = described('Buddy: agenda deck')
-assert(agenda and onImperial(agenda) and agenda.is_face_down, 'one face-down agenda deck on the Imperial playmat')
+local fog = W.byGuid[IAProfile.gmArea.fog]
+assert(agenda and fog and agenda.is_face_down, 'one face-down agenda deck')
+assert(math.abs(agenda.pos.x-fog.pos.x)<0.01 and math.abs(agenda.pos.z-fog.pos.z)<0.01, 'the agenda deck is in the games master\x27s fog of war, not on the open playmat')
 eq(#agenda.cards, 18, 'six sets of three')
 for name in pairs(W.agendaDeck) do hasnt(chat(), name, 'chat') end
 assert(W.agendaDeck['Lord Vader\'s Command'].pos.z==-22, 'a set Buddy does not know stays where it was')

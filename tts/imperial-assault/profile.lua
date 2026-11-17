@@ -59,7 +59,7 @@ IAProfile = {
     heroSheets = {Gaarkhan='9f0967', ['Jyn Odan']='330dd1', ['Mak Eshkarey']='9023d2', ['Diala Passil']='7332ff', ['Fenn Signis']='2b6bad', ['Gideon Argus']='a4bd71'},
     how = 'contents of The Core Set bag, by deck description', sure = 'high',
   },
-  campaignLogs = {bag='ac4168', logs={'Core', 'Jabba\'s Realm', 'Return to Hoth', 'Heart of the Empire', 'Twin Shadows (mini)', 'The Bespin Gambit (mini)', 'Tyrants of Lothal (mini)'},
+  campaignLogs = {bag='ac4168', findBy='log name inside the bag, never by GUID: eda22b is shared by five of the seven logs', logs={'Core', 'Jabba\'s Realm', 'Return to Hoth', 'Heart of the Empire', 'Twin Shadows (mini)', 'The Bespin Gambit (mini)', 'Tyrants of Lothal (mini)'},
     how = 'bag contents; each log token\'s script builds a sheet of checkboxes, counters and text boxes and saves it with the table', sure = 'high'},
   heroClassDecks = {bag='a4c010', count=25, how='bag contents', sure='high'},
   heroObjects = {bag='00e95b', how='bag name', sure='medium'},
@@ -146,14 +146,17 @@ IAProfile = {
 
   -- The first mission.
   aftermath = {
-    storyCard = '683749', storyDeck = '76dab9',
-    map = {model='3f7997', bag='60e8b6', table={x=-1.50, y=1.37, z=5.50, rotY=270, scale=1.40}, surface='Forest'},
+    -- Found at run time by name and container, never by GUID: 109 GUIDs inside the mod's bags are shared between objects
+    -- (the audit in docs/notes/imperial-assault-mod-features.md), and TTS reassigns a clashing one when the object comes out.
+    -- The GUIDs are kept only as hints and are unreliable.
+    storyCard = {name='Aftermath', inDeck='Story Cards', guidHint='683749', hintReliable=false}, storyDeck = '76dab9',
+    map = {model={name='Aftermath', inBag='Core 3D', guidHint='3f7997', hintReliable=false}, bag='60e8b6', table={x=-1.50, y=1.37, z=5.50, rotY=270, scale=1.40}, surface='Forest'},
     flatImage = {tile='6f1cdc', bag='466484', note='a flat image of the map kept as a fallback in the Maps bag; not cached'},
-    how = 'story card, map table entry and the Core 3D bag', sure = 'high',
-    note = 'the map model is built from tile models with a door, three terminals, three crates and other markers attached; see maps/aftermath-placement.lua',
+    how = 'story card and map model found by name and bag at run time (the GUIDs are shared hints), the map table entry and the Core 3D bag', sure = 'high',
+    note = 'the map model is built from tile models with a door, four terminals, three crates and other markers attached; see maps/aftermath-placement.lua',
     mission = 'missions/aftermath.lua, drafted 12 November from the mission entry in the Learn to Play guide and checked against the Core Campaign Guide',
     grid = {file='maps/aftermath.lua', from='the mission map in the Core Campaign Guide (page 4), read 12 November', placed=false,
-      note='the grid exists, and the tactics engine plays the mission on it, but it is not placed on the TTS table yet: the mod\'s 3D Aftermath model does not match the guide\'s layout (its markers fit the grid under no turn, mirror or shift, and its tiles differ), so squares cannot be mapped to table positions until a live load is lined up; see the grid file\'s alignment note'},
+      note='the grid exists, and the tactics engine plays the mission on it, but it is not placed on the TTS table yet: the mod\'s 3D Aftermath model has four terminals and fits the guide\'s layout (the audit in docs/notes/imperial-assault-mod-features.md), but its markers have not yet been lined up with the grid on a live load, so squares are not mapped to table positions; see the grid file\'s alignment note'},
   },
 
   notebook = {'Notes', 'Author', 'LOTA', 'Cleanup', 'Mission Setup', 'Conditions', 'Color Matters', 'Fog of War', 'Rebel Upgrade Stage', 'Button on cards', 'Tutorial', 'Timer', 'Unwounding', 'Second Activation Token'},
