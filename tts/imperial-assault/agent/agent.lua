@@ -883,7 +883,11 @@ function A.check(T)
   end
   need(P0.seats.Black.hand, 'Black\'s hand zone')
   need(P0.gmArea.fog, 'The games master\'s fog of war')
-  need(P0.campaignBags[1].guid, 'The Core Set bag')
+  -- The mod's own setup (Done on its expansions menu) destroys the expansion bags and keeps its menu, so either marks
+  -- the table: before setup the Core Set bag, after it the menu.
+  total = total+1
+  if T.get(P0.campaignBags[1].guid) or T.get(P0.pieces.menu) then found = found+1
+  else problems[#problems+1] = 'Neither the Core Set bag ('..P0.campaignBags[1].guid..') nor the setup menu ('..P0.pieces.menu..') is on the table.' end
   need(P0.pieces.diceTray, 'The dice tray')
   return problems, found, total
 end

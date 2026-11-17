@@ -73,6 +73,14 @@ local okRaise = pcall(TTSBuddy.handle, nil); assert(okRaise, 'never raises')
 fresh({bare=true})
 local other = call{op='hello'}
 eq(other.game, 'unknown'); eq(other.table.matched, false); has(other.table.problems[1], 'is not on the table')
+-- After the mod's own setup (Done on its expansions menu) the expansion bags are destroyed and its menu stays: Buddy
+-- must still recognise the table then (found live on 17 November 2026).
+fresh()
+local bag = W.byGuid[IAProfile.campaignBags[1].guid]
+W.dying[#W.dying+1] = bag; W.frame()
+W.make{guid=IAProfile.pieces.menu, type='Tile', name='Custom_Tile', pos={x=0, y=1, z=0}, locked=true}
+local afterSetup = call{op='hello'}
+eq(afterSetup.game, 'imperial-assault', 'recognised after the mod\'s setup'); eq(afterSetup.table.matched, true, 'matched after the mod\'s setup')
 print('Imperial Assault agent hello tests passed')
 
 -- seats -------------------------------------------------------------------------------------------------------------
