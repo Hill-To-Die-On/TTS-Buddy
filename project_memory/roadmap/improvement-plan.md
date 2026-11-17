@@ -87,7 +87,7 @@ The private 0.1.0 ZIP contains the exact runtime and save that finished a script
   Both are stored in game memory as a drafted "table interaction" part, used by the table agent and shown to the player. Asked for by The User on 2026-11-17 ([plan](../../docs/mod-study.md)). #post-mvp <!-- rm:learning-mod-study -->
 - [ ] Imperial Assault · Before the first mission, Buddy offers the options the mod's author describes in its Notebook:
   - **The Tutorial mission** first: the Learn to Play tutorial, whose card is in the Core story deck. Buddy drafts the mission and uses it for a guided first game.
-  - **Fog of War on or off.** The mod's maps can reveal gradually around the heroes. When it's on, Rebel Buddies and Buddy's public lines use only what has been revealed.
+  - **Fog of War on or off,** only for missions whose map supports it. The play-flow study found the mod's fog doesn't apply to the Core 3D maps. Where it does apply, the map reveals gradually around the heroes. When it's on, Rebel Buddies and Buddy's public lines use only what has been revealed.
 
   Asked for by The User on 2026-11-17. #post-mvp <!-- rm:imperial-assault-notebook-options -->
 - [ ] Models · Let thinking models answer, then benchmark larger models. #post-mvp <!-- rm:thinking-models -->
