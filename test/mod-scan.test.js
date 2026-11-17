@@ -246,3 +246,26 @@ test('the Notebook is listed by tab title, colour and length, with private tabs 
   assert.ok(!JSON.stringify(index).includes('face down'));
   assert.deepEqual(notebookTabs(save).map(tab => [tab.title, tab.private, tab.body.length]), [['How to play', false, 42], ['GM notes', true, 33]]);
 });
+
+test('XML UI built in a Lua string counts as UI, so its handlers reach the study', () => {
+  const save = {
+    SaveName: 'Lua UI', LuaScript: 'function playerChosen(player, value, id) end', ObjectStates: [{
+      GUID: '7975c9', Name: 'Bag', Nickname: 'Token Shuffle Bag',
+      LuaScript: [
+        'local menu = [[',
+        '<Panel id="chooser">',
+        '  <Button id="Purple" onClick="Global/playerChosen" text="The Investigator" />',
+        '  <Button id="Blue" onClick="Global/playerChosen" text="The Fortune Teller" />',
+        '</Panel>]]',
+        "function show() UI.setXml(menu) end",
+        "local plain = 'a < b and onClick is just words'",
+      ].join('\n'),
+    }],
+  };
+  const index = scanSaveData(save, { workshopId: '9' });
+  const fromLua = index.xml.find(entry => entry.owner === '7975c9');
+  assert.ok(fromLua, 'XML in a Lua string is listed');
+  assert.equal(fromLua.inLua, true);
+  assert.deepEqual(fromLua.handlers.map(h => [h.handlers.onClick, h.count]), [['Global/playerChosen', 2]]);
+  assert.equal(index.xml.length, 1, 'a string with no element is not UI');
+});

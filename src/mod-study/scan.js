@@ -517,7 +517,10 @@ export function scanLua(source) {
 
   const events = functions.filter(f => !f.name.includes('.') && !f.name.includes(':') && eventNames.has(f.name.toLowerCase()))
     .map(f => ({ name: f.name, line: f.line }));
-  return { functions, events, buttons, colourChecks, calls: grouped, unresolvedButtons };
+  // XML UI kept in a Lua string (often a long string handed to UI.setXml): its elements and handlers count as UI.
+  const xmlText = tokens.filter(token => token.type === 'string' && /<[A-Za-z][\w.-]*\s[^>]*\bon[A-Z]\w*\s*=/.test(token.value)).map(token => token.value).join('\n');
+  const xmlInLua = xmlText ? scanXml(xmlText) : null;
+  return { functions, events, buttons, colourChecks, calls: grouped, unresolvedButtons, ...(xmlInLua?.handlers.length && { xmlInLua }) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -612,10 +615,13 @@ export function scanSaveData(save, { workshopId = null, file = null, bytes = nul
       known.owners.push(owner);
       return;
     }
-    const scan = scanLua(source);
+    const { xmlInLua, ...scan } = scanLua(source);
     const entry = {
       id: id ?? scriptId(source), owners: owner ? [owner] : [], size: source.length, lines: source.split('\n').length, ...scan,
     };
+    if (xmlInLua) {
+      xml.push({ owner: owner?.guid ?? 'global', nickname: owner?.nickname ?? null, ...(owner?.inside && { inside: owner.inside }), inLua: true, size: 0, ...xmlInLua });
+    }
     byHash.set(key, entry);
     scripts.push(entry);
   };
