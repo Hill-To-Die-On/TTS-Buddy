@@ -10,7 +10,7 @@
 -- Cross-checked on 12 November 2026: the file drawn over the scan, and the darkness across every internal edge measured
 -- (a straight seam reads like the board edge, a jigsaw seam or open floor lighter). It agreed square by square.
 --
--- North is the top of the guide's map. The mod's own model of this map has not been lined up: see alignment below.
+-- North is the top of the guide's map. The mod's own model of it fits this grid offline: see alignment.
 local function block(x1, y1, x2, y2)
   local out = {}
   for y=y1,y2 do for x=x1,x2 do out[#out+1] = x..','..y end end
@@ -70,5 +70,5 @@ IAMap.define{
   -- Least sure: the walls where tiles meet without a tab (3,8 S, 10,10 E, 11,10 S), read from the dark rims; the small
   -- consoles drawn about the briefing room, read as pictures with no terrain outline.
   table = nil,
-  alignment = 'Not lined up with the mod\'s table: the mod\'s model of this map has not been read. Line it up from a live load by reading where the loaded map\'s doors, terminal and crates sit.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x -4.52, z -1.15, square 4.500, turn 0, 5 of 5 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's doors, terminal and crates sit.",
 }

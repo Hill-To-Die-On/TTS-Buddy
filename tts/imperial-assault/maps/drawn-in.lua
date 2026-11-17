@@ -10,7 +10,7 @@
 -- square and fading below; it may run on into 6,14). The E-Web's printed token covers 6,13 and 6,14; the engine treats
 -- it as one square, so the mission starts it at 6,13. The guide names no areas on this map.
 --
--- North is the top of the guide's map. Not yet lined up with the mod's table.
+-- North is the top of the guide's map. Its place on the mod's table: see alignment.
 IAMap.define{
   id = 'drawn-in', name = 'Drawn In', mission = 'drawn-in',
   trust = 'drafted', sure = 'medium',
@@ -68,5 +68,5 @@ IAMap.define{
   },
   tiles = {'19A', '20A', '21A', '23A', '24A', '25A', '26A', '28A', '31A', '32A', '36A', '36A'}, -- as the guide lists them
   table = nil,
-  alignment = 'Not lined up with the mod\'s table yet: read where the loaded map\'s doors, terminals and crates sit from a live load.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x 1.75, z 1.02, square 4.500, turn 0, 8 of 8 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's doors, terminals and crates sit.",
 }

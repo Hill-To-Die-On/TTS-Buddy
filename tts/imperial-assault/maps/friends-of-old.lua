@@ -59,5 +59,5 @@ IAMap.define{
   -- and the east strip (near 10,6), 06A the clearing (near 5,7), 11A the east strip (near 10,7), 12A the south strip
   -- (near 8,12). The labels near 10,2 and 1,9 are too small to read with certainty, and the rest are not printed.
   table = nil,
-  alignment = 'Not lined up with the mod\'s table. No placement for this mission has been read from the mod yet; line it up from a live load by reading where the loaded map\'s crates, token spaces and deployment points sit on the table.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x -5.46, z 2.69, square 4.850, turn 0, 4 of 4 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's crates, token spaces and deployment points sit.",
 }

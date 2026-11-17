@@ -15,7 +15,7 @@
 -- it is a wall. 3,4 S and 4,4 S, also under tokens, are the brown room's north wall. The beds in the east room, the
 -- lockers along 7,2 and 7,3 and the table at 6,10 to 6,11 have no outline and are open floor.
 --
--- North is the top of the guide's map. Not lined up with the mod's 3D table yet: see alignment below.
+-- North is the top of the guide's map. Its place on the mod's table: see alignment below.
 IAMap.define{
   id = 'luxury-cruise', name = 'Luxury Cruise', mission = 'luxury-cruise',
   trust = 'drafted', sure = 'high',
@@ -74,5 +74,5 @@ IAMap.define{
   -- 4,11 and at 5,13 to 6,13; 28A the rest of the west corridor (1,6 to 2,9); 32A the closet and the south room; 31A the
   -- west room at 1,10 to 2,11. 23A and 29A are the top and north-west rooms, not told apart here.
   table = nil,
-  alignment = 'Not lined up with the mod\'s 3D table yet. Line it up from a live load: read where the loaded map\'s doors, terminals and crates sit on the table.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x 3.72, z 1.50, square 4.000, turn 0, 9 of 9 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's doors, terminals and crates sit.",
 }

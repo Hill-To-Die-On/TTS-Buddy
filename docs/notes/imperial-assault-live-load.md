@@ -24,7 +24,7 @@ Neither unnamed PDF is the Campaign Guide: `26245a` is the mod's controls guide,
 - `tts/imperial-assault/missions/aftermath.lua`:
   - setup: threat 0, round 1, threat level 2, heroes at the entrance;
   - initial groups: Imperial Officer, Probe Droid, Stormtrooper. Reserved: E-Web Engineer, Imperial Officer, Stormtrooper;
-  - rules: Rebels may attack the three terminals (4 health, a fixed 1 block and no die, +1 block beside an Imperial figure; first written as one black die, corrected on 12 November 2026), and doors are locked to Imperial figures;
+  - rules: Rebels may attack the terminals (written here as three; the guide and the real Aftermath model have four, and the three came from reading Siege on Geonosis's model by mistake; 4 health, a fixed 1 block and no die, +1 block beside an Imperial figure; first written as one black die, corrected on 12 November 2026), and doors are locked to Imperial figures;
   - Fortified, when the Atrium door opens: the reserves deploy, the E-Web at a yellow point and focused;
   - Lockdown, at the end of that round: the Imperial player picks either 7-health terminals, or the door reseals (attackable, 8 health) and the red deployment point opens;
   - endings: the Rebels win by destroying every terminal (A New Threat, 100 credits a hero). The Empire wins at the end of round 6 or when every hero is wounded (Under Siege, 1 influence);
@@ -39,6 +39,8 @@ Positions wait for the grid. The red deployment point belonging to the second Lo
 ## 3. The grid: blocked
 
 Aftermath's tile models are not cached, and the Learn to Play's map diagram is vector art that can't be rendered here, so no footprints. The diagram's labels name the Storage Room and the Atrium.
+
+**Correction, 17 November 2026.** The mod's Aftermath model does fit the Campaign Guide's grid, so the grid that was later read from the guide (`maps/aftermath.lua`) and the mod's own map agree. Offline, every terminal, crate and the entrance of the model in the Core 3D maps bag lands on a square of the same kind, and its door on the edge between columns 6 and 7 at rows 6 and 7 (`docs/notes/imperial-assault-mod-features.md`, D3). This is to be confirmed live. Any earlier line that says the model doesn't match, has three terminals or isn't lined up came from reading Siege on Geonosis, which shares the model GUID `3f7997` in the Lothal 3D maps bag.
 
 Done meanwhile: `maps/FORMAT.md` and `IAMap` now take impassable edges and doors wider than one square, as the tactics engine asked, with tests.
 
@@ -107,5 +109,5 @@ Still open:
 ## What needs The User
 
 1. Switch the Learn to Play PDF on the table to its Rules Reference Guide state once, to cache it, and Legends of the Alliance too if wanted. That settles the open readings.
-2. Draw the Aftermath story card and press its button once, to cache the map and tile models. Then the grid can be read offline. The User's own library has no numbered tiles or campaign map, so this is still needed.
+2. Draw the Aftermath story card and press its button once, to cache the map and tile models, and read where the four terminals, three crates, door and entrance token land, to confirm the offline fit (D3). The User's own library has no numbered tiles or campaign map, so this is still needed.
 3. Optionally, take out the three heroes' class decks once, to cache the starting weapons.

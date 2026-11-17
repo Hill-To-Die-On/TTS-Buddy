@@ -74,5 +74,5 @@ IAMap.define{
   -- stub and the two one-by-two corridors (7,1 to 7,2 and 6,9 to 6,10) carry 36A or 38A labels, too small to read
   -- with certainty; 29A is the north room.
   table = nil,
-  alignment = 'Not lined up with the mod\'s table. No placement for this mission has been read from the mod yet; line it up from a live load by reading where the loaded map\'s crates and deployment points sit on the table.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x -5.42, z 0.00, square 5.030, turn 0, 4 of 4 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's crates and deployment points sit.",
 }

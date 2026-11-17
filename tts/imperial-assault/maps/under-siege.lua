@@ -14,7 +14,7 @@
 -- that a figure can stand on (the east room's falls on the blocking console at 9,13, so it goes to 10,13). Unsure.
 -- The E-Web Engineer's long token covers 12,4 and 13,4; its figure is drawn on 13,4.
 --
--- North is the top of the guide's map. The mod's own 3D model has not been lined up with this grid.
+-- North is the top of the guide's map. The mod's own 3D model fits this grid offline (see alignment).
 local function block(x1, y1, x2, y2, out)
   out = out or {}
   for y=y1,y2 do for x=x1,x2 do out[#out+1] = x..','..y end end
@@ -86,5 +86,5 @@ IAMap.define{
   },
   tiles = {'01A', '02A', '07A', '12A', '18A', '20A', '22A', '23A', '26A', '29A', '30A', '31A', '32A', '36A', '36A', '39A', '39A'},
   table = nil,
-  alignment = 'Not lined up with the mod\'s table yet: read where the loaded map\'s doors and tokens sit.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x 2.50, z 0.83, square 3.350, turn 0, 4 of 4 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's doors and tokens sit.",
 }

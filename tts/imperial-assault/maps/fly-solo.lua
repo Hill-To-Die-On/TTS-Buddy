@@ -71,5 +71,5 @@ IAMap.define{
   -- the stair building, 18B the yard and the entrance square, 17B and 39B the west passage, 39B the east passage, 24B
   -- the trooper room, 35B the vestibule, 32B and 34B the south-west rooms, 22B the Back Room, 36B the Storage Closet.
   table = nil,
-  alignment = 'Not lined up with the mod\'s table yet: read where the loaded map\'s doors and crates sit from a live load.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x -1.89, z -2.52, square 3.667, turn 0, 4 of 4 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's doors and crates sit.",
 }

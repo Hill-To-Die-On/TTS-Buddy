@@ -14,7 +14,7 @@
 -- walls round 5,4 carry the black border art that the map's outer edges have; the seam at 1,6 E (under the entrance
 -- marker) has none, so it is open. No E-Web is drawn on this map (the E-Web Engineer is reserved).
 --
--- North is the top of the guide's map. Not lined up with the mod's 3D table yet: see alignment below.
+-- North is the top of the guide's map. Its place on the mod's table: see alignment below.
 IAMap.define{
   id = 'means-of-production', name = 'Means of Production', mission = 'means-of-production',
   trust = 'drafted', sure = 'high',
@@ -73,5 +73,5 @@ IAMap.define{
   },
   tiles = {'05A', '07A', '10A', '18A', '19A', '22A', '23A', '27A', '28A', '33A', '39A'}, -- as the guide lists them
   table = nil,
-  alignment = 'Not lined up with the mod\'s 3D table yet. Line it up from a live load: read where the loaded map\'s doors, data core token and crates sit on the table.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x 12.12, z 15.98, square 3.900, turn 180?, 2 of 2 markers matched with no mirror. Only two markers were matched, so a half turn fits as well as the true one and the origin lands well off the table centre: treat it as unknown until checked live. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's doors, data core token and crates sit.",
 }

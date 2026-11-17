@@ -17,7 +17,7 @@
 -- (6,9 and 7,9 S) and the seams east of it (9,4, 9,5 and 9,8 to 9,10 E) are straight seams, so walls. Everything else
 -- agreed.
 --
--- North is the top of the guide's map. The mod's own model of this map has not been lined up with the grid.
+-- North is the top of the guide's map. The mod's own model of it fits this grid offline (see alignment).
 local function block(x1, y1, x2, y2)
   local out = {}
   for y=y1,y2 do for x=x1,x2 do out[#out+1] = x..','..y end end
@@ -71,5 +71,5 @@ IAMap.define{
   -- 27B the corridor, 38B the forest at 6,2 to 7,3 and at 6,10 to 7,11, 02A the courtyard, 14A the forest at 8,10 to 9,11,
   -- 18A the forest at 10,6 to 11,7 and (probably) the piece at 10,1 to 11,1. The others are not legible on the scan.
   table = nil,
-  alignment = 'Not lined up with the mod\'s 3D model of this map. Line it up from a live load: read where the loaded map\'s door, crates and red deployment point sit on the table.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x -1.53, z -1.30, square 5.150, turn 0, 4 of 4 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's door, crates and red deployment point sit.",
 }

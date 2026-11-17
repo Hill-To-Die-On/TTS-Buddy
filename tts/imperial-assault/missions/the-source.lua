@@ -16,7 +16,7 @@ IAMissions['the-source'] = {
 
   map = {
     grid = 'the-source',   -- IAMap.maps['the-source']
-    placement = nil,       -- the mod's table: not lined up yet
+    placement = nil,       -- the mod's table: the model fits offline (D3), no placement file yet
     areas = {'incinerator', 'inspection-station', 'security-station', 'junk-shop'},
     objects = {
       {id='terminal-1', kind='terminal', at='7,13'},

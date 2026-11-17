@@ -13,7 +13,7 @@
 -- at the same spacing as the rest of the line (sure: medium on that one edge). Row 11 has no line on that side.
 -- The pool terminal: the map settles it as the Hangar door's (see the note on terminal-pool below).
 --
--- North is the top of the guide's map. Not lined up with the mod's 3D table yet: see alignment below.
+-- North is the top of the guide's map. Its place on the mod's table: see alignment below.
 local function block(x1, y1, x2, y2)
   local out = {}
   for y=y1,y2 do for x=x1,x2 do out[#out+1] = x..','..y end end
@@ -87,5 +87,5 @@ IAMap.define{
   -- Figures the guide map shows at the start: stormtroopers at 11,6, 13,5 and 13,6; elite Trandoshan Hunters at 12,10
   -- and 12,12.
   table = nil,
-  alignment = 'Not lined up with the mod\'s 3D table yet. Line it up from a live load: read where the loaded map\'s doors, terminals and crates sit on the table.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x -4.17, z -2.01, square 4.250, turn 0, 7 of 7 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's doors, terminals and crates sit.",
 }

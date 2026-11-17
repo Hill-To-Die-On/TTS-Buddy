@@ -15,7 +15,7 @@
 -- list the checker does not read, and the mission deploys to the Hangar area with those squares. The corridor's red
 -- grating has no outline: plain floor.
 --
--- North is the top of the guide's map. Not yet lined up with the mod's table.
+-- North is the top of the guide's map. Its place on the mod's table: see alignment.
 local function block(x1, y1, x2, y2)
   local out = {}
   for y=y1,y2 do for x=x1,x2 do out[#out+1] = x..','..y end end
@@ -77,5 +77,5 @@ IAMap.define{
   },
   tiles = {'19A', '21A', '22A', '23A', '24A', '27A', '28A', '36A', '36A', '36A'}, -- as the guide lists them
   table = nil,
-  alignment = 'Not lined up with the mod\'s table yet: read where the loaded map\'s door, terminals and crates sit from a live load.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x -4.72, z 1.06, square 4.440, turn 0, 7 of 7 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's door, terminals and crates sit.",
 }

@@ -10,7 +10,7 @@ IAMissions.aftermath = {
 
   map = {
     grid = 'aftermath',      -- IAMap.maps.aftermath
-    placement = 'aftermath', -- IAMapPlacement.aftermath: the mod's 3D model, not yet lined up with the grid
+    placement = 'aftermath', -- IAMapPlacement.aftermath: the mod's 3D model, which fits the grid offline (to be confirmed live)
     areas = {'storage-room', 'atrium'},
     objects = {
       {id='terminal-1', kind='terminal', at='7,2'},

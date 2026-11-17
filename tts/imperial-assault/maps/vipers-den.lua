@@ -13,7 +13,7 @@
 -- 9,5 (blocking terrain); there are no dotted (impassable) lines. The guide draws the E-Web's token as an oval over
 -- 8,3 and 8,4, both open floor here.
 --
--- North is the top of the guide's map. Not lined up with the mod's 3D table yet: see alignment below.
+-- North is the top of the guide's map. Its place on the mod's table: see alignment below.
 IAMap.define{
   id = 'vipers-den', name = 'Viper\'s Den', mission = 'vipers-den',
   trust = 'drafted', sure = 'high',
@@ -50,5 +50,5 @@ IAMap.define{
   },
   tiles = {'03B', '09B', '11B', '14B', '14B', '17B', '18B', '22B', '24B', '29B', '36B', '39B', '39B'}, -- as the guide lists them
   table = nil,
-  alignment = 'Not lined up with the mod\'s 3D table yet. Line it up from a live load: read where the loaded map\'s doors, crates and points sit on the table.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x 0.13, z -2.91, square 4.800, turn 0, 4 of 4 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's doors, crates and points sit.",
 }

@@ -70,5 +70,5 @@ IAMap.define{
   -- corridor, 27A the red corridor, 33A the Cell, 22A the south-west room, 36A the entrance alcove, 25A the lower
   -- central room, 20A the south-east room.
   table = nil,
-  alignment = 'Not lined up with the mod\'s table yet: read where the loaded map\'s doors, terminal and crates sit from a live load.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x 0.15, z -1.01, square 4.300, turn 0, 5 of 5 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's doors, terminal and crates sit.",
 }

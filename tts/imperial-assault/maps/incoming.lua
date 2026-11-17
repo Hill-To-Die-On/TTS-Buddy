@@ -69,5 +69,5 @@ IAMap.define{
   -- Corridor, 32B the two side rooms, 36B the four closets, 23B the east room, 38B the jungle path, 03A the stone
   -- path, 12A and 10A the southern jungle, 05A the pond.
   table = nil,
-  alignment = 'Not lined up with the mod\'s table yet: read where the loaded map\'s terminals and crates sit from a live load.',
+  alignment = "The mod's own 3D model of this map fits this grid offline, to be confirmed live (docs/notes/imperial-assault-mod-features.md, D3): layout origin x 0.80, z 0.00, square 3.600, turn 0, 8 of 8 markers matched with no mirror. No table field is set until a live reading confirms it. Confirm it by reading where the loaded map's terminals and crates sit.",
 }
