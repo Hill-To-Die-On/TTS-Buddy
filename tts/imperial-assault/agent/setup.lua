@@ -146,7 +146,7 @@ end
 -- requests (the agent keeps it in its state); own: Buddy's own objects' GUIDs.
 function S.read(T, own, cache)
   local snap = {phase='none', expansions={}, heroes={}, unknown={}, classes={}, agendas={}, story={}, side={}, onMat={},
-    loose={}, looseGuids={}, mats=false, sideNames={}}
+    loose={}, looseGuids={}, looseKinds={}, mats=false, sideNames={}}
   for _,m in pairs(S.MATS) do if T.get(m.guid) then snap.mats = true end end
   local menu = T.get(S.MENU)
   if menu then
@@ -192,6 +192,7 @@ function S.read(T, own, cache)
       if it.watch and p and inAreas(p) and not own[it.guid] then
         snap.loose[#snap.loose+1] = it.name~='' and it.name or it.desc
         snap.looseGuids[#snap.looseGuids+1] = it.guid
+        snap.looseKinds[#snap.looseGuids] = it.kind
       end
     end
   end
@@ -297,17 +298,19 @@ function S.placeHero(T, snap, colour, id, cache)
 end
 
 -- The mod's unused laid-out cards in the way of Buddy's map and board, moved aside onto one pile (S.PARK), position only:
--- an all-Buddy game has nobody to move them. Returns the names of those moved.
+-- an all-Buddy game has nobody to move them. Returns the names of the hero sheets moved, and how many other cards and
+-- decks: those are only counted, never named, as an agenda set the Empire left out says something about those it chose.
 function S.clearAreas(T, snap)
-  local moved = {}
+  local moved, agendas = {}, 0
   for i,guid in ipairs(snap.looseGuids or {}) do
     local obj = T.get(guid)
     if obj and T.settled(obj) then
       T.move(obj, {x=S.PARK.x, y=2+i*0.6, z=S.PARK.z})
-      moved[#moved+1] = snap.loose[i]
+      local kind = (snap.looseKinds or {})[i]
+      if kind=='hero' or kind=='unknown' then moved[#moved+1] = snap.loose[i] else agendas = agendas+1 end
     end
   end
-  return moved
+  return moved, agendas
 end
 
 -- The mod's help menu, out from over the laid-out hero sheets: position only, keeping its height, buttons and script.

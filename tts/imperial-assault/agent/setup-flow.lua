@@ -14,19 +14,21 @@ function S.state(st)
 end
 local function wanted(st) local o = S.state(st).options; return o and o.campaign end
 
--- The areas Buddy's grid and board will need: the layout's corners and the board, with a margin for the numbers.
+-- The areas the mission will need: the mod's own map (agent/modmap.lua) where it has a layout, or else Buddy's grid,
+-- each with a margin, and Buddy's board.
 function S.areas(st)
   local Ag = IAAgent
   local m = IAMissions and IAMissions[st.mission or 'aftermath']
   local grid = m and IAMap.maps[m.map.grid]
-  local L = st.layout or (m and IATable.LAYOUTS[m.map.grid]) or IATable.LAYOUTS.aftermath
+  local L = st.layout or (m and IAModMap.layout(m.map.grid)) or (m and IATable.LAYOUTS[m.map.grid]) or IATable.LAYOUTS.aftermath
   local out = {}
   if grid then
     local W, H = #grid.rows[1], #grid.rows
     local a, b = IATable.corner(L, grid, 0, 0), IATable.corner(L, grid, W, H)
     out[1] = {x1=math.min(a.x, b.x)-2, x2=math.max(a.x, b.x)+1, z1=math.min(a.z, b.z)-1, z2=math.max(a.z, b.z)+2}
   end
-  out[#out+1] = {x1=Ag.BOARD.x-6, x2=Ag.BOARD.x+6, z1=Ag.BOARD.z-5, z2=Ag.BOARD.z+5}
+  local b = Ag.boardAt(st)
+  out[#out+1] = {x1=b.x-6, x2=b.x+6, z1=b.z-5, z2=b.z+5}
   return out
 end
 
@@ -326,10 +328,14 @@ function S.tick(st, T)
   if snap.phase=='menu' then tell('expansions', expansionAdvice(snap)) end
   if cur and GUIDE[cur.id] then tell(cur.id, GUIDE[cur.id]) end
   if cur and cur.id=='clear' then
-    local moved = S.clearAreas(T, snap)
-    if #moved>0 then
+    local moved, agendas = S.clearAreas(T, snap)
+    local count = #moved+agendas
+    if count>0 then
       st.setupCache.force = true
-      Ag.say(st, T, 'Buddy moved '..#moved..' unused card'..(#moved==1 and '' or 's')..' out of the way of its map and board: '..list(moved)..'. They are in one pile beside the Blue organiser.')
+      local what = {}
+      for _,n in ipairs(moved) do what[#what+1] = n end
+      if agendas>0 then what[#what+1] = agendas..' other card'..(agendas==1 and '' or 's')..' or deck'..(agendas==1 and '' or 's') end
+      Ag.say(st, T, 'Buddy moved '..count..' unused card'..(count==1 and '' or 's')..' out of the way of its map and board: '..list(what)..'. They are in one pile beside the Blue organiser.')
     end
   end
   if not cur then tell('ready', 'The setup is done. Type start in the Buddy window, or press Start the mission on Buddy\'s board.') end

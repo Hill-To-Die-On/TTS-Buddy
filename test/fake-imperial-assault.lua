@@ -124,7 +124,20 @@ function FakeTTS.imperialAssault(P, opts)
     -- hero's dice and help buttons and it is locked; the hero's class deck comes out of the class deck bag beside the
     -- sheet (only from the bag), and the hero's figure is spawned.
     W.spawns = {}
+    -- The mod's LoadMap for Aftermath (audit D1 to D3): the model, described "Current Map", and its four terminals, three
+    -- crates and door at the squares of maps/aftermath.lua under the D3 layout (square (c, r) at x 6c-40.5, z 26.5-6r).
+    -- opts.badMap puts every marker half a square off. No guard against a second call, as in the mod.
+    W.loadMaps = {}
     if opts.modSetup then
+      LoadMap = function(card, colour)
+        W.loadMaps[#W.loadMaps+1] = {name=card.nickname, colour=colour}
+        local off = opts.badMap and 3 or 0
+        local function at(c, r) return {x=6*c-40.5+off, y=1.5, z=26.5-6*r} end
+        W.make{type='Model', nickname=card.nickname, description='Current Map', pos={x=-1.5, y=1.37, z=5.5}, locked=true}
+        for _,sq in ipairs({{7, 2}, {6, 4}, {3, 7}, {10, 8}}) do W.make{type='Model', nickname='Terminal', description='Current Map', pos=at(sq[1], sq[2])} end
+        for _,sq in ipairs({{5, 2}, {4, 7}, {11, 8}}) do W.make{type='Model', nickname='Grey Crate', description='Current Map', pos=at(sq[1], sq[2])} end
+        W.make{type='Model', nickname='Door', description='Current Map', pos={x=-2.8+off, y=1.5, z=-12.3}}
+      end
       Spawn = function(object, colour, reloaded)
         if colour=='White' then return end
         W.spawns[#W.spawns+1] = {name=object.nickname, colour=colour, reloaded=reloaded, at={x=object.pos.x, z=object.pos.z}, rotY=object.rot.y}

@@ -161,15 +161,19 @@ eq(#W.sideDeck.grey.cards, greys0-4, 'the grey deck lost its four')
 local cs = st().setup.campaign
 assert(cs and cs.record.imperial.class=='militaryMight', 'the record has the class chosen on the table')
 eq(cs.record.heroes[1].id, 'jyn'); eq(cs.record.heroes[2].id, 'gaarkhan', 'and the heroes from the organisers, in seat order')
--- One more step: Buddy's map area must be clear of the mod's laid-out cards first. Nobody may be there to do it (an
--- all-Buddy game), so Buddy moves them aside itself, position only, onto one pile, and says so once.
-local davith = W.heroSheet['Davith Elso']
-local davithRot = davith.rot.y
+-- One more step: the mission's map area (the mod's own map, agent/modmap.lua) and Buddy's board must be clear of the
+-- mod's laid-out cards first. Nobody may be there to do it (an all-Buddy game), so Buddy moves them aside itself,
+-- position only, onto one pile, and says so once. Fenn's and Gideon's unused sheets lie under the map, and so does the
+-- agenda set Buddy doesn't know; Davith's sheet (z 27) is clear of it and stays.
+local fennSheet, gideonSheet, davith = W.heroSheet['Fenn Signis'], W.heroSheet['Gideon Argus'], W.heroSheet['Davith Elso']
+local fennRot = fennSheet.rot.y
 pub = call{op='public'}
 pub = call{op='public'}
-assert(math.abs(davith.pos.x-U.PARK.x)<3 and math.abs(davith.pos.z-U.PARK.z)<3, 'moved to the pile beside the organisers: '..davith.pos.x..','..davith.pos.z)
-eq(davith.rot.y, davithRot, 'position only')
-assert(said('Buddy moved 1 unused card out of the way of its map and board: Davith Elso'), chat())
+local function piled(o) return math.abs(o.pos.x-U.PARK.x)<3 and math.abs(o.pos.z-U.PARK.z)<3 end
+assert(piled(fennSheet) and piled(gideonSheet) and piled(W.agendaDeck['Lord Vader\'s Command']), 'moved to the pile beside the organisers')
+eq(fennSheet.rot.y, fennRot, 'position only')
+assert(not piled(davith), 'a card clear of the map stays where it is')
+assert(said('Buddy moved 3 unused cards out of the way of its map and board'), chat())
 local n = 0 for _,s in ipairs(W.said) do if string.find(s.text, 'Clear the space', 1, true) then n = n+1 end end
 eq(n, 0, 'nobody is asked to clear it')
 eq(pub.phase, 'seating', 'the setup is done')
@@ -184,7 +188,11 @@ local story = nil
 for _,o in ipairs(W.objects) do if o.type=='Card' and math.abs(o.pos.x-U.SPOTS.story.x)<0.1 and math.abs(o.pos.z-U.SPOTS.story.z)<0.1 then story = o end end
 assert(story, 'the Aftermath story card is out beside the story decks')
 eq(#W.storyDeck.cards, 2, 'taken from the Core story deck')
-assert(W.lines and #W.lines>100, 'the grid is drawn now')
+-- The mod lays out Aftermath's own map (agent/modmap.lua); once its markers are loose and check out, play starts on it.
+eq(#W.loadMaps, 1, 'the mod\'s LoadMap')
+W.advance(IAModMap.SETTLE+1)
+call{op='public'}
+assert(said('Aftermath is on the mod\'s own map'), chat())
 -- What the Rebels see never names the agenda sets.
 local _, praw = call{op='public'}
 local _, rraw = view('Red')
@@ -236,6 +244,7 @@ for _,sm in ipairs(IACampaignCards.core.sideMissions) do
   if sm.deck=='green' and greens[sm.mission] and sm.ally then if allies[sm.ally] then twice = true end; allies[sm.ally] = true end
 end
 eq(twice, false, 'never two greens for the same ally')
+call{op='public'} -- (Buddy moves the unused cards under the mod's map out of the way)
 eq(call{op='public'}.phase, 'seating', 'and the setup is done')
 print('Imperial Assault setup green choice tests passed')
 
@@ -249,6 +258,7 @@ eq(st().seats[2].controller, 'person'); eq(st().seats[2].hero, 'fenn')
 eq(st().seats[4].controller, 'person'); eq(st().seats[4].hero, 'mak')
 assert(said('Blue has a hero sheet on its organiser, so it is a person\'s seat.'), chat())
 -- A single mission (no campaign): the Empire's campaign steps are not needed.
+pub = call{op='public'} -- (Buddy clears the map's space)
 eq(pub.phase, 'seating', 'heroes placed and nothing else asked: ready')
 eq(control('start').result, 'applied')
 eq(call{op='public'}.mission, 'aftermath')
@@ -260,6 +270,7 @@ W.drag('Fenn Signis', 'Blue'); W.drag('Gaarkhan', 'Red')
 call{op='public'}
 W.press('Fenn Signis', 'Blue'); W.press('Gaarkhan', 'Red')
 pub = call{op='public'}
+pub = call{op='public'} -- (Buddy clears the map's space)
 eq(pub.phase, 'seating')
 eq(control('start').result, 'applied')
 print('Imperial Assault setup after-setup tests passed')

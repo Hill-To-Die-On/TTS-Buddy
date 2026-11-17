@@ -30,6 +30,16 @@ A.IMPERIAL = 'Black'
 A.REBELS = {'Blue', 'Red', 'Green', 'Purple'}
 A.CYCLE = {empty='person', person='buddy', buddy='empty'}
 A.BOARD = {x=26, z=21, y=0.6} -- east of the grid, clear of the mod's containers at x 48 (measured live)
+-- With the mission on the mod's own map (which reaches x 35 and z 24 for Aftermath), the board stands east of it, north
+-- of the mod's containers (x 48, z -18 to 12).
+A.BOARD_MODMAP = {x=46, z=21, y=0.6}
+-- Where the board goes: beside the mod's map when the mod's table is set up and the mission's map has a layout.
+function A.boardAt(st)
+  local m = IAMissions and IAMissions[st.mission or 'aftermath']
+  local grid = m and m.map.grid
+  if st.setupSnap and st.setupSnap.phase~='none' and grid and IAModMap.LAYOUTS[grid] then return A.BOARD_MODMAP end
+  return A.BOARD
+end
 
 local function bump(st) st.revision = st.revision+1 end
 local function arr(t) local out = J.array({}) for i,v in ipairs(t or {}) do out[i] = v end return out end
@@ -157,6 +167,8 @@ local function legalFor(st, colour)
   end
   -- The mod's campaign setup (agent/setup-flow.lua): Black's class and agenda, a Rebel Buddy's hero, the greens.
   if st.phase=='setup' then return IASetup.legal(st, colour) end
+  -- While the mod lays out the mission's map, nobody chooses yet.
+  if IAModMap.waiting(st) then return out end
   if playing(st) then
     local p = st.play
     local list = P.legal(p)
@@ -275,6 +287,7 @@ function A.waitingFor(st)
     for _,w in ipairs(IASetup.waiting(st)) do out[#out+1] = w end
     return out
   end
+  if IAModMap.waiting(st) then return out end
   if playing(st) then
     local p = st.play
     local who = P.chooserSeat(p, A.IMPERIAL)
@@ -362,6 +375,7 @@ end
 local function note(st)
   if st.pending then return st.pending.prompt end
   if st.phase=='setup' then return IASetup.note(st) or '' end
+  if IAModMap.waiting(st) then return 'The mod lays out '..tostring(st.mapLoad.name)..'\'s map; Buddy checks it before play.' end
   if st.phase=='seating' then return 'Choose who plays each Rebel seat and its hero, then Start. Black is Buddy, the Empire and games master.' end
   if st.phase=='finished' then return st.resultText or 'The mission is over.' end
   if st.phase=='campaign' then
@@ -575,7 +589,8 @@ local function board(st, T)
   local obj = st.board and T.get(st.board)
   if obj then return obj end
   if not spawnObject then return nil end
-  local ok, made = pcall(spawnObject, {type='BlockSquare', position={x=A.BOARD.x, y=A.BOARD.y, z=A.BOARD.z}, rotation={x=0, y=180, z=0}, scale={x=1, y=0.2, z=1}})
+  local at = A.boardAt(st)
+  local ok, made = pcall(spawnObject, {type='BlockSquare', position={x=at.x, y=at.y, z=at.z}, rotation={x=0, y=180, z=0}, scale={x=1, y=0.2, z=1}})
   if not ok or not made then return nil end
   pcall(function() made.setLock(true) end)
   pcall(function() made.setName('Buddy\'s board') end)
@@ -655,7 +670,10 @@ local function beginMission(st, T, mission, threatLevel)
   for _,t in ipairs(P.publicRules(p)) do say(st, T, 'Mission rule: '..t) end
   for _,t in ipairs(P.publicEndings(p)) do say(st, T, 'To win: '..t) end
   say(st, T, 'Round 1. Threat '..(p.s.threat or 0)..', threat level '..(p.s.threatLevel or 0)..'. The Rebels activate first.')
-  IT.sync(st, T, p)
+  -- On the mod's own 3D map when the mod's table is set up and the map has a layout (agent/modmap.lua): its LoadMap now,
+  -- and the pieces once the map has let go of its markers and they check out. Otherwise Buddy's own grid at once.
+  st.mapLoad, st.modPieces = nil, nil
+  if not IAModMap.start(st, T, p) then IT.sync(st, T, p) end
   IT.syncTrackers(st, T, p)
   return true
 end
@@ -1079,6 +1097,7 @@ end
 
 function A.tick(st, T)
   if st.status~='paused' then IASetup.tick(st, T) end
+  if st.status~='paused' and IAModMap.waiting(st) and IAModMap.tick(st, T) and st.play then IT.sync(st, T, st.play) end
   if st.status~='paused' then readMove(st, T) end
   A.refresh(st, T)
 end

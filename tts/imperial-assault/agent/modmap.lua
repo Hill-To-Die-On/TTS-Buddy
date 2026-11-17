@@ -1,0 +1,155 @@
+-- Imperial Assault: missions on the mod's own 3D map (Imperial Assault 3D's LoadMap), with Buddy's grid as the fallback.
+-- docs/notes/imperial-assault-mod-features.md, D1 to D3: the mod's Core map models fit the Campaign Guide's grids. Its
+-- LoadMap takes the map model out of its bag, sets it on the table and swaps the table cloth; about 500 frames later the
+-- model lets go of its doors, terminals and crates (described "Current Map"). LoadMap has no guard against a second load.
+--
+-- IAModMap.layout(grid)            -> the D3 layout for that grid (Buddy's layout format, lines and markers off), or nil
+-- IAModMap.start(st, T, p)         -> true when it has called LoadMap (or found the map already out): the agent then holds
+--                                     the play and Buddy's pieces until IAModMap.tick settles it
+-- IAModMap.tick(st, T)             -> after M.SETTLE seconds, checks the mod's terminals and crates against the grid and
+--                                     sets p.layout to the mod's map, or leaves Buddy's own grid; returns true when settled
+IAModMap = IAModMap or {}
+local M = IAModMap
+
+M.SETTLE = 10 -- seconds: the model lets go of its markers 500 frames (about eight seconds) after it lands
+M.Y = 2.2     -- height to set pieces at on the mod's map (its model stands at y 1.37)
+-- D3's layouts, our own derivation from the model's children: the grid's centre (x, z) and the square's size in table
+-- units, no turn. Breaking Point, Impounded and Means of Production fit with two markers only (a half turn fits as
+-- well), so they are left out until checked live.
+M.LAYOUTS = {
+  aftermath={x=-1.50, z=-0.50, square=6.000}, ['a-new-threat']={x=2.09, z=-0.09, square=3.400},
+  ['a-simple-task']={x=-4.17, z=-2.01, square=4.250}, brushfire={x=-2.62, z=-0.12, square=3.750},
+  captured={x=-3.07, z=-0.14, square=4.300}, ['chain-of-command']={x=-4.72, z=1.06, square=4.440},
+  ['desperate-hour']={x=-3.10, z=0.04, square=3.300}, ['drawn-in']={x=1.75, z=1.02, square=4.500},
+  ['fly-solo']={x=-1.89, z=-2.52, square=3.667}, ['friends-of-old']={x=-5.46, z=2.69, square=4.850},
+  ['generous-donations']={x=-2.15, z=1.00, square=4.150}, ['high-moon']={x=2.13, z=-2.01, square=4.550},
+  homecoming={x=-0.95, z=1.00, square=4.100}, ['imperial-hospitality']={x=0.15, z=-1.01, square=4.300},
+  incoming={x=0.80, z=0.00, square=3.600}, indebted={x=-5.42, z=1.36, square=4.050},
+  ['last-stand']={x=-3.10, z=0.04, square=3.300}, ['loose-cannon']={x=-5.42, z=0.00, square=5.030},
+  ['luxury-cruise']={x=3.72, z=1.50, square=4.000}, ['sorry-about-the-mess']={x=-2.41, z=2.29, square=4.350},
+  ['target-of-opportunity']={x=-4.52, z=-1.15, square=4.500}, temptation={x=-1.53, z=-1.30, square=5.150},
+  ['the-source']={x=1.96, z=0.53, square=4.393}, ['the-spice-job']={x=1.33, z=-0.97, square=4.650},
+  ['under-siege']={x=2.50, z=0.83, square=3.350}, ['vipers-den']={x=0.13, z=-2.91, square=4.800},
+  wanted={x=-2.59, z=-0.74, square=5.236},
+}
+
+function M.layout(grid)
+  local d = M.LAYOUTS[grid]
+  if not d then return nil end
+  return {origin={x=d.x, z=d.z}, square=d.square, rotation=0, y=M.Y, lines=false, markers=false,
+    how='the mod\'s own 3D map (LoadMap), at its D3 layout', sure='offline fit'}
+end
+
+local function norm(s) return string.lower(string.gsub(tostring(s or ''), '[^%w]', '')) end
+
+-- The mission's card: one already out (a story card, or a side mission card), or taken out of a story deck by name.
+local function findCard(T, name, st)
+  local want = norm(name)
+  for _,obj in ipairs(T.objects()) do
+    -- A loose card of that name (Buddy may have laid the story card out already); never the map model itself.
+    local desc = obj.getDescription()
+    if T.isCard(obj) and norm(obj.getName())==want and desc~='Current Map' then return obj end
+  end
+  local snap = st.setupSnap
+  for _,deck in ipairs(snap and snap.story or {}) do
+    local src = T.get(deck.guid)
+    for _,c in ipairs(deck.names or {}) do
+      if src and norm(c.name)==want then
+        local ok, card = pcall(function()
+          return src.takeObject({guid=c.guid, position={x=IASetup.SPOTS.story.x, y=IASetup.Y, z=IASetup.SPOTS.story.z}, rotation={x=0, y=0, z=0}, smooth=false})
+        end)
+        if ok and card then return card end
+      end
+    end
+  end
+end
+
+-- Is the map already out? LoadMap has no guard: a second call lays a second copy.
+local function alreadyOut(T, name)
+  local want = norm(name)
+  for _,obj in ipairs(T.objects()) do
+    if obj.getDescription()=='Current Map' and norm(obj.getName())==want then return true end
+  end
+  return false
+end
+
+-- Starts loading the mission's map through the mod, when the mod's setup is on the table, the grid has a D3 layout and
+-- the mod's LoadMap is there. Returns true if the agent should wait for IAModMap.tick before drawing anything.
+function M.start(st, T, p)
+  local grid = p.mission.map.grid
+  if not (st.setupSnap and st.setupSnap.phase~='none') or not M.LAYOUTS[grid] then return false end
+  local name = p.mission.name
+  local load = {mission=p.mission.id, name=name, at=T.now(), grid=grid}
+  if alreadyOut(T, name) then
+    load.reused = true
+  else
+    if type(LoadMap)~='function' then return false end
+    local card = findCard(T, name, st)
+    if not card then return false end
+    local ok, why = pcall(LoadMap, card, 'Black')
+    if not ok then IAAgent.say(st, T, 'The mod could not load '..name..'\'s map ('..tostring(why)..'), so Buddy draws its own grid.'); return false end
+  end
+  st.mapLoad = load
+  IAAgent.say(st, T, load.reused and (name..'\'s map is already on the table: Buddy checks it against its grid.')
+    or ('The mod lays out '..name..'\'s map. Buddy checks it against its grid in a few seconds.'))
+  return true
+end
+
+-- The mod's detached markers against the grid, under a layout: every terminal and crate of the mission must stand on a
+-- square of the same kind, and the doors on their edges. Returns ok, a line about it, and {[object id]=guid} for the
+-- mod's own terminals, crates and doors.
+function M.check(T, p, L)
+  local grid = IAMap.maps[p.mission.map.grid]
+  local want = {}
+  for _,o in ipairs(p.mission.map.objects or {}) do
+    if o.kind=='terminal' or o.kind=='crate' then want[o.at] = want[o.at] or {}; want[o.at][#want[o.at]+1] = o end
+  end
+  local pieces, matched, total, stray, doors = {}, 0, 0, {}, 0
+  for _ in pairs(want) do total = total+1 end
+  for _,obj in ipairs(T.objects()) do
+    if obj.getDescription()=='Current Map' then
+      local name = obj.getName()
+      local kind = (string.find(name, 'Terminal', 1, true) and 'terminal') or (string.find(name, 'Crate', 1, true) and 'crate')
+        or (string.find(name, 'Door', 1, true) and 'door') or nil
+      if kind=='door' then
+        doors = doors+1
+        local x, y = IATable.squareAt(L, grid, T.position(obj))
+        for _,o in ipairs(p.mission.map.objects or {}) do if o.kind=='door' and not pieces[o.id] then pieces[o.id] = T.guid(obj) end end
+      elseif kind then
+        local x, y = IATable.squareAt(L, grid, T.position(obj))
+        local at = x and (x..','..y) or nil
+        local here = at and want[at]
+        local hit = nil
+        for _,o in ipairs(here or {}) do if o.kind==kind and not pieces[o.id] and not hit then hit = o end end
+        if hit then pieces[hit.id] = T.guid(obj); matched = matched+1
+        else stray[#stray+1] = name..' at '..tostring(at or 'no square') end
+      end
+    end
+  end
+  local ok = total>0 and matched==total and #stray==0
+  local line = matched..' of '..total..' terminals and crates on their squares'..(#stray>0 and ('; off: '..table.concat(stray, ', ')) or '')
+  return ok, line, pieces
+end
+
+-- Each request while the map loads: once it has had time to let go of its markers, check it and settle the layout.
+function M.tick(st, T)
+  local load = st.mapLoad
+  local p = st.play
+  if not load or load.done or not p then return true end
+  if T.now()-load.at<M.SETTLE then return false end
+  load.done = true
+  local L = M.layout(load.grid)
+  local ok, line, pieces = M.check(T, p, L)
+  if ok then
+    p.layout = L
+    st.modPieces = pieces
+    IAAgent.say(st, T, load.name..' is on the mod\'s own map: '..line..'. Buddy plays on it.')
+  else
+    st.modPieces = nil
+    IAAgent.say(st, T, 'The mod\'s map didn\'t line up with Buddy\'s grid ('..line..'), so Buddy draws its own grid.')
+  end
+  IAAgent.bump(st)
+  return true
+end
+
+function M.waiting(st) return st.mapLoad~=nil and not st.mapLoad.done end
