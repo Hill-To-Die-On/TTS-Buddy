@@ -5,7 +5,8 @@ import { execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chooseFlammeRougeModel, chooseRulesBased, validateView } from '../../src/flamme-rouge.js';
+import { chooseFlammeRougeModel, choosePlanned, chooseRulesBased, validateView } from '../../src/flamme-rouge.js';
+import { FlammeRougePlanner } from '../../src/fr-strategy.js';
 
 const require = createRequire(import.meta.url);
 const { lua, lauxlib, lualib, to_luastring } = require('fengari');
@@ -75,6 +76,30 @@ export function rulesPlayer() {
 // The rules-based Buddy with other settings, for the tuner (fr-tune.mjs).
 export function settingsPlayer(settings, name = 'settings') {
   return { name, stats: emptyStats(), async choose(view) { return chooseRulesBased(view, settings); } };
+}
+
+// The planned player (docs/strategy.md, section 1.4): the rules-based Buddy with these settings for placement and draws,
+// its cards steered by its own planner (src/fr-strategy.js), which sees only this side's validated view.
+// plannerSettings are the planner's own (FRStrategy.DEFAULTS). stats.roundMs holds the planning time of each round
+// (both card choices together), race by race; stats.times each card choice's.
+export function planPlayer(settings, plannerSettings = null, name = 'plan') {
+  const stats = { ...emptyStats(), roundMs: [] };
+  let planner = null;
+  let race = 0;
+  let last = null;
+  return { name, stats, async choose(view) {
+    if (!view.legalActions.some(action => action.type === 'commit')) return chooseRulesBased(view, { ...settings, plan: false });
+    planner ??= new FlammeRougePlanner({ settings: plannerSettings });
+    if (last !== null && view.round < last) race++;
+    if (last !== view.round) stats.roundMs.push(0);
+    last = view.round;
+    const t0 = performance.now();
+    const id = choosePlanned(view, settings, planner);
+    const ms = performance.now() - t0;
+    stats.times.push(ms);
+    stats.roundMs[stats.roundMs.length - 1] += ms;
+    return id;
+  } };
 }
 
 // A reference point, not one of Buddy's players: always the biggest card; placement and draws as the rules-based Buddy.
@@ -161,6 +186,30 @@ export async function playPair({ engine, seed, subject, opponent }) {
     });
   }
   return results;
+}
+
+// The paired verdict (docs/strategy.md, section 8): each seed is raced twice with the sides swapped and the same
+// shuffles, so a seed won twice by one player was decided by play, not by the seat or the cards. Only those seeds count:
+// the subject's share of them, with its 95% interval. Race-level wins are given too.
+export function paired(results) {
+  const bySeed = new Map();
+  for (const r of results) bySeed.set(r.seed, (bySeed.get(r.seed) ?? 0) + (r.subjectWon ? 1 : 0));
+  const races = new Map();
+  for (const r of results) races.set(r.seed, (races.get(r.seed) ?? 0) + 1);
+  let swept = 0, lost = 0, split = 0;
+  for (const [seed, wins] of bySeed) {
+    if (races.get(seed) !== 2) continue;
+    if (wins === 2) swept++; else if (wins === 0) lost++; else split++;
+  }
+  const decisive = swept + lost;
+  const wins = results.filter(r => r.subjectWon).length;
+  const pairedInterval = wilson(swept, decisive);
+  const raceInterval = wilson(wins, results.length);
+  return {
+    seeds: swept + lost + split, swept, lost, split, decisive, share: decisive ? swept / decisive : null, interval95: pairedInterval,
+    races: results.length, wins, raceShare: results.length ? wins / results.length : null, raceInterval95: raceInterval,
+    keep: decisive > 0 && swept > lost && pairedInterval[0] > 0.5,
+  };
 }
 
 // Wilson score interval for a win rate.
