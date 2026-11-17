@@ -82,12 +82,16 @@ function S.steps(st, snap)
     if on and not string.find(on, '^unknown:') then count = count+1
     elseif s.controller~='empty' then missing[#missing+1] = c end
   end
-  local unready = {}
-  for _,c in ipairs(Ag.REBELS) do if snap.unready and snap.unready[c] then unready[#unready+1] = c end end
+  local unready, buddyUnready = {}, false
+  for _,c in ipairs(Ag.REBELS) do
+    local u = snap.unready and snap.unready[c]
+    if u=='person' then unready[#unready+1] = c elseif u then buddyUnready = true end
+  end
   local heroesText = #missing>0 and (list(missing)..': drag your hero sheet onto your organiser (the coloured mat above the map).')
     or #unready>0 and (list(unready)..': press the button with your hero\'s name on your hero sheet.')
+    or buddyUnready and 'Buddy is setting out its heroes.'
     or 'Two to four heroes play: drag a hero sheet onto each player\'s organiser.'
-  step('heroes', #missing==0 and count>=2 and #unready==0, heroesText)
+  step('heroes', #missing==0 and count>=2 and #unready==0 and not buddyUnready, heroesText)
   local camp = wanted(st)
   if camp then
     local saved = camp.record~=nil
@@ -97,7 +101,7 @@ function S.steps(st, snap)
     step('agenda', saved or su.agenda~=nil or snap.agendaDeck~=nil, 'Black (Buddy) builds its agenda deck from six agenda sets.')
     step('side', saved or su.campaign~=nil, 'The Rebels choose four green side missions, and Buddy deals the side mission deck.')
   end
-  step('clear', #snap.loose==0, 'Clear the space for Buddy\'s map and board: move or delete the unused '..list(snap.loose)..'.')
+  step('clear', #snap.loose==0, 'Buddy moves the unused '..list(snap.loose)..' out of the way of its map and board.')
   return out
 end
 function S.current(st, snap)
@@ -210,7 +214,7 @@ function S.apply(st, T, colour, a)
       Ag.seat(st, colour).hero = a.hero
       snap.onMat[colour] = a.hero
       for _,h in ipairs(snap.heroes) do if h.id==a.hero then h.mat = colour end end
-      Ag.say(st, T, Ag.seatLabel(st, colour)..' takes '..heroName(a.hero)..': the hero sheet and class deck go to the '..colour..' organiser.')
+      Ag.say(st, T, Ag.seatLabel(st, colour)..' takes '..heroName(a.hero)..': its hero sheet goes onto the '..colour..' organiser.')
     end
   elseif a.kind=='class' then
     ok, why = S.placeClass(T, snap, a.class)
@@ -293,7 +297,16 @@ function S.tick(st, T)
       local own = Ag.controller(st, c)=='buddy'
       local moved, state = S.seatHero(T, snap, c, on, own, st.setupCache)
       if moved then st.setupCache.force = true end -- the mod's Spawn makes new objects: the next request scans for them
-      if state~='ready' and state~='spawned' then snap.unready[c] = true end
+      if state=='spawned' then
+        -- Pressed: the mod's Spawn ran if the sheet's Spawn button has gone.
+        local h = S.find(snap.heroes, on)
+        local sheet = h and T.get(h.guid)
+        if sheet and not S.hasSpawn(sheet) then Ag.say(st, T, c..' (Buddy) pressed '..heroName(on)..'\'s button: the mod set out '..heroName(on)..'.')
+        else Ag.say(st, T, c..' (Buddy) pressed '..heroName(on)..'\'s button, but the mod did not set the hero out. Please press the button with its name on the sheet.'); state = 'failed' end
+      elseif state=='failed' and own then
+        tell('spawnfail:'..c..on, c..' (Buddy) could not press '..heroName(on)..'\'s button. Please press the button with its name on the hero sheet.')
+      end
+      if state~='ready' and state~='spawned' then snap.unready[c] = own and 'buddy' or 'person' end
       if state=='waiting' and not own then
         tell('spawn:'..c..on, c..': press the button with '..heroName(on)..'\'s name on your hero sheet. The mod then sets out the hero\'s figure, tokens and class deck.')
       end
@@ -312,7 +325,13 @@ function S.tick(st, T)
   st.phase = cur and 'setup' or 'seating'
   if snap.phase=='menu' then tell('expansions', expansionAdvice(snap)) end
   if cur and GUIDE[cur.id] then tell(cur.id, GUIDE[cur.id]) end
-  if cur and cur.id=='clear' then tell('clear:'..table.concat(snap.loose, ','), 'Before Buddy lays out its map: '..cur.text) end
+  if cur and cur.id=='clear' then
+    local moved = S.clearAreas(T, snap)
+    if #moved>0 then
+      st.setupCache.force = true
+      Ag.say(st, T, 'Buddy moved '..#moved..' unused card'..(#moved==1 and '' or 's')..' out of the way of its map and board: '..list(moved)..'. They are in one pile beside the Blue organiser.')
+    end
+  end
   if not cur then tell('ready', 'The setup is done. Type start in the Buddy window, or press Start the mission on Buddy\'s board.') end
 end
 

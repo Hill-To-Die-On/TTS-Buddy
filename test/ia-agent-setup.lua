@@ -83,7 +83,8 @@ local red = view('Red')
 eq(red.legalActions[1].kind, 'hero'); has(red.legalActions[1].label, 'Gaarkhan')
 eq(act('Red').result, 'applied')
 assert(onMat(W.heroSheet['Gaarkhan'], 'Red'), 'Gaarkhan\'s sheet is on the Red organiser')
-assert(said('Red (Buddy, Gaarkhan) takes Gaarkhan'), chat())
+assert(said('Red (Buddy, Gaarkhan) takes Gaarkhan: its hero sheet goes onto the Red organiser.'), chat())
+assert(not said('class deck go'), 'no word of Buddy moving a class deck: the mod does that')
 -- By the organiser's own slots: the sheet on the hero sheet slot, unturned (the snap's rotation plus the mat's, not the
 -- mod's laid-out 180).
 local mat = W.byGuid[U.MATS.Red.guid]
@@ -99,6 +100,9 @@ eq(#W.spawns, 0, 'not before the sheet has settled in its slot')
 eq(#W.byGuid[U.CLASS_BAG].contents, 6, 'Buddy took no class deck out itself')
 call{op='public'}
 eq(#W.spawns, 1, 'Buddy pressed Gaarkhan\'s button'); eq(W.spawns[1].colour, 'Red'); eq(W.spawns[1].reloaded, false)
+assert(said('Red (Buddy) pressed Gaarkhan\'s button: the mod set out Gaarkhan.'), chat())
+assert(not said('Red: press the button'), 'Buddy never asks its own seat to press its button')
+hasnt(call{op='public'}.note, 'Red: press', 'nor in the note')
 assert(math.abs(W.spawns[1].rotY%360)<1, 'with the sheet unturned, so the mod\'s buttons and tokens come out the right way up')
 local classDeck = W.byGuid['cd-gaarkhan']
 assert(classDeck, 'the mod brought the class deck out')
@@ -155,12 +159,17 @@ eq(#W.sideDeck.grey.cards, greys0-4, 'the grey deck lost its four')
 local cs = st().setup.campaign
 assert(cs and cs.record.imperial.class=='militaryMight', 'the record has the class chosen on the table')
 eq(cs.record.heroes[1].id, 'jyn'); eq(cs.record.heroes[2].id, 'gaarkhan', 'and the heroes from the organisers, in seat order')
--- One more step: Buddy's map area must be clear of the mod's laid-out cards first.
+-- One more step: Buddy's map area must be clear of the mod's laid-out cards first. Nobody may be there to do it (an
+-- all-Buddy game), so Buddy moves them aside itself, position only, onto one pile, and says so once.
+local davith = W.heroSheet['Davith Elso']
+local davithRot = davith.rot.y
 pub = call{op='public'}
-eq(pub.phase, 'setup'); has(pub.note, 'Davith Elso')
-assert(said('Before Buddy lays out its map'), chat())
-W.heroSheet['Davith Elso'].destruct()
 pub = call{op='public'}
+assert(math.abs(davith.pos.x-U.PARK.x)<3 and math.abs(davith.pos.z-U.PARK.z)<3, 'moved to the pile beside the organisers: '..davith.pos.x..','..davith.pos.z)
+eq(davith.rot.y, davithRot, 'position only')
+assert(said('Buddy moved 1 unused card out of the way of its map and board: Davith Elso'), chat())
+local n = 0 for _,s in ipairs(W.said) do if string.find(s.text, 'Clear the space', 1, true) then n = n+1 end end
+eq(n, 0, 'nobody is asked to clear it')
 eq(pub.phase, 'seating', 'the setup is done')
 assert(said('The setup is done'), chat())
 assert(st().board, 'Buddy\'s board appears now')

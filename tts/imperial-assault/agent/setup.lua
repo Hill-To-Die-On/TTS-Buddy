@@ -43,6 +43,9 @@ S.SLOTS = {sheet={x=-0.03, z=-1.06}}
 -- between the story decks' labels (z 15) and the Purple organiser (z 47). Nothing in the mod's script depends on where
 -- the menu stands (Global only reads its tables), so it is not put back.
 S.MENU_SPOT = {x=62, z=32}
+-- Where Buddy puts the mod's unused laid-out cards that lie in the way of its map and board (position only, one pile):
+-- north of the token row, between the Blue and Purple organisers, clear of the moved help menu.
+S.PARK = {x=48, z=40}
 S.EXPANSIONS = {'The Bespin Gambit', 'Return to Hoth', 'Jabbas Realm', 'Twin Shadows', 'Ally and Villain Packs',
   'Heart of the Empire', 'Tyrants of Lothal', 'IACP'}
 local SETS = {['The Core Set']=true, ['Hero Cards']=true}
@@ -143,7 +146,7 @@ end
 -- requests (the agent keeps it in its state); own: Buddy's own objects' GUIDs.
 function S.read(T, own, cache)
   local snap = {phase='none', expansions={}, heroes={}, unknown={}, classes={}, agendas={}, story={}, side={}, onMat={},
-    loose={}, mats=false, sideNames={}}
+    loose={}, looseGuids={}, mats=false, sideNames={}}
   for _,m in pairs(S.MATS) do if T.get(m.guid) then snap.mats = true end end
   local menu = T.get(S.MENU)
   if menu then
@@ -186,7 +189,10 @@ function S.read(T, own, cache)
       elseif it.kind=='side' then snap.side[it.colour] = it.guid; snap.sideNames[it.colour] = it.names
       elseif it.kind=='sideDeck' then snap.sideDeck = it.guid
       elseif it.kind=='agendaDeck' then snap.agendaDeck = it.guid end
-      if it.watch and p and inAreas(p) and not own[it.guid] then snap.loose[#snap.loose+1] = it.name~='' and it.name or it.desc end
+      if it.watch and p and inAreas(p) and not own[it.guid] then
+        snap.loose[#snap.loose+1] = it.name~='' and it.name or it.desc
+        snap.looseGuids[#snap.looseGuids+1] = it.guid
+      end
     end
   end
   table.sort(snap.heroes, function(a, b) return a.id<b.id end)
@@ -288,6 +294,20 @@ function S.placeHero(T, snap, colour, id, cache)
   local sheet = T.get(h.guid)
   if p and hasSpawn(sheet) then T.place(sheet, p, rotY, false, true) end
   return true
+end
+
+-- The mod's unused laid-out cards in the way of Buddy's map and board, moved aside onto one pile (S.PARK), position only:
+-- an all-Buddy game has nobody to move them. Returns the names of those moved.
+function S.clearAreas(T, snap)
+  local moved = {}
+  for i,guid in ipairs(snap.looseGuids or {}) do
+    local obj = T.get(guid)
+    if obj and T.settled(obj) then
+      T.move(obj, {x=S.PARK.x, y=2+i*0.6, z=S.PARK.z})
+      moved[#moved+1] = snap.loose[i]
+    end
+  end
+  return moved
 end
 
 -- The mod's help menu, out from over the laid-out hero sheets: position only, keeping its height, buttons and script.
