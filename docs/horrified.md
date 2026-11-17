@@ -115,6 +115,38 @@ The suggested first pair, Dracula and the Creature, wins about 44% with 2 or 3 B
 - A yes from the owning seat before Buddy moves another player's hero or items.
 - Perk cards playable outside a player's own turn.
 
+## The team plan (strategy phase S10)
+
+Built 17 November 2026, offline only, from [the strategy design](strategy.md) (sections 1.4 and 10). It is behind the `teamPlan` setting, which is **off**: today's rules-based player stays the default because the plan player hasn't been shown to win more.
+
+**What it is.**
+- `tts/horrified/strategy.lua` is Horrified's adapter for the shared strategy core (`tts/strategy/core.lua`). One plan covers every Hero, since everything is public and every seat is a teammate.
+  - **Objectives:** each Monster's task (worth nothing alone, it enables the defeat), its defeat, the win (every defeat; nobody works it, each defeat lifts it), and the Villagers (worth the Terror they would be expected to add before they are home).
+  - **Rates:** the actions a Hero needs to finish an objective alone, from the task pieces left (coffins, scarab moves, humanity, boat crosses, cure spots, evidence), the Items it holds (the Scientist's +1 counted) and the Items on the board, nearest first, with a cost for colours not on the board. Travel is the walk over the Hero's actions; the Explorer and the Inspector's specials shorten it.
+  - **The clock:** rounds left are the Monster cards over the Heroes, or fewer when Terror would reach the skull first, at the next Monster Phase's expected Terror or the game's own rate so far (blended with 0.3 a card), whichever is higher.
+  - **The threat table:** each Monster's chance to strike in the next Monster Phase, from the cards not yet drawn (the Fire symbol counted for the Frenzied Monster, passed on by a Frenzy card), with that card's move and dice; and the Terror each strike is expected to add from where the Heroes and Villagers stand (a Hero is defeated by more hits than Items held, a Villager by any hit).
+  - **Templates:** one per Monster, that Monster first; Heroes whose step is done move on to the first one still open.
+- `src/horrified-strategy.js` runs the adapter in a Fengari Lua state of its own on the Node side, from the validated seat view only (the view now keeps `monsterDiscard`, the public Monster discard). One plan per turn, kept between turns unless another scores 30% better or a person's intent breaks it.
+- **The floor** (`src/horrified.js`, with `teamPlan` on): the plan's Monster for each Hero replaces `focusOf`'s seat-order share-out (`planFocus` 2 instead of `focusBonus` 1.5), and every action gains `threatWeight` (40) for each point of expected Terror it takes off the next Monster Phase. Until its last action, a Hero is read where it stands now, so walking through danger to work isn't counted against it; Villagers moved, Items picked up or spent and a Monster defeated are.
+- **People at the table:** a stated intent ("I'll take the Mummy", read by `horrifiedIntentFrom`) fixes that Hero's task in the plan, and a person's Hero seen walking towards the same Monster's work on two turns counts as an observed intent. Buddy plans its own Heroes around them. The plan's line: "I take the Wolf Man; Blue, you take Dracula." Wiring these into table chat is phase S8's.
+- **Item colours** (`planItems`, off): picking up and sharing by the plan's colours. As a share-out (other colours worth less, shares moved Items to the Hero whose work spends them) it lost: Heroes held too few Items to block, more were defeated, and the plan player won fewer games. As a boost only (a planned colour worth full, sharing only while the giver keeps its reserve) it made no difference.
+- `hr-bench.mjs --player plan --against heuristic` plays the same games with both players and reports the paired comparison and the plan's timing.
+
+**Measured** (rulebook bag, 17 November 2026, the paired method: same seeds, only games won by exactly one count, kept when the lower end of the 95% interval is above 50% and it repeats on confirmation seeds).
+
+| Cell | Games | Plan player won | Today's won | Apart: plan to today's | Share (95%) | Losses to Terror, plan / today's |
+| --- | --- | --- | --- | --- | --- | --- |
+| Dracula and the Creature, 2 seats | 200 (seeds 1 to 200) | 107 | 106 | 37 to 36 | 50.7% (39.5 to 61.8%) | 64.5% / 64.9% |
+| Dracula and the Creature, 3 seats | 200 | 69 | 60 | 35 to 26 | 57.4% (44.9 to 69.0%) | 70.2% / 65.7% |
+| 2 random Monsters, 1 to 4 seats | 400 (100 a cell) | 48 | 42 | 26 to 20 | 56.5% (42.2 to 69.8%) | 79.5% / 82.1% |
+| 3 random Monsters, 1 to 4 seats | 400 | 1 | 1 | 1 to 1 | 50.0% (9.5 to 90.5%) | 96.2% / 96.2% |
+| 2 random Monsters, 1 to 4 seats, confirmation | 400 (seeds 5001 to 5100) | 39 | 39 | 29 to 29 | 50.0% (37.5 to 62.5%) | 77.6% / 81.4% |
+
+- **Not better.** No cell passes the keep rule, so the default stays today's player. The one cell that read better on its own, 4 seats with 2 random Monsters (4 to 0 apart), didn't repeat on the confirmation seeds (6 to 5). Losses to Terror are a few points lower in every cell, but not enough to win more. Earlier versions were worse, and each fix brought it level: the Item share-out (above); Heroes parked on a step where nothing happens (the core's risk term counts nothing there, so idling looked safe: the adapter now gives the core no risk and leaves danger to the floor); the plan changing its mind most turns (159 Monster switches in 134 turns at first, about 100 after); and the threat term charging every step through danger, which left actions unused and lost games to time.
+- **Fewer losses to Terror** only with the threat term reading the Hero's every step (42.9% and 58.8% of losses against 69.8% and 78.6% over 100 games a cell), and then more to time, for no more wins.
+- **Planning time:** about 40 to 90 ms a plan on average, about 31 to 42 plans a game; 4 Heroes and 4 Monsters about 0.3 to 0.5 s. The slowest single plans in the benchmark (up to 7.8 s) came in games that ran slowly throughout while the PC was busy, and replayed alone they take at most 165 ms.
+- **What limited it.** The plan only steers which Monster each Hero works for and how much an action lowers the next Monster Phase's Terror; the moves themselves are still one action at a time. The rates are rough (Items are drawn from a shared bag the rate model counts per Hero), and the core's clock and tempo saturate in most positions, so plans that differ in play score almost alike. The look-ahead player of 11 November found the same: winning more needs whole-turn plans (beam search over the actions left, scored with the threat table at the end of the turn) and Items moved between Heroes as a whole-team schedule, which the current floor can't express.
+
 ## Done means
 
 - A game of Universal Monsters played to its end with at least one person and two Buddies, with no manual repair.

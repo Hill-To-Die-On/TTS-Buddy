@@ -1,6 +1,6 @@
 # Strategy: plans, roles, teamwork and reading the opponent
 
-Written 17 November 2026. A design and a phased plan. Built so far: the shared core (S1, `tts/strategy/`, on toy games), with the differences from this design listed at the end of section 1.3. Asked for by Joel on 2026-11-17, after both Rebel Buddies in an all-Buddy run of Target of Opportunity spent six rounds trading shots with Stormtroopers and never went for the data core, the only way the Rebels could win.
+Written 17 November 2026. A design and a phased plan. Built so far: the shared core (S1, `tts/strategy/`, on toy games) and Horrified's adapter (S10, behind a setting, level with today's player rather than better), with the differences from this design listed at the end of section 1.3. Asked for by Joel on 2026-11-17, after both Rebel Buddies in an all-Buddy run of Target of Opportunity spent six rounds trading shots with Stormtroopers and never went for the data core, the only way the Rebels could win.
 
 Joel wants Buddy to play with real depth in every game:
 - play the tactics that suit the piece it is moving;
@@ -125,6 +125,15 @@ Three layers. The bottom one exists; the middle one is new; the top one widens w
 - **`switchMargin`** is a share of the current plan's score, of at least 1 point (default 0.1, so a 3% better plan stays out).
 - **An intent's `because`** is a short code (`bottleneck`, `best`, `helps`, `fixed`, `support`, `reserve`) that `explain.lua` words, so it stays a few bytes when it crosses to the table (section 9).
 - **A stated intent** arrives as a trigger `{kind='intent', piece, task, target}` and fixes that piece's task until freed; one the current plan contradicts breaks it.
+
+**As built in S10, Horrified (17 November 2026).** The adapter is `tts/horrified/strategy.lua`, run on the Node side by `src/horrified-strategy.js`; the details and the measurements are in [Horrified](horrified.md#the-team-plan-strategy-phase-s10). What the first real adapter found about the core, for the other adapters:
+- **The core's tempo counts only the template's goal.** With one Monster's defeat as each template's goal, the plan that finished that Monster soonest won however late the others came. Horrified's goal is a `win` objective that needs every defeat; each defeat `enables` it with a large `add` and nobody's rate on it is above 0, so it is done the moment the last defeat is. Templates differ by which Monster comes first.
+- **A risk term parks pieces.** The core charges risk only for pieces on a step, and nothing for a piece in reserve or on a step that can't yet be worked, so moving a piece to idle lowered risk and raised the score. Horrified gives the core no risk and leaves danger to the floor, which counts the Monster deck's expected Terror action by action.
+- **An objective that comes and goes breaks plans.** A step missing from the situation breaks the current plan, so Horrified lists the Villagers objective always, done while nobody is out.
+- **The clock** is the Monster cards over the Heroes, or fewer rounds when Terror would reach the skull first, at the higher of the next Monster Phase's expected Terror and the game's own rate so far.
+- **Re-planning** is at each Hero's turn and on progress, with `switchMargin` 0.3: at 0.1 the plan switched Monsters for most Heroes most turns, because a turn's walk moves the chance curve a long way.
+- **Intents carry more than a target:** the Monster, the Item colours the work spends and `because`; the floor reads them in `src/horrified.js`. Stated intent comes in as `{seat = {monster}}` and observed intent (a person's Hero walking towards the same Monster's work on two turns) is the adapter's.
+- **The acceptance bar was not met:** the plan player is level with today's on the paired benchmark, not better, so `teamPlan` stays off. Planning costs about 40 to 90 ms a turn on average in Fengari.
 
 ### 1.4 How each game fits
 
