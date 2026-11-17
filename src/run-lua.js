@@ -27,6 +27,7 @@ const suites = [
   ['test/presentation.lua', 'Physical marker presentation tests passed'],
   ['test/tutorial.lua', 'Flamme Rouge tutorial tests passed'],
   ['test/flamme-rouge.lua', '20 seeded Flamme Rouge races passed'],
+  ['test/fr-strategy.lua', 'Flamme Rouge strategy tests passed', JSON.parse(readFileSync('tts/flamme-rouge/strategy-files.json', 'utf8'))],
   ['test/workshop.lua', 'Workshop geometry tests passed'],
   ['test/workshop-chat.lua', 'Workshop chat tests passed'],
   ['test/flamme-rouge-table.lua', 'Workshop seat and spot tests passed'],

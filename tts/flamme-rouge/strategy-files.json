@@ -1,0 +1,7 @@
+[
+  "tts/workshop/json.lua",
+  "tts/flamme-rouge/rules.lua",
+  "tts/strategy/core.lua",
+  "tts/strategy/explain.lua",
+  "tts/flamme-rouge/strategy.lua"
+]

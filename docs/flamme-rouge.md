@@ -82,3 +82,30 @@ Questions for the first spike, now answered in the [build plan](workshop-attach.
 - How well can rider positions be read back if someone nudges a piece by hand?
 
 Imperial Assault Skirmish is a later tactical candidate. Its unit abilities, line of sight and mission rules make it a larger adapter. [Official Skirmish Guide](https://www.fantasyflightgames.com/ffg_content/imperial-assault/support/SWI01_Skirmish%20Guide.pdf)
+
+## Buddy's strategy: the planned player
+
+Built on 17 November 2026 as phase S9 of [the strategy design](strategy.md#14-how-each-game-fits), tested offline only. It is off unless the `plan` setting is on, so the tuned rules-based Buddy still plays by default.
+
+**What it does.** Each round, after the reveal, it makes a plan for both riders: an energy schedule saying which cards each holds back for the run-in and how far out the run-in starts, worked out from the cards actually left in its deck, recycled pile and hand. Three plan shapes are scored: protect the Sprinteur (the Rouleur spends first and the Sprinteur sits in behind it), breakaway (the Rouleur goes clear) and sit in and sprint. Each is scored by its chance that Buddy's best rider crosses first, from short rollouts of the rest of the race. For each card in the hand on offer, the same rollouts give its chance of winning, and the card with the best chance is played. The rules-based Buddy still places and draws, and it still chooses the card when the chances tie, using the plan's run-in.
+
+**What it may know.** Only the validated view Buddy gets at the table, so its own hand and decks and the public race. For the other team, it uses the cards still to come: their decks, plus the exhaustion cards they took, less the cards they revealed. All of that is public. Each rollout shuffles the unknown cards with a generator seeded from Buddy's own reading of the position, so the same position always gives the same choice, and no player draws a random number. A paired test changes the other team's hand, face-down card and deck order and checks that the plan and the advice stay the same.
+
+**The preview.** `FRStrategy.preview(view, rider, card)` gives where a card takes a rider if every other rider stood still, worked out by the rules engine itself: the move after climbs and descents, the landing square and lane, squares lost to full squares, crossing and how far past the line, the slipstream gained, and whether the rider ends with an empty square in front (an exhaustion card). It comes with every card in the advice. The model's lettered question doesn't use it yet.
+
+**Words.** For example: "Plan: protect the Sprinteur (54% to win)." "Rouleur sets the pace until 20 out, holding its 7s." "Sprinteur sits in behind the Rouleur until 12 out, holding its 9s."
+
+**Results, 17 November 2026,** `node test/bench/fr-bench.mjs --run --player plan --opponent tuned --pairs 200`, against the rules-based Buddy with the settings tuned on the development PC (run-in 30 and 34, holding back 7s and 9s), with the same placement and draws for both:
+
+| Seeds | Races won | Seeds won twice (decisive) | Share of decisive seeds (95%) |
+| --- | --- | --- | --- |
+| 1 to 200 | 332 of 400 (83.0%, 79.0 to 86.4%) | 135 to 3, 62 split | 97.8% (93.8 to 99.3%) |
+| 5001 to 5200 (confirmation) | 341 of 400 (85.3%, 81.4 to 88.4%) | 144 to 3, 53 split | 98.0% (94.2 to 99.3%) |
+
+So it beats the tuned player by the tuners' paired method, and it repeats on the confirmation seeds. Against "always the biggest card" (seeds 1 to 100, no confirmation run), it won 126 of 200 races (63.0%, 56.1 to 69.4%) and 39 decisive seeds to 13. That is no better than the tuned rules player's 66% recorded in game memory, on other seeds. Its opponent model expects a rider who holds cards back, so a reckless opponent is the case to improve next.
+
+**Planning time.** A round's plan and both card choices, alone on the development PC in Fengari: 0.37 to 0.69 s on average and 0.39 to 0.75 s at worst in the first round, the longest case, depending on what else the PC was doing (`test/fr-strategy.lua` prints it). Later rounds are shorter. In the benchmark the median was 0.28 to 0.31 s a round and the 95th percentile 0.5 to 0.6 s. The slowest rounds were 1.3 s on the confirmation seeds, and one of 106 s on the main seeds while other sessions held the CPU at 100% (the benchmark runs below normal priority). Out of 2,569 rounds against "always the biggest card", 3 went over 2 s, the slowest 4.6 s, under the same load. A planner starts in about 0.13 s, and its first choice costs no more than later ones. The budget is 2 s, and the planner runs on the Node side, not on the table's frame.
+
+**Turning it on.** Add `"plan": true` to the `settings` of Flamme Rouge's settings part in game memory. The tuner and the settings page don't set it yet (strategy phase S11). Buddy's start-up line then says it is using the planned player. If the planner fails, Buddy plays the rules-based choice.
+
+**Not done or not checked.** It hasn't played on the real table. The track's climbs and descents are handled by the planner and the preview, but protocol version 1 sends no terrain, and the introductory course is flat. Tendencies (how a person tends to play) aren't modelled. The planner's settings (`worlds` 24, `cap` 40, `weight` 100, `schedule` 1, `switchMargin` 0.1) and the templates' `alpha` values were set by hand, not tuned.
