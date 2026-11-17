@@ -78,6 +78,14 @@ IACampaigns.core = {
     wanted = {name='Wanted', kind='side', deck='agenda', agendaSet='For the Right Price', page=23},
   },
 
+  -- Practice missions: played on their own, never a stage of the campaign log, and nothing carries over. The mission
+  -- picker may offer them (offer), and a guided first game may use them (guided). The Tutorial is the Learn to Play's
+  -- first mission; the mod keeps its card in the Core story deck beside Aftermath (missions/tutorial.lua).
+  practice = {
+    tutorial = {mission='tutorial', name='Tutorial', kind='practice', source='Learn to Play, page 4', offer=true,
+      guided=true, card='Tutorial', deck='Story Cards', heroes={'fenn', 'diala', 'gaarkhan', 'jyn'}},
+  },
+
   open = {
     'the extra side mission on the separate log sheet (logNote)',
     'the FAQ corrects seven Core missions (Indebted, Luxury Cruise, Means of Production, Under Siege, Drawn In, Chain of Command, Temptation); apply when each is drafted',
