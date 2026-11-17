@@ -73,6 +73,13 @@ local okRaise = pcall(TTSBuddy.handle, nil); assert(okRaise, 'never raises')
 fresh({bare=true})
 local other = call{op='hello'}
 eq(other.game, 'unknown'); eq(other.table.matched, false); has(other.table.problems[1], 'is not on the table')
+-- After the mod's own setup the expansion bags are destroyed (Done on its expansions menu), and the help menu's own
+-- Done destroys the menu too: Buddy must still recognise the table then (found live on 17 November 2026). The fake table
+-- has neither the Core Set bag nor the menu; the Imperial playmat, which stays, marks it.
+fresh()
+eq(W.byGuid[IAProfile.campaignBags[1].guid], nil); eq(W.byGuid[IAProfile.pieces.menu], nil)
+local afterSetup = call{op='hello'}
+eq(afterSetup.game, 'imperial-assault', 'recognised after the mod\'s setup'); eq(afterSetup.table.matched, true, 'matched after the mod\'s setup')
 print('Imperial Assault agent hello tests passed')
 
 -- seats -------------------------------------------------------------------------------------------------------------
