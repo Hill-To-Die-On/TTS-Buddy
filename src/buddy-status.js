@@ -17,7 +17,7 @@ export const redact = line => String(line)
 const plain = line => redact(line).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').slice(0, 400);
 
 export function createStatus({ file, pid = process.pid, now = () => new Date(), maxLines = 80, delayMs = 250 }) {
-  const state = { schema: statusSchema, pid, startedAt: now().toISOString(), updatedAt: null, state: 'starting', game: null, seats: null, player: null, lines: [] };
+  const state = { schema: statusSchema, pid, startedAt: now().toISOString(), updatedAt: null, state: 'starting', game: null, seats: null, player: null, study: null, lines: [] };
   let timer = null;
   let closed = false;
   const write = () => {
@@ -85,6 +85,7 @@ export function readStatus(file, { alive = isAlive } = {}) {
     game: typeof saved.game === 'string' ? saved.game : null,
     seats: saved.seats && typeof saved.seats === 'object' ? saved.seats : null,
     player: typeof saved.player === 'string' ? saved.player : null,
+    study: typeof saved.study === 'string' ? plain(saved.study) : null,
     startedAt: saved.startedAt ?? null,
     updatedAt: saved.updatedAt ?? null,
     lines: Array.isArray(saved.lines) ? saved.lines.map(plain) : [],

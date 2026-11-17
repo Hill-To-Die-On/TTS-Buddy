@@ -212,16 +212,59 @@ async function loadGames() {
     return notice(problem.message, { error: true });
   }
   const panel = $('games');
+  let others = [];
+  try {
+    const known = new Set(view.games.map(game => game.id));
+    others = (await api('tables')).tables.filter(table => !known.has(table.game));
+  } catch {}
   fill(panel, el('h2', {}, 'Games Buddy knows'),
     el('p', { class: 'muted' }, 'Defaults saved here are used when Buddy starts on that game. A flag given to start-buddy.cmd, such as --seats or --chat, still wins.'),
-    view.games.map(gameCard));
+    view.games.map(gameCard),
+    others.length ? el('details', {}, el('summary', {}, 'Other mods Buddy has studied'), tableBox(others)) : null);
 }
 
 function gameCard(game) {
   const details = el('details', { open: openGames.has(game.id), ontoggle: () => (details.open ? openGames.add(game.id) : openGames.delete(game.id)) },
     el('summary', {}, game.title),
-    el('div', {}, defaultsForm(game), tunedForm(game), game.campaigns ? campaignList(game) : null, memoryBox(game)));
+    el('div', {}, defaultsForm(game), tunedForm(game), game.campaigns ? campaignList(game) : null, tableBox(game.tables ?? [], game.title), memoryBox(game)));
   return details;
+}
+
+const count = (n, one) => `${n} ${n === 1 ? one : one + 's'}`;
+
+// What Buddy knows about this table (docs/mod-study.md): the mod scan and the model-written study, read-only.
+function tableBox(tables, title) {
+  const box = el('div', {}, el('h3', {}, 'What Buddy knows about this table'));
+  if (!tables.length) {
+    box.append(el('p', { class: 'muted' }, `Buddy has not studied the scripts of ${title ? `the ${title} mod` : 'this mod'} yet. Start it with start-buddy.cmd --study <Workshop ID>.`));
+    return box;
+  }
+  for (const table of tables) {
+    const scan = table.scan;
+    // append would show an empty part as the word null, so the parts go through el, which leaves them out.
+    box.append(el('div', {},
+      el('p', {}, `${table.saveName ?? 'Workshop mod'} (Workshop ${table.workshopId}), ${table.trust}: scanned ${new Date(table.scannedAt).toLocaleDateString('en-GB')}, ` +
+        `${scan.scripts} scripts, ${scan.buttons} buttons (${scan.tinyButtons} tiny), ${scan.colourChecks} player colour checks, ${scan.events} event handlers, ${scan.xmlHandlers} UI handlers.`),
+      table.study
+        ? el('p', {}, `Study by the ${table.study.model}, ${new Date(table.study.writtenAt).toLocaleDateString('en-GB')}: ${count(table.study.features, 'feature')} ` +
+          `(${table.decisions.use} use, ${table.decisions.wrap} wrap, ${table.decisions.own} own), ${count(table.steps.length, 'step')} of play, ${count(table.study.checks, 'check')}.`)
+        : el('p', { class: 'muted' }, table.missing ?? 'No model-written study yet.'),
+      table.steps.length
+        ? el('details', {}, el('summary', {}, 'Play flow'),
+          el('ol', {}, table.steps.map(step => el('li', {}, `${step.who}: ${step.control || 'no control'}${step.oddities.length ? `. Oddities: ${step.oddities.join('; ')}` : ''}`))))
+        : null,
+      table.notebook?.guidance?.length
+        ? el('details', {}, el('summary', {}, "The author's Notebook"),
+          el('ul', {}, table.notebook.guidance.map(note => el('li', {}, `${note.tab}: scripts ${note.scripts}${note.changesPlay ? `. Changes play: ${note.how || 'yes'}` : ''}`))))
+        : null,
+      table.notebook?.privateTabs ? el('p', { class: 'muted' }, `${count(table.notebook.privateTabs, 'Notebook tab')} private to one seat, kept for that seat only.`) : null,
+      table.features.length
+        ? el('details', {}, el('summary', {}, 'Feature map'),
+          el('ul', {}, table.features.map(feature => el('li', {}, `${feature.decision.toUpperCase()} ${feature.name}${feature.control ? `: ${feature.control}` : ''}`))))
+        : null,
+      el('p', { class: 'muted' }, `Drafted until a person checks it and it is played. To study again: start-buddy.cmd --study ${table.workshopId}. To forget it: --study-forget ${table.workshopId}.`)));
+  }
+  return box;
 }
 
 function defaultsForm(game) {
@@ -513,6 +556,7 @@ async function loadStatus() {
     status.game ? el('p', {}, `Game: ${status.game}.`) : null,
     seats ? el('p', {}, `Seats: ${seats}.`) : null,
     status.player ? el('p', {}, `Player: ${status.player}.`) : null,
+    status.study ? el('p', {}, status.study) : null,
     status.updatedAt ? el('p', { class: 'muted' }, `Last update ${new Date(status.updatedAt).toLocaleString('en-GB')}.`) : null,
     status.state === 'never' ? el('p', { class: 'muted' }, 'Start Buddy with start-buddy.cmd and this shows its table, seats and recent lines.') : null,
     status.lines.length ? el('pre', {}, status.lines.join('\n')) : null,

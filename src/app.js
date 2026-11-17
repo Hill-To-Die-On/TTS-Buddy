@@ -33,6 +33,8 @@ import { gameStartOptions, horrifiedMonsters, seatColours } from './saved-defaul
 import { startLoadingBar } from './startup-progress.js';
 import { chatModes, TableChat, talkOllama } from './table-chat.js';
 import { chatProfiles } from './table-chat-games.js';
+import { isStudyCommand, runStudyCommand } from './mod-study/command.js';
+import { studyLine, tableInteractionsOf } from './mod-study/memory.js';
 import { explainOllama } from './tutor.js';
 
 // The launcher: recognise the loaded table first, then choose a player, then run that game's loop.
@@ -79,6 +81,8 @@ export async function runBuddy({
   // Where Buddy tells the settings page how it is doing (src/buddy-status.js). Only start-buddy.cmd's Buddy writes one.
   statusFile,
 } = {}) {
+  // Studying a mod's scripts (docs/mod-study.md) needs no table, so it comes first too.
+  if (isStudyCommand(argv)) return runStudyCommand({ argv, env, home: memoryHome, log, error, stdin });
   // Resetting or forgetting a game's memory needs nothing else, so it comes first.
   for (const [flag, action] of [['--reset-learnings', 'reset'], ['--forget-game', 'forget']]) {
     const at = argv.indexOf(flag);
@@ -302,6 +306,10 @@ export async function runBuddy({
         log(secret ? imperialBrainLine(brain) : brainLine(brain));
       }
       openMemory(table.game);
+      // What Buddy knows about this table's mod (docs/mod-study.md), in one line here and on the settings page.
+      const study = studyLine(tableInteractionsOf(memory)[0] ?? null);
+      log(study);
+      status?.set({ study });
       if (!player) {
         const known = games[table.game] ?? { resources: defaultResources, player: 'any' };
         // The models this game's memory lists as tested come first among those that fit (docs/game-memory.md).

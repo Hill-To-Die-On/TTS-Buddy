@@ -15,6 +15,9 @@ const maxWaitMs = 55_000;
 const defaultWaitMs = 25_000;
 const connectedWithinMs = 60_000;
 const maxBodyBytes = 8192;
+// A mod-study answer is one long JSON reply (docs/mod-study.md), so its route takes more.
+const maxStudyBytes = 512 * 1024;
+const maxStudyText = 400_000;
 
 // Where Buddy tells the tool helper its port and token: the user's local app data folder.
 export function brainFilePath({ platform = process.platform, env = process.env } = {}) {
@@ -121,6 +124,9 @@ export class BrainPort {
     this.current = null;
     // A chat question for the table chat (docs/table-chat.md, Voices): beside the move question, never replacing it.
     this.chat = null;
+    // A mod-study question (docs/mod-study.md): a long prompt that takes one long JSON answer. It is handed out only
+    // when no move or chat question is waiting.
+    this.study = null;
     this.answered = new Set();
     this.waiters = new Set();
     this.lastSeen = 0;
@@ -247,6 +253,40 @@ export class BrainPort {
     return [200, null];
   }
 
+  // A mod-study question: resolves to the assistant's reply text, which the study then checks.
+  askStudy({ prompt, part = 1, of = 1 }, { timeoutMs = 15 * 60_000 } = {}) {
+    if (this.closed) return Promise.reject(Object.assign(Error('Buddy closed its connection for the desktop assistant.'), { code: 'STUDY_CLOSED' }));
+    this.endStudy(Object.assign(Error('A newer study question replaced this one.'), { code: 'STUDY_REPLACED' }));
+    return new Promise((resolve, reject) => {
+      const id = randomUUID();
+      const timer = setTimeout(() => this.endStudy(Object.assign(Error(
+        `The desktop assistant did not answer the study question within ${seconds(timeoutMs)}.`), { code: 'STUDY_TIMEOUT' })), timeoutMs);
+      this.study = { id, prompt: String(prompt), part, of, resolve, reject, timer };
+      this.wake();
+    });
+  }
+  endStudy(error) {
+    const open = this.study;
+    if (!open) return;
+    clearTimeout(open.timer);
+    this.study = null;
+    this.remember(open.id);
+    open.reject(error);
+    this.wake();
+  }
+  answerStudy({ id, text }) {
+    const open = this.study;
+    if (typeof id !== 'string' || !open || open.id !== id) return [409, 'That study question is not the one Buddy is waiting for.'];
+    if (typeof text !== 'string' || !text.trim()) return [400, 'Send the study answer as JSON text.'];
+    if (text.length > maxStudyText) return [413, 'That study answer is too long.'];
+    clearTimeout(open.timer);
+    this.study = null;
+    this.remember(id);
+    open.resolve(text);
+    this.wake();
+    return [200, null];
+  }
+
   // Ends the open question, if any, with an error (or quietly with none).
   end(error) {
     const open = this.current;
@@ -270,7 +310,7 @@ export class BrainPort {
   // Waits until the question differs from the one given, until ms have passed, or until the asker goes away.
   // With chat, a chat question arriving also ends the wait (the tool helper's long poll; the page shows moves only).
   changed(fromId, ms, response, { chat = false } = {}) {
-    if ((this.current?.id ?? 'none') !== fromId || ms <= 0 || (chat && this.chat)) return Promise.resolve();
+    if ((this.current?.id ?? 'none') !== fromId || ms <= 0 || (chat && (this.chat || this.study))) return Promise.resolve();
     return new Promise(resolve => {
       const finish = () => {
         clearTimeout(timer);
@@ -278,7 +318,7 @@ export class BrainPort {
         resolve();
       };
       const check = () => {
-        if ((this.current?.id ?? 'none') !== fromId || this.closed || (chat && this.chat)) finish();
+        if ((this.current?.id ?? 'none') !== fromId || this.closed || (chat && (this.chat || this.study))) finish();
       };
       const timer = setTimeout(finish, ms);
       this.waiters.add(check);
@@ -329,12 +369,12 @@ export class BrainPort {
     response.end(questionPage({ token: this.token, game: this.game, ...options }));
   }
 
-  async readBody(request) {
+  async readBody(request, limit = maxBodyBytes) {
     let size = 0;
     const chunks = [];
     for await (const chunk of request) {
       size += chunk.length;
-      if (size > maxBodyBytes) throw Object.assign(Error('too large'), { status: 413 });
+      if (size > limit) throw Object.assign(Error('too large'), { status: 413 });
       chunks.push(chunk);
     }
     return Buffer.concat(chunks).toString('utf8');
@@ -380,17 +420,21 @@ export class BrainPort {
     if (!this.authorised(request, url)) return this.send(response, 403, { ok: false, error: 'Wrong or missing token.' });
 
     if (route === 'GET /api/status') {
-      return this.send(response, 200, { ok: true, game: this.game, waiting: Boolean(this.current), questionId: this.current?.id ?? null });
+      return this.send(response, 200, { ok: true, game: this.game, waiting: Boolean(this.current), questionId: this.current?.id ?? null, study: Boolean(this.study) });
     }
 
     if (route === 'GET /api/question') {
       const wait = Math.min(Math.max(Number(url.searchParams.get('wait') ?? defaultWaitMs) || 0, 0), maxWaitMs);
-      if (!this.current && !this.chat && wait > 0) {
+      if (!this.current && !this.chat && !this.study && wait > 0) {
         await this.changed('none', wait, response, { chat: true });
         if (response.destroyed) return undefined;
       }
       const open = this.current;
       if (!open && this.chat) return this.send(response, 200, { waiting: true, kind: 'chat', id: this.chat.id, prompt: this.chat.prompt, game: this.game });
+      if (!open && this.study) {
+        const { id, prompt, part, of } = this.study;
+        return this.send(response, 200, { waiting: true, kind: 'study', id, prompt, part, of, game: this.game });
+      }
       return this.send(response, 200, open
         ? { waiting: true, id: open.id, prompt: open.prompt, letters: open.letters, name: open.name, game: this.game }
         : { waiting: false });
@@ -419,6 +463,16 @@ export class BrainPort {
       const [status, message] = this.answerChat({ id: body?.id, text: body?.text });
       return status === 200 ? this.send(response, 200, { ok: true }) : this.send(response, status, { ok: false, error: message });
     }
+    if (route === 'POST /api/study') {
+      let body;
+      try {
+        body = JSON.parse(await this.readBody(request, maxStudyBytes));
+      } catch (error) {
+        return this.send(response, error.status ?? 400, { ok: false, error: error.status === 413 ? 'That study answer is too long.' : 'Send JSON with id and text.' });
+      }
+      const [status, message] = this.answerStudy({ id: body?.id, text: body?.text });
+      return status === 200 ? this.send(response, 200, { ok: true }) : this.send(response, status, { ok: false, error: message });
+    }
     return this.send(response, 404, { ok: false, error: 'Not found.' });
   }
 
@@ -428,6 +482,7 @@ export class BrainPort {
     this.closed = true;
     this.end(assistantError('ASSISTANT_CLOSED', 'Buddy paused because its connection for the desktop assistant has closed.'));
     this.endChat('CHAT_CLOSED');
+    this.endStudy(Object.assign(Error('Buddy closed its connection for the desktop assistant.'), { code: 'STUDY_CLOSED' }));
     this.wake();
     if (readConnection(this.file)?.token === this.token) rmSync(this.file, { force: true });
     return new Promise(resolve => {
