@@ -73,6 +73,7 @@ const suites = [
   ['test/ia-mission-breaking-point.lua', 'Imperial Assault Breaking Point tests passed'],
   ['test/ia-mission-impounded.lua', 'Imperial Assault Impounded tests passed'],
   ['test/ia-mission-wanted.lua', 'Imperial Assault Wanted tests passed'],
+  ['test/ia-mission-tutorial.lua', 'Imperial Assault Tutorial mission tests passed'],
   ['test/ia-story-a.lua', 'Imperial Assault story a tests passed'],
   ['test/ia-story-b.lua', 'Imperial Assault story b tests passed'],
   ['test/ia-story-c.lua', 'Imperial Assault story c tests passed'],
