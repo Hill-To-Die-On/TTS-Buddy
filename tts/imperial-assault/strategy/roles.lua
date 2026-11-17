@@ -514,14 +514,42 @@ local function stub(state)
   return state or {order={}, figures={}, objects={}, objectOrder={}}
 end
 
-function R.axes(piece, state, fresh)
+-- IAEval keeps one memo per player and has no way to ask which is current. Profiles are worked out in a memo of their
+-- own ('roles') so they never write into a player's, and the caller's is put back afterwards, even after an error.
+-- Which one is current is found by putting a marker memo in each name a player uses and seeing which one IAEval writes to.
+local function currentMemo()
+  local names, was, markers = {'imperial', 'rebel', 'other'}, {}, {}
+  for i,who in ipairs(names) do
+    was[i] = E.memoOf(who)
+    markers[i] = {outcomes={}, dealt={}, dealtCount=0, means={}}
+    E.swapMemo(who, markers[i])
+  end
+  local ok = pcall(E.outcomes, {'red'}, true)
+  local found = nil
+  for i,who in ipairs(names) do
+    E.swapMemo(who, was[i])
+    if ok and found==nil and markers[i].outcomes['a:red']~=nil then found = who end
+  end
+  return found
+end
+local function privately(fn, ...)
+  local previous = currentMemo()
+  if previous then E.use('roles') end
+  local ok, result = pcall(fn, ...)
+  if previous then E.use(previous) end
+  if not ok then error(result, 0) end
+  return result
+end
+
+local axesWork, sideWork = nil, nil
+function axesWork(piece, state, fresh)
   local s = stub(state)
   local f = type(piece)=='string' and s.figures[piece] or piece
   return analyse(f, s, fresh==true).axes
 end
+function R.axes(piece, state, fresh) return privately(axesWork, piece, state, fresh) end
 
-function R.side(state, sideName)
-  E.use('roles')
+function sideWork(state, sideName)
   local s = stub(state)
   local entries = {}
   for _,id in ipairs(s.order or {}) do
@@ -542,6 +570,7 @@ function R.side(state, sideName)
   end
   return out
 end
+function R.side(state, sideName) return privately(sideWork, state, sideName) end
 
 function R.profile(piece, state)
   local s = stub(state)

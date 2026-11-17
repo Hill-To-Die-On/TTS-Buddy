@@ -169,4 +169,39 @@ do -- surge abilities are recorded by the job they matter for, and the profile i
   eq(a.now.damage.far, b.now.damage.far, 'deterministic'); eq(table.concat(a.roles, ','), table.concat(b.roles, ','), 'roles too')
 end
 
+do -- a profile never touches the caller's IAEval memo, and leaves the current memo as it found it, even after an error
+  local E = IAEval
+  local function size(m) local n = 0 for _ in pairs(m.outcomes) do n = n+1 end for _ in pairs(m.dealt) do n = n+1 end return n end
+  -- Which memo is current: a marker in each name, then an IAEval call that writes to the current one.
+  local function current()
+    local names, was, markers = {'imperial', 'rebel', 'other'}, {}, {}
+    for i,who in ipairs(names) do
+      was[i] = E.memoOf(who); markers[i] = {outcomes={}, dealt={}, dealtCount=0, means={}}; E.swapMemo(who, markers[i])
+    end
+    E.outcomes({'green'}, true)
+    local found = nil
+    for i,who in ipairs(names) do E.swapMemo(who, was[i]); if markers[i].outcomes['a:green'] then found = who end end
+    return found
+  end
+  for _,who in ipairs({'imperial', 'rebel'}) do
+    E.forget('roles'); E.use(who)
+    local s = heroes({fenn={cards={'trenchFighter'}}})
+    E.dealt(s, s.figures.fenn, s.figures.far, 3)  -- the player has something in its memo already
+    local memo = E.memoOf(who); local before = size(memo)
+    R.profile(s.figures.mak, s); R.side(s, 'rebel'); R.axes(s.figures.fenn, s, true)
+    eq(current(), who, 'the current memo is still '..who)
+    yes(E.memoOf(who)==memo, 'the memo table is the same one'); eq(size(E.memoOf(who)), before, who..' memo gained no entries')
+  end
+  -- An error inside a profile (a die that does not exist) still puts the caller's memo back.
+  E.use('imperial')
+  local s = heroes()
+  local unit = {}
+  for k,v in pairs(T.UNITS.mak) do unit[k] = v end
+  unit.attack = {type='ranged', dice={'purple'}, surges={}}
+  s.figures.mak.unit = unit
+  local ok = pcall(R.profile, s.figures.mak, s)
+  yes(not ok, 'a bad die is an error')
+  eq(current(), 'imperial', 'the memo is restored after an error')
+end
+
 print('Imperial Assault role profiles tests passed')
