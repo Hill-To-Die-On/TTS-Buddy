@@ -1,6 +1,6 @@
 # Strategy: plans, roles, teamwork and reading the opponent
 
-Written 17 November 2026. A design and a phased plan. Built so far: the shared core (S1, `tts/strategy/`, on toy games), with the differences from this design listed at the end of section 1.3. Asked for by Joel on 2026-11-17, after both Rebel Buddies in an all-Buddy run of Target of Opportunity spent six rounds trading shots with Stormtroopers and never went for the data core, the only way the Rebels could win.
+Written 17 November 2026. A design and a phased plan. Built so far: the shared core (S1, `tts/strategy/`, on toy games), the IA role profiles (S2) and the IA situation and objective graphs (S3, `tts/imperial-assault/strategy/`), with the differences from this design listed at the end of section 1.3. Asked for by Joel on 2026-11-17, after both Rebel Buddies in an all-Buddy run of Target of Opportunity spent six rounds trading shots with Stormtroopers and never went for the data core, the only way the Rebels could win.
 
 Joel wants Buddy to play with real depth in every game:
 - play the tactics that suit the piece it is moving;
@@ -125,6 +125,17 @@ Three layers. The bottom one exists; the middle one is new; the top one widens w
 - **`switchMargin`** is a share of the current plan's score, of at least 1 point (default 0.1, so a 3% better plan stays out).
 - **An intent's `because`** is a short code (`bottleneck`, `best`, `helps`, `fixed`, `support`, `reserve`) that `explain.lua` words, so it stays a few bytes when it crosses to the table (section 9).
 - **A stated intent** arrives as a trigger `{kind='intent', piece, task, target}` and fixes that piece's task until freed; one the current plan contradicts breaks it.
+
+**As built in S3 (17 November 2026), the IA adapter's reading half.** `tts/imperial-assault/strategy/situation.lua` (`IASituation`); the contract is its header and [the IA strategy README](../tts/imperial-assault/strategy/README.md). Where it differs from 1.2 and section 4:
+- **One adapter per side**, `IASituation.adapter(side)`. The Rebels' reads `IAView.rebel(...)`. The Imperial view (`IAView.of`) holds no board or endings, so the Empire's reads `IASituation.imperialView(match)`: that view, with `hidden`, plus copies of the board, the mission's endings (the hidden ones marked) and its rules.
+- **Pieces are groups** (a hero, an ally group, an Imperial group), so the Empire plans in groups and the search stays small.
+- **Objective ids are `kind:target`** (`interact:terminal`, `open:cell-door`, `destroy:archive-door`, `destroy:data-core`), with kinds for each way the Core missions are won, plus `protect` (an Imperial guard, an enabler on holding the clock) and `all` (a count of others). Every step on an ending's chain is worth a tenth of the ending, so progress counts before the ending is in reach.
+- **Doors are steps.** Distances count every door open, and an objective behind closed doors needs the last door on its way; how each door opens is read from the rules.
+- **Freed allies are an enabler on the door that frees them:** neutral figures of the side's own units behind a closed door, named by a public rule, add their rate to every objective they can work on once the door opens.
+- **Chains and reachability** are on `features.chains`; a step the public rules don't explain is guessed and marked `assumed`.
+- **Hold the clock** is an objective every Imperial group can work on at a rate that runs it out by the round limit, so more groups holding means a surer hold; guards raise it by `protectFactor`. S5 tunes this.
+- **The GM's part** is only what the Imperial view already holds (`features.gm`: reserved groups, unrevealed events, the hand, threat, open points); the timeline is S5b's.
+- **`steer` is a stub** (0) until S4; `observe` keeps public facts for S6.
 
 ### 1.4 How each game fits
 

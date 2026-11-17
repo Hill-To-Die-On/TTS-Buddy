@@ -97,3 +97,14 @@ The Imperial win gives the agenda's reward card (`rewardCard` to the Imperial pl
 - **Luxury Cruise:** whether the open-group exclusion icon is the Hunter trait.
 - **Drawn In:** the costs printed on the end-of-round choices.
 - **The Source:** the blue and red tile outlines (probably difficult and blocking terrain).
+
+## What the strategy graph needs (strategy phase S3, 17 November 2026)
+
+The situation and objective graphs (`tts/imperial-assault/strategy/situation.lua`) read each side's chain from the endings and the rules switched on, never from the events, which stay hidden. Where a step the Rebels know about from the briefing has no structured field, the graph guesses and marks the chain `assumed`. A field in the mission format would let it read the step instead:
+
+- **Counted endings** (A New Threat's `investigated`, Brushfire's `armed`, Drawn In's `stations`): the counters move on hidden events, and no public field says which rule's interactions or objects they count. The graph counts the side's interactions and attackable objects, nearest first. A `counts` field on the ending or the rule (for example `counts='investigate'`) would settle it.
+- **Indebted's cell door:** the lock rule's words say it opens when all three terminals are disabled, but only an event opens it. The graph assumes the door opens once the mission's other jobs are done. An `opensWhen` (or `until`) field on the `locked` rule would say so.
+- **Target of Opportunity's Saboteurs:** `saboteurs-neutral` has no field saying they join when the Cell door opens (only its words and the hidden event do). The graph treats neutral figures of the side's own units behind a closed door, named by a rule switched on, as freed when it opens. An `until={on='doorOpened', door='cell-door'}` on that rule would make it exact.
+- **Friends of Old's troopers:** they arrive from a hidden event, and the public `hidden-rebels` rule doesn't say the mission tokens hide them. The graph assumes the mission's jobs bring them, so the escape chain is reachable but marked `assumed`.
+- **The Source:** the Rebel ending is a terminal secured by leading the officer next to it. The graph reads it as standing at the terminal, and the locked junk door as opened through the officer (the `lead-officer` rule's door option).
+- **Hidden Rebel endings** become goals once revealed. Seven of the twelve name a figure or token that only arrives with the event (Desperate Hour's and Last Stand's villains, High Moon's Szark, Impounded's hatch, Incoming's blast door, Sorry About the Mess's Gerrin, Temptation's Vader), so they are reachable only after it.
