@@ -18,13 +18,37 @@ end
 local function modSetup(W, opts)
   local phase = opts.modSetup
   if phase=='menu' then
+    -- The expansion ticks, as the menu's own script makes them: button i-1 runs Menu<i>Press, which flips that tick and
+    -- relabels the button on the object it is given; Done runs Done, which lays the chosen sets out and turns the menu
+    -- into the help menu. opts.unticked names sets already unticked. W.menuCalls records each call.
+    local off = {}
+    for _,n in ipairs(opts.unticked or {}) do off[n] = true end
     local buttons = {}
-    for _,n in ipairs({'The Bespin Gambit', 'Return to Hoth', 'Jabbas Realm', 'Twin Shadows', 'Ally and Villain Packs', 'Heart of the Empire', 'Tyrants of Lothal', 'IACP'}) do
-      buttons[#buttons+1] = {label='[X] '..n}
+    for i,n in ipairs({'The Bespin Gambit', 'Return to Hoth', 'Jabbas Realm', 'Twin Shadows', 'Ally and Villain Packs', 'Heart of the Empire', 'Tyrants of Lothal', 'IACP'}) do
+      buttons[#buttons+1] = {label=(off[n] and '[ ] ' or '[X] ')..n, click_function='Menu'..i..'Press', index=i-1}
     end
-    buttons[#buttons+1] = {label='Use Which Expansions?'}
-    buttons[#buttons+1] = {label='Done'}
-    W.make{guid='78932d', type='Tile', nickname='Menu', pos={x=-2.2, y=2.2, z=2.5}, buttons=buttons, locked=true}
+    buttons[#buttons+1] = {label='Use Which Expansions?', click_function='Null', index=8}
+    buttons[#buttons+1] = {label='Done', click_function='Done', index=9}
+    local menu = W.make{guid='78932d', type='Tile', nickname='Menu', pos={x=-2.2, y=2.2, z=2.5}, buttons=buttons, locked=true}
+    W.menuCalls, W.menuDone = {}, 0
+    menu.call = function(fn, arg)
+      W.menuCalls[#W.menuCalls+1] = fn
+      local i = tonumber(string.match(fn, '^Menu(%d)Press$'))
+      if i then
+        local b = arg.buttons[i]
+        local name = string.sub(b.label, 5)
+        b.label = (string.sub(b.label, 1, 3)=='[X]' and '[ ] ' or '[X] ')..name
+        return true
+      end
+      if fn=='Done' then
+        W.menuDone = W.menuDone+1
+        local help = {{label='Friendly Help Menu'}}
+        for s=1,6 do help[#help+1] = {label='Step '..s}; help[#help+1] = {label='Done', click_function='Done1'} end
+        menu.buttons = help
+        return true
+      end
+      error('no function '..tostring(fn))
+    end
     -- (before Done, nothing is laid out)
   elseif phase=='choosing' then
     local buttons = {{label='Friendly Help Menu'}}

@@ -322,6 +322,46 @@ function S.moveMenu(T)
   return true
 end
 
+-- The expansion ticks the menu shows: {{name=, on=, fn=}} in the menu's order, fn being the menu script's own toggle
+-- (Menu<i>Press) that the tick's button runs.
+local function ticks(menu)
+  local ok, buttons = pcall(function() return menu.getButtons() end)
+  local out = {}
+  for _,b in ipairs(ok and buttons or {}) do
+    local tick, name = string.match(tostring(b.label or ''), '^%[(.)%] (.+)$')
+    if tick and SETS[name] then out[#out+1] = {name=name, on=tick=='X', fn=b.click_function} end
+  end
+  return out
+end
+
+-- A Core campaign on the mod's expansions menu: each ticked expansion unticked through the menu's own toggle (its
+-- buttons are a sliver high, hard to click), then, once none is ticked, the menu's own Done, which lays the Core Set
+-- out. The functions live in the menu's script, so they are called on it; each takes the menu as its object.
+-- Returns ok, how many were unticked, and why not.
+function S.untickAll(T)
+  local menu = T.get(S.MENU)
+  if not menu then return false, 0, 'the mod\'s expansions menu isn\'t on the table' end
+  local n = 0
+  for _,t in ipairs(ticks(menu)) do
+    if t.on then
+      if type(t.fn)~='string' or not pcall(function() menu.call(t.fn, menu) end) then return false, n, 'the mod\'s menu did not take '..t.name..'\'s tick' end
+      n = n+1
+    end
+  end
+  for _,t in ipairs(ticks(menu)) do
+    if t.on then return false, n, t.name..' is still ticked on the mod\'s menu' end
+  end
+  return true, n
+end
+
+function S.pressMenuDone(T)
+  local menu = T.get(S.MENU)
+  if not menu then return false, 'the mod\'s expansions menu isn\'t on the table' end
+  local ok, why = pcall(function() menu.call('Done', menu) end)
+  if not ok then return false, 'the mod\'s Done did not run ('..tostring(why)..')' end
+  return true
+end
+
 -- The Empire's class: its deck onto the Imperial playmat, face up (the basic card is open information).
 function S.placeClass(T, snap, id)
   local c = find(snap.classes, id)

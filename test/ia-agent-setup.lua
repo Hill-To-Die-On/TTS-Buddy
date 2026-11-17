@@ -53,13 +53,60 @@ eq(hello.table.matched, true, 'the Imperial playmat, not the Core Set bag the mo
 local pub = call{op='public'}
 eq(pub.phase, 'setup'); has(pub.note, 'Choose the expansions')
 assert(said('untick all eight expansions'), 'it recommends the expansions for a Core campaign: '..chat())
-has(chat(), 'Ticked now: The Bespin Gambit', 'and says what is ticked')
+-- The whole list of what is ticked, on a line short enough for the Buddy window (Node keeps 400 characters a line).
+has(chat(), 'Ticked now: The Bespin Gambit, Return to Hoth, Jabbas Realm, Twin Shadows, Ally and Villain Packs, Heart of the Empire, Tyrants of Lothal and IACP.', 'and says all that is ticked')
+for _,s in ipairs(W.said) do assert(#s.text<=400, 'a line the Buddy window would cut: '..s.text) end
 local refused = control('start')
 eq(refused.result, 'rejected'); has(refused.reason, 'setup isn\'t finished')
-eq(st().board, nil, 'no board while the setup is under way'); eq(#W.spawned, 0, 'nothing of Buddy\'s on the table')
 eq(#pub.waitingFor, 0, 'nobody is waited for: the mod\'s menu is the people\'s')
 eq(W.byGuid[U.MENU].pos.x, -2.2, 'the expansion menu stays where it is: nothing is laid out under it yet')
+-- Nobody has said who plays, so Buddy only offers to set up a Core campaign: on its board, in the chat and the window.
+assert(said('type setup core in the Buddy window'), chat())
+eq(#W.menuCalls, 0, 'nothing pressed on the mod\'s menu unasked')
+local function boardButton(part)
+  for i,id in ipairs(st().buttons or {}) do
+    local b = W.byGuid[st().board].buttonList[i]
+    if b and string.find(b.label, part, 1, true) then return i, id end
+  end
+end
+assert(st().board and boardButton('Set up a Core campaign'), 'the offer is a button on Buddy\'s board')
 print('Imperial Assault setup menu tests passed')
+
+-- A person presses the board's button: Buddy unticks only what is ticked, through the menu's own functions, then its Done.
+fresh({modSetup='menu', unticked={'IACP'}})
+call{op='seats', assign={Blue='person', Red='buddy'}}
+call{op='public'}
+eq(#W.menuCalls, 0, 'with a person at the table, Buddy asks first')
+local n = boardButton('Set up a Core campaign')
+local boardGuid = st().board
+A.press(st(), Workshop.tts(), 'Blue', n)
+local pressed = table.concat(W.menuCalls, ',')
+eq(pressed, 'Menu1Press,Menu2Press,Menu3Press,Menu4Press,Menu5Press,Menu6Press,Menu7Press,Done', 'the seven ticked sets, then Done')
+has(W.byGuid[U.MENU].buttons[1].label or '', 'Friendly Help Menu', 'the mod\'s Done ran')
+eq(W.byGuid[boardGuid], nil, 'Buddy\'s board is out of the way before the mod lays its cards out')
+assert(said('Buddy unticked all eight expansions on the mod\'s menu and pressed its Done'), chat())
+call{op='public'}
+eq(st().setupSnap.phase, 'choosing', 'the mod\'s help menu is next')
+local again = control('setupCore')
+eq(again.result, 'rejected'); has(again.reason, 'already chosen')
+print('Imperial Assault setup core tests passed')
+
+-- The Buddy window's setup core does the same.
+fresh({modSetup='menu'})
+call{op='seats', assign={Blue='person'}}
+call{op='public'}
+eq(control('setupCore').result, 'applied')
+eq(W.menuDone, 1, 'Done pressed once')
+eq(#W.menuCalls, 9, 'all eight ticks, then Done')
+
+-- An all-Buddy table: nobody to ask, so Buddy sets up a Core campaign itself, once, and says so.
+fresh({modSetup='menu'})
+call{op='seats', assign={Blue='buddy', Red='buddy'}}
+call{op='public'}
+call{op='public'}
+eq(W.menuDone, 1, 'Buddy pressed Done itself, once')
+assert(said('Nobody at this table is a person, so Buddy sets up a Core campaign itself'), chat())
+print('Imperial Assault setup all-Buddy menu tests passed')
 
 -- The cards laid out: heroes on the organisers, the Empire's class and agenda, the greens, the side deck -----------------
 fresh({modSetup='choosing'})

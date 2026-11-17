@@ -76,7 +76,7 @@ function S.steps(st, snap)
   local su = S.state(st)
   local out = {}
   local function step(id, done, text) out[#out+1] = {id=id, done=done and true or false, text=text} end
-  step('expansions', snap.phase~='menu', 'Choose the expansions on the mod\'s menu, then press Done.')
+  step('expansions', snap.phase~='menu', 'Choose the expansions on the mod\'s menu, then press Done (or type setup core for a Core campaign).')
   local missing, count = {}, 0
   for _,c in ipairs(Ag.REBELS) do
     local s = Ag.seat(st, c)
@@ -242,12 +242,47 @@ end
 -- A person's no to a Rebel Buddy's green side missions: the person chooses them instead.
 function S.declined(st, a) if a and a.kind=='greens' then S.state(st).greensByPerson = true end end
 
+-- What Buddy says on the expansions menu, a line each: the Buddy window keeps 400 characters of a line
+-- (src/imperial-assault.js), so the ticked list has a line of its own.
 local function expansionAdvice(snap)
   local ticked = {}
   for _,n in ipairs(S.EXPANSIONS) do if snap.expansions[n] then ticked[#ticked+1] = n end end
-  local line = 'Imperial Assault setup: Buddy knows the Core Set\'s heroes, classes, agenda sets and missions. For a Core campaign, untick all eight expansions on the mod\'s menu, then press Done. Each tick lays out that set\'s heroes, Imperial classes, agenda sets and side missions to choose from.'
-  if #ticked>0 then line = line..' Ticked now: '..list(ticked)..'.' end
-  return line
+  local out = {'Imperial Assault setup: Buddy knows the Core Set\'s heroes, classes, agenda sets and missions. For a Core campaign, untick all eight expansions on the mod\'s menu, then press Done. Each tick lays out that set\'s heroes, Imperial classes, agenda sets and side missions to choose from.'}
+  if #ticked>0 then out[#out+1] = 'Ticked now: '..list(ticked)..'.' end
+  return out
+end
+
+-- An all-Buddy table: at least one Rebel Buddy, and no seat a person's. Nobody is there to ask.
+local function allBuddy(st)
+  local Ag = IAAgent
+  local buddies = 0
+  for _,c in ipairs(Ag.REBELS) do
+    local ctl = Ag.controller(st, c)
+    if ctl=='person' then return false end
+    if ctl=='buddy' then buddies = buddies+1 end
+  end
+  return buddies>0
+end
+
+-- A Core campaign on the mod's expansions menu, done by Buddy: asked for (the Buddy window's setup core, or the board's
+-- button), or by itself at an all-Buddy table. Only ticked sets are unticked, then the menu's own Done lays the Core
+-- Set out. Buddy's board goes first, as the mod lays cards out where it stands.
+function S.core(st, T, why)
+  local Ag = IAAgent
+  local snap = st.setupSnap
+  if not snap or snap.phase=='none' then return false, 'The mod\'s expansions menu isn\'t on the table.' end
+  if snap.phase~='menu' then return false, 'The expansions are already chosen: the mod laid its cards out.' end
+  local ok, n, whyNot = S.untickAll(T)
+  if not ok then return false, 'Buddy could not set up a Core campaign: '..whyNot..'. Please untick the expansions and press Done on the mod\'s menu.' end
+  Ag.dropBoard(st, T)
+  local done, whyDone = S.pressMenuDone(T)
+  if not done then return false, 'Buddy unticked the expansions, but '..whyDone..'. Please press Done on the mod\'s menu.' end
+  if st.setupCache then st.setupCache.force = true end
+  S.state(st).told.expansions = true
+  Ag.say(st, T, (why or '')..'Buddy unticked all eight expansions on the mod\'s menu and pressed its Done: the mod lays out the Core Set\'s cards'
+    ..(n<8 and (' ('..(8-n)..' were unticked already)') or '')..'.')
+  Ag.bump(st)
+  return true
 end
 
 local GUIDE = {
@@ -325,7 +360,18 @@ function S.tick(st, T)
   for _,c in ipairs(Ag.REBELS) do sig = sig..'|'..tostring(snap.onMat[c]) end
   if sig~=su.sig then su.sig = sig; Ag.bump(st) end
   st.phase = cur and 'setup' or 'seating'
-  if snap.phase=='menu' then tell('expansions', expansionAdvice(snap)) end
+  if snap.phase=='menu' then
+    if allBuddy(st) and not su.coreTried then
+      -- Nobody to ask: Buddy does it itself, once (a failure is said, and the menu is left to the host).
+      su.coreTried = true
+      local ok, whyNot = S.core(st, T, 'Nobody at this table is a person, so Buddy sets up a Core campaign itself. ')
+      if not ok then Ag.say(st, T, whyNot) end
+    elseif not su.told.expansions then
+      su.told.expansions = true
+      for _,line in ipairs(expansionAdvice(snap)) do Ag.say(st, T, line) end
+      Ag.say(st, T, 'Buddy can do it for you: type setup core in the Buddy window, or press Set up a Core campaign on Buddy\'s board, and Buddy unticks them and presses the menu\'s Done.')
+    end
+  end
   if cur and GUIDE[cur.id] then tell(cur.id, GUIDE[cur.id]) end
   if cur and cur.id=='clear' then
     local moved, agendas = S.clearAreas(T, snap)

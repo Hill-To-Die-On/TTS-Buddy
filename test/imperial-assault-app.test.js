@@ -77,6 +77,9 @@ test('start-buddy plays Imperial Assault on version 2: Buddy as the Empire, peop
   assert.equal(real.public().state.objects.find(o => o.id === 'terminal-1').destroyed, true);
   stdin.write('fact nonsense\n');
   await until(() => lines.some(line => /^Say fact destroyed/.test(line)), 'the fact help');
+  // setup core goes to the table, which turns it down here: this table has no expansions menu.
+  stdin.write('setup core\n');
+  await until(() => lines.some(line => /^The table turned down setup core: The mod's expansions menu isn't on the table\.$/.test(line)), 'setup core');
   stdin.write('help\n');
   await until(() => lines.includes('Commands'), 'the help');
   stdin.write('stop\n');
@@ -91,7 +94,7 @@ test('start-buddy plays Imperial Assault on version 2: Buddy as the Empire, peop
   assert.deepEqual(tooLong(blockAfter(lines, 'Commands')), []);
   const helpAt = lines.lastIndexOf('Commands');
   assert.ok(helpAt > 0, 'help was typed');
-  assert.ok(blockAfter(lines, 'Commands').some(line => /^Imperial Assault: fact <destroyed\|doorOpened> <id>, continue$/.test(line)), blockAfter(lines, 'Commands').join('\n'));
+  assert.ok(blockAfter(lines, 'Commands').some(line => /^Imperial Assault: fact <destroyed\|doorOpened> <id>, continue, setup core$/.test(line)), blockAfter(lines, 'Commands').join('\n'));
   assert.ok(blockAfter(lines, 'Commands').some(line => /^Table chat: /.test(line)));
   for (const line of lines) assert.ok(!/E-Web|reserve/.test(line) || /reserves arrive|deploys/.test(line), `the Buddy window gives away a secret: ${line}`);
 });

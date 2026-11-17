@@ -544,6 +544,12 @@ local function boardEntries(st, T)
   local out = {}
   local function text(t) out[#out+1] = {label=t, id=''} end
   local function press(t, id) out[#out+1] = {label=t, id=id} end
+  -- On the mod's expansions menu (nothing laid out yet): Buddy's offer to set up a Core campaign.
+  if st.phase=='setup' and st.setupSnap and st.setupSnap.phase=='menu' then
+    text(note(st))
+    press('Set up a Core campaign: untick the eight expansions, then Done', 'setupcore')
+    return out
+  end
   if st.phase=='seating' then
     text('Imperial Assault with Buddy'..(st.group and (': campaign '..st.group) or (': '..(IAMissions[st.mission] and IAMissions[st.mission].name or st.mission))))
     text('Black: Buddy, the Empire and games master')
@@ -599,9 +605,22 @@ local function board(st, T)
   return made
 end
 
+-- Buddy's board off the table (before the mod lays its cards out where it stands); the next refresh makes it again.
+function A.dropBoard(st, T)
+  local obj = st.board and T.get(st.board)
+  if obj then pcall(function() obj.destruct() end) end
+  st.board, st.boardSig, st.buttons = nil, nil, {}
+  st.pieces.board = nil
+end
+
 function A.refresh(st, T)
-  -- While the mod's setup is under way its cards cover the board's and the grid's places: no board yet.
-  if st.cleared or st.phase=='setup' then return end
+  -- While the mod's setup is under way its cards cover the board's and the grid's places: no board, except on the
+  -- expansions menu, before anything is laid out, for the offer to set up a Core campaign.
+  if st.cleared then return end
+  if st.phase=='setup' and not (st.setupSnap and st.setupSnap.phase=='menu') then
+    if st.board then A.dropBoard(st, T) end
+    return
+  end
   local entries = boardEntries(st, T)
   local sig = {}
   for i,e in ipairs(entries) do sig[i] = e.label..'='..e.id end
@@ -1008,6 +1027,7 @@ function A.control(st, T, req)
   elseif command=='resume' then
     if st.status~='paused' then reason = 'Buddy is not paused.' else st.status = 'running'; bump(st); say(st, T, 'Buddy carries on.'); ok = true end
   elseif command=='start' then ok, reason = A.start(st, T, req)
+  elseif command=='setupCore' then ok, reason = IASetup.core(st, T)
   elseif command=='options' then
     -- What Buddy was started with (--heroes, --campaign): defaults and suggestions for the mod's setup.
     IASetup.state(st).options = {heroes=type(req.heroes)=='table' and req.heroes or nil, campaign=type(req.campaign)=='table' and req.campaign or nil,
@@ -1079,6 +1099,13 @@ function A.press(st, T, clicker, n)
     return
   end
   if id=='more' then st.page = st.page+1; A.refresh(st, T); return end
+  if id=='setupcore' then
+    -- A person at the table asked for it: Buddy unticks the expansions and presses the menu's Done.
+    local ok, why = IASetup.core(st, T, clicker..' asked Buddy to set up a Core campaign. ')
+    if not ok then say(st, T, why) end
+    A.refresh(st, T)
+    return
+  end
   local colour, rest = string.match(id, '^(%a+)|(.+)$')
   if not colour then return end
   if not mayPress(st, T, clicker, colour) then say(st, T, 'That button is for '..colour..'.'); return end

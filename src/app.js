@@ -808,7 +808,7 @@ async function runImperialAssault({
     playerFor: colour => colour === 'Black' ? imperial : rebel, log, record: appendHistory, strain, assign: seats.assign,
     options, onView: view => keeper.view(view), chat: tableChat('imperial-assault', player, { log, chatOptions }),
     // help lists what this launcher handles itself beside the table commands.
-    extraCommands: [['Imperial Assault', ['fact <destroyed|doorOpened> <id>', 'continue']]],
+    extraCommands: [['Imperial Assault', ['fact <destroyed|doorOpened> <id>', 'continue', 'setup core']]],
   });
   keeper.attach(session);
   // What Buddy was started with goes to the table first: defaults and suggestions for the mod's own setup, where the
@@ -822,6 +822,8 @@ async function runImperialAssault({
       session.command(text);
     } else if (/^memory$/i.test(text)) showMemory('imperial-assault');
     else if (/^continue$/i.test(text)) session.queue('continue');
+    // setup core: Buddy unticks the eight expansions on the mod's menu and presses its Done (a Core campaign).
+    else if (/^setup\s+core$/i.test(text)) session.queue('setupCore', {}, 'setup core');
     else if (/^fact\b/i.test(text)) {
       try {
         session.queue('fact', { fact: parseFact(text.replace(/^fact\s*/i, '')) });
