@@ -233,7 +233,11 @@ local function step(limit, stop)
 end
 assert(step(200, function() return st().play.s.round>=2 end), 'round 2 reached')
 eq(W.mod.round, 2, 'the mod\'s round followed'); eq(W.mod.threat, st().play.s.threat, 'and its threat')
-has(table.concat(W.mod.calls, ' '), 'EndofRound:Black', 'called as Black')
+-- Through the mod's quiet setters (no chat line per step, no wrap at round 20 or threat level 6), and the activation
+-- icons readied with flipATs at the end of the round; never the panel's clickers.
+local modCalls = table.concat(W.mod.calls, ' ')
+has(modCalls, 'setRound:2', 'the round set exactly'); has(modCalls, 'flipATs', 'the activation icons readied')
+assert(not string.find(modCalls, 'EndofRound', 1, true) and not string.find(modCalls, 'ThreatAdd', 1, true), 'no clicker loops: '..modCalls)
 assert(said('Round 1 is over.')); assert(said('Round 2 begins'))
 print('Imperial Assault agent round tests passed')
 

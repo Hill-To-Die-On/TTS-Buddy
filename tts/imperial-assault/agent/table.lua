@@ -290,29 +290,30 @@ local function read(name)
   return nil
 end
 
--- Brings the mod's threat, threat level and round to the play's. Each loop is bounded, so a function that does
--- nothing (or something else) can't hang the table. Returns what it did, for the tests and the notes.
+-- Brings the mod's threat, threat level and round to the play's, through the mod's quiet setters (setRound,
+-- setThreatLevel, setThreat: one number each, no chat line, no colour check, no cap; audit finding 3), never the
+-- panel's clickers, which print a line a step and wrap (round 20 back to 1 with no threat, threat level 6 back to 2).
+-- When the round moves on, flipATs readies the mod's activation icons. In a campaign, setCredits shows the party's
+-- credits. Buddy keeps threat within 0 to 20 itself. Returns what it did, for the tests and the notes.
 function IT.syncTrackers(st, T, p)
   if st.trackers==false then return {} end
   local s = p.s
   local did = {}
+  local function set(setter, getter, want)
+    if want==nil then return end
+    if read(getter)~=want and call(setter, want) then did[#did+1] = setter end
+  end
   local round = read('getRound')
-  if round and round<s.round then
-    for _=1,math.min(20, s.round-round) do if call('EndofRound', IT.BLACK) then did[#did+1] = 'EndofRound' end end
+  if round and round~=s.round then
+    if round<s.round and call('flipATs') then did[#did+1] = 'flipATs' end
+    if call('setRound', s.round) then did[#did+1] = 'setRound' end
   end
-  local level = read('getThreatLevel')
-  if level and s.threatLevel and level~=s.threatLevel then
-    for _=1,5 do
-      if read('getThreatLevel')==s.threatLevel then break end
-      if call('ThreatLevelAdd', IT.BLACK) then did[#did+1] = 'ThreatLevelAdd' end
-    end
-  end
-  for _=1,25 do
-    local threat = read('getThreat')
-    if not threat or threat==(s.threat or 0) then break end
-    local name = threat<(s.threat or 0) and 'ThreatAdd' or 'ThreatSub'
-    if not call(name, IT.BLACK) then break end
-    did[#did+1] = name
+  set('setThreatLevel', 'getThreatLevel', s.threatLevel)
+  set('setThreat', 'getThreat', math.max(0, math.min(20, s.threat or 0)))
+  local cs = st.campaign
+  if cs and cs.record and cs.record.credits and st.creditsShown~=cs.record.credits and call('setCredits', cs.record.credits) then
+    st.creditsShown = cs.record.credits
+    did[#did+1] = 'setCredits'
   end
   return did
 end

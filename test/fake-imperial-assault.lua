@@ -155,8 +155,16 @@ function FakeTTS.imperialAssault(P, opts)
       ThreatSub = function(p) if gm(p, 'ThreatSub') then M.threat = math.max(0, M.threat-1) end end
       ThreatLevelAdd = function(p) if gm(p, 'ThreatLevelAdd') then M.level = M.level%6+1; if M.level<2 then M.level = 2 end end end
       EndofRound = function(p) if gm(p, 'EndofRound') then M.round = M.round+1; M.threat = math.min(20, M.threat+M.level) end end
+      -- The mod's quiet setters: one number each, no colour check, no chat line, no cap (audit, finding 3).
+      setThreat = function(n) M.calls[#M.calls+1] = 'setThreat:'..tostring(n); M.threat = n end
+      setRound = function(n) M.calls[#M.calls+1] = 'setRound:'..tostring(n); M.round = n end
+      setThreatLevel = function(n) M.calls[#M.calls+1] = 'setThreatLevel:'..tostring(n); M.level = n end
+      setCredits = function(n) M.calls[#M.calls+1] = 'setCredits:'..tostring(n); M.credits = n end
+      setXP = function(n) M.calls[#M.calls+1] = 'setXP:'..tostring(n); M.xp = n end
+      flipATs = function() M.calls[#M.calls+1] = 'flipATs' end
     else
       getThreat, getRound, getThreatLevel, ThreatAdd, ThreatSub, ThreatLevelAdd, EndofRound = nil, nil, nil, nil, nil, nil, nil
+      setThreat, setRound, setThreatLevel, setCredits, setXP, flipATs = nil, nil, nil, nil, nil, nil
     end
   end
   -- Pieces Buddy spawned, by name.
