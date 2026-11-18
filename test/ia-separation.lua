@@ -13,6 +13,8 @@ for _,f in ipairs({'missions/campaign.lua', 'missions/core-campaign.lua', 'campa
   'campaign/upgrades.lua', 'player/eval.lua', 'player/view.lua', 'player/imperial.lua', 'player/rebel.lua', 'runner/runner.lua', 'runner/rules.lua', 'runner/effects.lua', 'player/match.lua'}) do
   dofile('tts/imperial-assault/'..f)
 end
+for _,f in ipairs({'tts/strategy/core.lua', 'tts/strategy/explain.lua', 'tts/imperial-assault/strategy/roles.lua',
+  'tts/imperial-assault/strategy/situation.lua', 'tts/imperial-assault/strategy/rebel-plan.lua'}) do dofile(f) end
 local T, E, V, P, R, M = IATactics, IAEval, IAView, IAImperial, IARebel, IAMatch
 
 local function eq(a, b, what) if a~=b then error((what or 'value')..': expected '..tostring(b)..', got '..tostring(a), 2) end end
@@ -338,6 +340,160 @@ do -- The Spice Job: which figure holds the keycard and which a decoy is the Emp
   for _,tid in ipairs({'keycard', 'decoy-1', 'decoy-2'}) do yes(not text:find(tid, 1, true), 'the token id '..tid..' is in the Rebel view') end
   eq(render({v1.state, v1.legal}), render({v2.state, v2.legal}), 'the same view whichever figure holds the keycard')
   eq(render((R.choose(v1))), render((R.choose(v2))), 'and the same choice')
+end
+
+-- Team plans (strategy S4, docs/strategy.md section 3, "Extending the separation tests" 1 to 5) ---------------------
+-- One planner per side, each fed only its own side's view: m.plans.rebel (IARebelPlan, the Rebel team plan, a copy of
+-- which each Rebel seat gets as rv.team) and m.plans.imperial (its plan in view.hidden.plan).
+local RP = IARebelPlan
+local function planned(seed)
+  return M.new{mission=IAMissions.aftermath, heroes={'diala', 'fenn'}, seed=seed, plan=true, imperialPlan=true,
+    rebels={{id='person', kind='person', heroes={'diala'}}, {id='buddy', kind='buddy', heroes={'fenn'}}}}
+end
+-- Run fn with the named fields of m.plans, memos and m.secret trapped, putting them back whatever happens.
+local function trapped(m, plans, memos, secrets, fn, ...)
+  local saved = {plans={}, memos={}, secrets={}}
+  for _,k in ipairs(plans) do saved.plans[k] = m.plans[k]; m.plans[k] = trap('the '..k..' team plan') end
+  for _,k in ipairs(memos) do saved.memos[k] = E.swapMemo(k, trap('the memo '..k)) end
+  for _,k in ipairs(secrets) do saved.secrets[k] = m.secret[k]; m.secret[k] = trap('the '..k..' secret') end
+  local r = {pcall(fn, ...)}
+  -- (by the lists: a field that was nil goes back to nil)
+  for _,k in ipairs(plans) do m.plans[k] = saved.plans[k] end
+  for _,k in ipairs(memos) do E.swapMemo(k, saved.memos[k]) end
+  for _,k in ipairs(secrets) do m.secret[k] = saved.secrets[k] end
+  if not r[1] then error(r[2], 0) end
+  return table.unpack(r, 2, 3)
+end
+
+do -- 1 and 2: each side's plan, its planner's memo and its secrets are trapped while the other side plans and decides
+  local m = planned(91)
+  local basePlan, imperial = M.plan, m.players.imperial
+  M.plan = function(mm, side)
+    if side=='imperial' then return trapped(mm, {'rebel'}, {'plan-rebel', 'rebel'}, {'rebel'}, basePlan, mm, side) end
+    -- the Rebel planner, with every Imperial secret armed as for the Rebel players
+    local armed = arm(mm)
+    local ok, a = pcall(trapped, mm, {'imperial'}, {'plan-imperial'}, {}, basePlan, mm, side)
+    disarm(mm, armed)
+    if not ok then error(a, 0) end
+    return a
+  end
+  m.players.imperial = function(...) return trapped(m, {'rebel'}, {'plan-rebel', 'rebel'}, {'rebel'}, imperial, ...) end
+  local armed, savedPlan, savedMemo
+  m.beforeRebel = function()
+    armed = arm(m)
+    savedPlan, m.plans.imperial = m.plans.imperial, trap('the Imperial team plan')
+    savedMemo = E.swapMemo('plan-imperial', trap('the Imperial planner memo'))
+  end
+  m.afterRebel = function()
+    disarm(m, armed)
+    m.plans.imperial = savedPlan
+    E.swapMemo('plan-imperial', savedMemo)
+  end
+  local ok, err = pcall(M.play, m, 3000)
+  M.plan = basePlan
+  yes(ok, tostring(err))
+  yes(#m.plans.rebel.times>0 and #m.plans.imperial.times>0, 'both sides planned')
+  yes(m.stats.byController.buddy.choices>0, 'the Rebel Buddy decided')
+end
+
+do -- 3. paired plans: hidden information of one side changes nothing in the other side's plan or choices
+  local A = IAMissions.aftermath
+  local m = planned(93)
+  local function rebelSide()
+    local p = RP.new()
+    RP.update(p, M.planView(m, 'rebel'))
+    local team = RP.team(p)
+    local hero = R.concerns(m.s)
+    local choice = ''
+    if hero~='diala' then
+      local legal = M.legal(m)
+      local rv = IAView.rebel(m.s, m.tracker, {own={'fenn'}, partners={'diala'}, revealed=m.revealed, mustAct=true, legal=legal,
+        done=m.done, doneBy=m.doneBy, team=team})
+      choice = whole(R.choose(rv))
+    end
+    return render(team)..'#'..choice
+  end
+  local function imperialSide()
+    local p = RP.planner('imperial')
+    RP.update(p, M.planView(m, 'imperial'))
+    local view = IAView.of(m, 'imperial'); view.legal = M.legal(m)
+    local c = P.choose(m.s, m.tracker, view, m.settings)
+    return render(RP.team(p))..'#'..tostring(c and c.key)
+  end
+  local rebelCompared, imperialCompared = 0, 0
+  for step=1,160 do
+    if m.over then break end
+    local side = T.chooser(m.s)
+    if side=='rebel' and rebelCompared<8 then
+      local a = rebelSide()
+      -- the other world: other unrevealed events, reserves, hand, agenda and settings, and another Imperial plan
+      local saved = {events=A.events, reserved=A.setup.reserved, reserve=m.reserve, secret=m.secret.imperial, settings=m.settings,
+        plan=m.plans.imperial}
+      local events = {}
+      for i,e in ipairs(A.events) do
+        if m.tracker.fired[e.id] then events[i] = e
+        else events[i] = {id=e.id, text='Something else entirely.', when={on='endOfRound', round=2},
+          effects={{kind='deploy', group='atst', to={point='red'}}}} end
+      end
+      A.events, A.setup.reserved, m.reserve = events, {'atst', 'royalGuard', 'nexu'}, {'atst', 'royalGuard', 'nexu'}
+      m.secret.imperial = {agendaHand={'aCard'}, classCards={'somethingNasty'}}
+      m.settings = P.settings({guard=99, damage=1})
+      m.plans.imperial = {side='imperial', plan={id='other', tasks={}, assign={}, steps={}}, times={}}
+      local b = rebelSide()
+      A.events, A.setup.reserved, m.reserve, m.secret.imperial, m.settings, m.plans.imperial =
+        saved.events, saved.reserved, saved.reserve, saved.secret, saved.settings, saved.plan
+      eq(b, a, 'step '..step..': the same Rebel plan and choice whatever the Empire hides')
+      rebelCompared = rebelCompared+1
+    elseif side=='imperial' and imperialCompared<8 then
+      local a = imperialSide()
+      -- the other world: another Rebel team plan and another Rebel secret
+      local saved = {plan=m.plans.rebel, secret=m.secret.rebel}
+      m.plans.rebel = {side='rebel', plan={id='rush:somewhere', tasks={{piece='fenn', task='work', target='destroy:terminal-1'}},
+        assign={fenn={task='work', target='destroy:terminal-1'}}, steps={'destroy:terminal-1'}}, times={}}
+      m.secret.rebel = {plan='go round the back'}
+      local b = imperialSide()
+      m.plans.rebel, m.secret.rebel = saved.plan, saved.secret
+      eq(b, a, 'step '..step..': the same Imperial plan and choice whatever the Rebels plan')
+      imperialCompared = imperialCompared+1
+    end
+    M.step(m)
+  end
+  yes(rebelCompared>=5 and imperialCompared>=5, 'enough decisions compared ('..rebelCompared..', '..imperialCompared..')')
+end
+
+do -- 4 and 5: no table of either plan is reachable from the other side's view, and the planners share no table
+  local m = planned(95)
+  local checks = 0
+  for step=1,400 do
+    if m.over then break end
+    M.step(m)
+    if step%25==0 and m.plans.rebel.plan and m.plans.imperial.plan then
+      local shared = sharedOK(m.s)
+      local rebelPlan, imperialPlan = tablesOf(m.plans.rebel, nil, shared), tablesOf(m.plans.imperial, nil, shared)
+      -- 4. what the Empire sees (its player's view and its planner's view) reaches nothing of the Rebel plan
+      local iv = IAView.of(m, 'imperial')
+      yes(iv.hidden.plan, 'the Imperial plan reaches the Imperial view')
+      for t in pairs(tablesOf({iv, M.planView(m, 'imperial')}, nil, shared)) do yes(not rebelPlan[t], 'a Rebel plan table is reachable from an Imperial view') end
+      eq(render(iv):find('team=', 1, true), nil, 'no Rebel team copy in the Imperial view')
+      -- and the reverse: every Rebel seat's view reaches nothing of the Imperial plan
+      for _,ctrl in ipairs(m.rebels) do
+        local rv = M.rebelView(m, ctrl, M.legal(m))
+        yes(rv.team, 'each Rebel seat gets the team plan')
+        eq(rv.hidden, nil)
+        for t in pairs(tablesOf({rv, M.planView(m, 'rebel')}, nil, shared)) do yes(not imperialPlan[t], 'an Imperial plan table is reachable from a Rebel view') end
+      end
+      -- 5. the two planners share no table (beyond the map and the unit cards)
+      for t in pairs(rebelPlan) do yes(not imperialPlan[t], 'the two planners share a table') end
+      checks = checks+1
+    end
+  end
+  yes(checks>=2, 'checked during play ('..checks..')')
+  -- 5. each planner's IAEval memo is its own, keyed by side like IAEval.use
+  local mr, mi = E.memoOf('plan-rebel'), E.memoOf('plan-imperial')
+  yes(mr and mi and mr~=mi, 'each planner has its own memo')
+  local inImperial = tablesOf(mi)
+  for t in pairs(tablesOf(mr)) do yes(not inImperial[t], 'no table is in both planners\' memos') end
+  for _,who in ipairs({'rebel', 'imperial'}) do yes(E.memoOf(who)~=mr and E.memoOf(who)~=mi, 'the planners\' memos are not the players\'') end
 end
 
 do -- IAEval.current names the memo in use, so a caller can put it back

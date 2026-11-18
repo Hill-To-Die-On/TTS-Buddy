@@ -10,7 +10,9 @@
 --   locked = {[doorId]=true}                             doors the mission locks to this side
 --   legal                                                the legal choices now, with the mission's locks applied
 --   hidden (Imperial only)                               reserved groups not yet deployed and events not yet revealed:
---                                                        the games master's secrets, never in a Rebel view
+--                                                        the games master's secrets, never in a Rebel view; and plan,
+--                                                        a copy of the Imperial team plan when the match has an
+--                                                        Imperial planner (strategy S4)
 --   secret (Rebel only)                                  what the Rebel players keep to themselves (their plans)
 -- Players read the board (figures, doors, line of sight) from the tactics state, which is all public, and everything
 -- else only from the view.
@@ -95,6 +97,8 @@ function V.of(match, side)
       if not match.tracker.fired[e.id] then events[#events+1] = {id=e.id, text=e.text} end
     end
     v.hidden = {reserved=reserved, events=events, hand=match.hand and match.hand() or {}}
+    local planner = match.plans and match.plans.imperial
+    if planner and IARebelPlan then v.hidden.plan = IARebelPlan.team(planner) end
   else
     v.secret = match.secret.rebel
   end
@@ -120,6 +124,8 @@ end
 --   rv.revealed  the events revealed so far, {id=, text=} (opts.revealed, else tracker.revealed)
 --   rv.mission   its id and name
 --   rv.own, rv.partners, rv.declined, rv.mustAct, rv.script, rv.secret   from opts (the Rebels' own)
+--   rv.team      a copy of opts.team, the Rebel team plan (IARebelPlan.team, strategy S4): every Rebel seat gets its
+--                own copy, beside rv.secret; never in an Imperial view
 -- From the tracker it reads only the mission's id, name, the endings the players know of (IAMission.endings: not a
 -- hidden one before it is revealed), the standing rules switched on now (the public briefing), and tracker.revealed:
 -- never its events (revealed or not), rules kept back, setup, reserves or history.
@@ -288,6 +294,7 @@ function V.rebel(s, tracker, opts)
   rv.doneBy = rename(deep(opts.doneBy or {}), alias) -- 'figure|target': interactions each figure has made (public)
   rv.hints = opts.hints and deep(opts.hints) or nil -- tests only: objectives from the mission's hidden events (IAMatch hints=true)
   rv.secret = opts.secret
+  rv.team = opts.team and deep(opts.team) or nil
   return rv
 end
 

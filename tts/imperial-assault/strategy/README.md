@@ -2,16 +2,17 @@
 
 Written 17 November 2026 for [the strategy design](../../../docs/strategy.md). Pure Lua 5.2 with no Tabletop Simulator calls, tested offline in Fengari through `src/run-lua.js`. This folder holds the Imperial Assault side of the strategy layer; the game-agnostic core is `tts/strategy/`.
 
-Load order (`files.json`): `strategy/roles.lua`, then `strategy/situation.lua`, after the tactics (`dice`, `units`, `map`, `sight`, `rules`), `player/eval.lua`, `player/view.lua` and the shared core (`tts/strategy/files.json`).
+Load order (`files.json`): `strategy/roles.lua`, `strategy/situation.lua`, then `strategy/rebel-plan.lua`, after the tactics (`dice`, `units`, `map`, `sight`, `rules`), `player/eval.lua`, `player/view.lua` and the shared core (`tts/strategy/files.json`).
 
 ## Files
 
 | File | What it holds |
 | --- | --- |
 | `roles.lua` | `IARoles`: role profiles derived from the rules data (phase S2, design section 2). |
-| `situation.lua` | `IASituation`: the IA adapter for `StrategyCore`, the situation and objective graph each side reads from its own view (phase S3, design sections 1.2 and 4). |
+| `situation.lua` | `IASituation`: the IA adapter for `StrategyCore`, the situation and objective graph each side reads from its own view (phase S3, design sections 1.2 and 4), and the floor's intent term `IASituation.steer` (S4). |
+| `rebel-plan.lua` | `IARebelPlan`: one planner per side, fed only that side's view, and the team copy each Rebel seat gets (phase S4, design section 3). |
 
-Tests: `test/ia-roles.lua`, `test/ia-situation.lua`.
+Tests: `test/ia-roles.lua`, `test/ia-situation.lua`, `test/ia-rebel-plan.lua`; the separation tests for plans are in `test/ia-separation.lua`.
 
 ## Role profiles
 
@@ -46,8 +47,19 @@ Cards come from `piece.cards` as the tactics keep them; items from `piece.items`
 - **Chains.** `features.chains[ending]` gives the goal, the steps in order (enablers first), the enablers alone (`with`), whether every step is workable now (`reachable`, with `why` when not) and `assumed` when the graph had to guess (below).
 - **Templates.** Per ending: `rush` (the chain alone) and `enable` (with the enablers first); for a hold ending, `hold` and `screen` (hold with guards); `focus` (wound every hero) for the Empire; and jobs from the mission's rules when a side knows no ending it can work on yet.
 - **The GM's part.** On the Imperial side only, `features.gm` copies what the Imperial view already holds: reserved groups, unrevealed events, the hand, threat and the open deployment points. S5b builds the timeline from it.
-- **Not yet:** `steer` returns 0 until S4; `observe` keeps public facts (a fact with a table or an unknown field is refused) for S6.
+- **Not yet:** `observe` keeps public facts (a fact with a table or an unknown field is refused) for S6. `steer` is S4's (below).
 
 Where the public rules don't say how a step is reached, the graph guesses and marks it `assumed` (listed in the plan's `unknown`): a door locked with no way in the rules opens once the mission's other jobs are done (Indebted's cell door), and a named figure not on the board arrives through the mission's jobs (Friends of Old's troopers). Counted endings (A New Threat, Brushfire, Drawn In) count the side's interactions and attackable objects, because the counters move on events the side can't see. These gaps are in `docs/notes/imperial-assault-mission-needs.md`.
 
 **Measured** on 17 November 2026 in Fengari: for Under Siege, the largest Core map (342 cells), a Rebel situation builds in about 0.3 s and an Imperial one in about 0.7 s (worst of three); a whole Rebel plan takes about 0.3 to 0.6 s and an Imperial plan about 0.4 s, against the 2 s budget. Target of Opportunity plans in about 0.3 s: the terminal, then the Cell, with the Archive door and the data core after.
+
+## Team plans and steering (S4)
+
+`IARebelPlan` (`rebel-plan.lua`) runs one planner per side. Its full contract is the file's header.
+
+- **Planners.** `IARebelPlan.new(settings)` is the Rebel planner; `IARebelPlan.planner('imperial')` is the same machine on the Imperial view, whose plan only reaches `view.hidden.plan` until S5. Each keeps its own state, and its `IAEval` work runs in its own memo (`plan-rebel`, `plan-imperial`).
+- **When it plans.** `IARebelPlan.update(planner, view)` calls `StrategyCore.decide` when there is no plan yet, when the round changes and when the board's objective-bearing parts change: doors, locks, objects, tokens, figures alive, wounded, freed or carrying, `done`, rules switched on and endings known (`IARebelPlan.signature`). Otherwise the plan stands, so planning is paid between activations, not for every choice.
+- **IA weights for the core** (`IARebelPlan.CORE`): `risk` 0.25, `stepTempo` 2 and `partial` 3, over the core's defaults. `stepTempo` counts spare rounds on every step worth something, so a second hero goes ahead to the Cell door rather than waiting in reserve; `partial` counts work done by the clock on a step that can't finish, so the freed Saboteurs work the Archive door although it can't fall in time. Both are core settings, 0 by default.
+- **The team copy** (`IARebelPlan.team`): plain data for a seat. Each intent carries its objective's `kind`, `object` (the door, terminal, token or object id), `place` (its squares) and `figures` (for a hunt, or a secret token's possible holders), so the floor can score options without the planner's state.
+- **Steering** (`IASituation.steer(intent, option, settings)`), in the floor's own points times the intent's weight: `steerMove` 3 for each walking space nearer a working intent's place (less the reach the work needs: none for a door, whose squares are the ones beside it; 1 for a token; 4 for a ranged attack), `steerWork` 30 for the interaction that works the objective, `steerAttack` 20 for each point of damage expected on its target, and for a screen `steerScreen` 2 for each space beyond 2 from the piece it screens and `steerGuard` 4 for attacking a figure that threatens it. Reserve and unknown tasks get 0, so a missing or stale plan plays as today.
+- **Situation fixes made for it:** a rule naming tokens the view doesn't show stands for every secret token (`hidden-N`), each holder as likely as the next, and a dropped one is a place to take it; a step never needs itself (A Simple Task's hangar terminal sits beside the door it opens); the hero carrying what an escape needs is the only one who can leave with it, and before anyone carries it a piece's way out is measured by the token and the team copy gives the exit no place to steer to (the core can't tell the piece that takes the token from one waiting at the exit; A Simple Task fell from 28 to 11 of 40 while Fenn was sent to wait there).

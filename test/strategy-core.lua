@@ -330,4 +330,27 @@ do
   assert(worst<2, 'a plan within the 2 second budget: '..worst..' s')
 end
 
+-- Two weights S4's IA plans use, both off by default: stepTempo counts spare rounds on every step worth something, not
+-- only the goal's; partial counts work done by the clock on a step that can't finish. ------------------------------
+do
+  local function assigned(plan, target)
+    local n = 0
+    for _,t in ipairs(plan.tasks) do if t.target==target then n = n+1 end end
+    return n
+  end
+  -- the goal can't be finished; its first step either piece finishes alone, a round sooner with both
+  local quick = {clock={now=1, left=6}, objectives={{id='a', name='the first step', value=5}, {id='g', name='the goal', value=100, needs={'a'}}},
+    pieces={{id='p', rates={a=0.5}, risk={a=0.2}}, {id='q', rates={a=0.5}, risk={a=0.2}}}}
+  local T1 = toy({{id='t', name='the goal', goal='g'}})
+  eq(assigned(S.plans(T1, S.situation(T1, quick), S.settings({}))[1], 'a'), 1, 'by default a second piece adds only risk')
+  eq(assigned(S.plans(T1, S.situation(T1, quick), S.settings({stepTempo=2}))[1], 'a'), 2, 'with stepTempo it joins to finish sooner')
+  -- a step that can't be finished in time: worth nothing by default, worth its progress with partial
+  local slow = {clock={now=1, left=6}, objectives={{id='d', name='the door', value=5}, {id='g', name='the goal', value=100, needs={'d'}}},
+    pieces={{id='p', rates={d=0.05}, risk={d=0.1}}}}
+  eq(assigned(S.plans(T1, S.situation(T1, slow), S.settings({}))[1], 'd'), 0, 'by default nobody works a step that won\'t finish')
+  local plan = S.plans(T1, S.situation(T1, slow), S.settings({partial=3}))[1]
+  eq(assigned(plan, 'd'), 1, 'with partial the progress it makes counts')
+  assert(math.abs(plan.score-(3*5*0.3-0.1*6))<1e-6, 'partial: 3 x the value 5 x 0.3 done by the clock, less the risk: '..plan.score)
+end
+
 print('Strategy core tests passed')

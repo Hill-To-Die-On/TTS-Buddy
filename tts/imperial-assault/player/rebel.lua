@@ -10,6 +10,10 @@
 --     mustAct = true            at a choice of which hero activates, don't wait for the others
 --     legal                     the legal choices from the live state (IATactics.legal of the copy when left out)
 --     revealed                  the events revealed so far, {id=, text=}
+--     team                      the Rebel team plan, a copy (IARebelPlan.team, strategy S4): each of its own pieces'
+--                               intent adds IASituation.steer's term to the scores below (nearer the intent's place,
+--                               working its objective, damage on its target, near the piece it screens). Without it,
+--                               or for IARebelBot, the scores are today's.
 --   (Deprecated, until the table agent switches: IARebel.choose(s, tracker, view, settings), which builds the redacted
 --   view from them first and decides from that alone.)
 --   result is one of:
@@ -152,6 +156,11 @@ local function contextFor(s, view, set)
     end
   end
   if c.script then c.partners = {} end
+  -- The team plan (strategy S4): each own piece's intent, from this seat's copy. The scripted person doesn't read it.
+  c.intent = {}
+  if type(view.team)=='table' and not c.script and IASituation and IASituation.steer then
+    for _,i in ipairs(view.team.intents or {}) do if i.piece~=nil then c.intent[i.piece] = i end end
+  end
   -- The other Rebel objectives the mission's endings and rules make: places to work at (interact, take, control, gather,
   -- escape), figures to hunt, and whether holding out wins.
   c.goals, c.hunt = {}, {}
@@ -353,6 +362,63 @@ local function contextFor(s, view, set)
 end
 
 local function worth(f) return (f.unit.cost or 3)/(f.unit.figures or 1) end
+
+-- The team plan's intent for one of its own figures (by its group, a piece), and its term for an option.
+local function intentOf(c, f)
+  if not c.intent or not f or not c.isOwn[f.id] then return nil end
+  return c.intent[f.group] or c.intent[f.id]
+end
+local function steer(c, i, option)
+  if not i then return 0 end
+  return IASituation.steer(i, option)
+end
+-- The term for standing at (x, y): walking spaces to a working intent's place (less the reach the work needs), or the
+-- spaces to the piece a screen covers.
+local function planPlace(c, f, x, y)
+  local i = intentOf(c, f)
+  if not i then return 0 end
+  local spaces = nil
+  if (i.task=='work' or i.task=='enable') and type(i.place)=='table' and #i.place>0 then
+    c.planCounts = c.planCounts or {}
+    local counts = c.planCounts[i.target]
+    if not counts then counts = E.counts(c.s, i.place); c.planCounts[i.target] = counts end
+    local d = counts[key(x, y)]
+    if d then
+      -- a door's squares are the ones beside it, where a figure stands to open it; a token is worked from next to it
+      local reach = 1
+      if i.kind=='destroy' or i.kind=='hunt' then
+        local w = f.unit.attack
+        reach = (w and w.type=='ranged') and 4 or ((w and w.reach) and 2 or 1)
+      elseif i.kind=='escape' or i.kind=='stand' or (i.object~=nil and c.s.map.doors[i.object]) then reach = 0 end
+      spaces = math.max(0, d-reach)
+    end
+  elseif (i.task=='screen' or i.task=='escort') and i.target~=nil then
+    local g = c.s.groups and c.s.groups[i.target]
+    for _,fid in ipairs(g and g.figures or {}) do
+      local tf = c.s.figures[fid]
+      if tf and tf.alive and tf.id~=f.id then
+        local d = math.max(math.abs(tf.x-x), math.abs(tf.y-y))
+        if not spaces or d<spaces then spaces = d end
+      end
+    end
+  end
+  if spaces==nil then return 0 end
+  return steer(c, i, {type='place', spaces=spaces})
+end
+-- Could Imperial figure t attack the piece a screen covers before it moves again?
+local function threatensScreened(c, i, t)
+  if not i or (i.task~='screen' and i.task~='escort') or not t.unit or not t.unit.attack then return false end
+  local g = c.s.groups and c.s.groups[i.target]
+  local w = t.unit.attack
+  for _,fid in ipairs(g and g.figures or {}) do
+    local p = c.s.figures[fid]
+    if p and p.alive then
+      local d = E.spaces(c, p.x, p.y, t)
+      if (w.type=='melee' and d<=T.stat(t, 'speed')+1+(w.reach and 1 or 0)) or (w.type~='melee' and d<=7) then return true end
+    end
+  end
+  return false
+end
 local function setting(c, k) local v = c.set[k]; if v==nil then v = R.DEFAULTS[k] end return v end
 
 -- Can figure f usefully attack objective o (as it is now, focused or not)? A 5-block door is no objective for a hero
@@ -629,6 +695,7 @@ local function posValue(c, f, x, y, attackAvail)
   c.pos = c.pos or {}
   if c.pos[k] then return c.pos[k] end
   local v = -c.set.approach*(1+((c.urgency or 1)-1)*setting(c, 'hurryMove'))*goalDistance(c, f, x, y)-danger(c, f, x, y)
+  v = v+planPlace(c, f, x, y)
   if attackAvail then v = v+bestAttackFrom(c, f, x, y) end
   if not c.script then
     if inTheWay(c, x, y) then v = v-c.set.blockPartner end
@@ -644,11 +711,12 @@ end
 
 local function rank(c, f, dests, attackAvail)
   local ranked = {}
-  for _,d in ipairs(dests) do ranked[#ranked+1] = {d=d, g=-goalDistance(c, f, d.x, d.y)} end
+  -- the squares nearest the objective (and the plan's place for this piece, when it has one) are looked at closely
+  for _,d in ipairs(dests) do ranked[#ranked+1] = {d=d, g=-c.set.approach*goalDistance(c, f, d.x, d.y)+planPlace(c, f, d.x, d.y)} end
   table.sort(ranked, function(a, b) if a.g~=b.g then return a.g>b.g end return a.d.key<b.d.key end)
   local out = {}
   for i,r in ipairs(ranked) do
-    out[#out+1] = {d=r.d, v=i<=c.set.candidates and posValue(c, f, r.d.x, r.d.y, attackAvail) or c.set.approach*r.g-1000}
+    out[#out+1] = {d=r.d, v=i<=c.set.candidates and posValue(c, f, r.d.x, r.d.y, attackAvail) or r.g-1000}
   end
   return out
 end
@@ -690,6 +758,8 @@ local function chooseAction(c, legal)
       local dist = T.distance(s, f.id, o.target, o.space) or 99
       local d = E.dealt(s, f, t, dist, {remove=o.remove, pool=o.pool})
       v = attackValue(c, f, t, dist, {remove=o.remove, pool=o.pool})+here
+      local i = intentOf(c, f)
+      if i then v = v+steer(c, i, {type='attack', target=o.target, ev=d.ev, threatens=threatensScreened(c, i, t)}) end
       if o.with=='precise-strike' then v = v-2*set.strainCost end
       if a.actions>1 then v = v+0.5 end
       why = string.format('Attacking %s: about %.1f damage expected.', nameOf(s, o.target), d.ev)
@@ -733,7 +803,9 @@ local function chooseAction(c, legal)
           end
         end
       end
-    elseif o.type=='rest' then
+    end
+    if o.type=='interact' and v then v = v+steer(c, intentOf(c, f), {type='interact', target=o.target}) end
+    if o.type=='rest' then
       -- Resting recovers strain, then heals: worth more the more strained or hurt the hero is.
       local endurance, health = T.stat(f, 'endurance'), T.stat(f, 'health')
       local fromStrain = math.min(endurance, f.strain)
