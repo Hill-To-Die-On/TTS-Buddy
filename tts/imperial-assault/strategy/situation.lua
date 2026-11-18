@@ -37,7 +37,14 @@
 -- IASituation.imperialView(match) -> the Imperial planner's view, built from IAView.of(match, 'imperial') and copies.
 -- IASituation.DEFAULTS, IASituation.settings(t): the named weights, merged and checked as StrategyCore.settings does.
 -- IASituation.steer(intent, option, settings) -> the floor's term for one option under a seat's copy of an intent (S4;
---   pure, so a Rebel seat scores its options from rv.team alone).
+--   pure, so a Rebel seat scores its options from rv.team alone). S5 adds two option fields only the Imperial floor
+--   sets (hold: ending on a stand or blocking intent's very square; chase: closing on the figure a hunt names), so the
+--   Rebel floor's terms are as S4 measured them.
+-- IASituation.focus(plan, option, settings) -> the term for an attack on a plan copy's focus (S5: the Empire's priority
+--   target, the Rebels' runner), whatever the attacker's own task.
+-- IASituation.rateIn, spacesIn, gatedIn: the adapter's rate, walking spaces and door gating on a situation read here,
+--   for imperial-plan.lua, which adds objectives of its own (S5). On the Imperial side the read situation keeps the
+--   Rebels' situation as the Empire sees it (ctx.rebel, from the Imperial view only), with its templates and clock.
 -- Each side's IAEval work is done in a memo of its own ('plan-rebel', 'plan-imperial'); the caller's is put back.
 IASituation = IASituation or {}
 local S = IASituation
@@ -60,6 +67,10 @@ S.DEFAULTS = {
   steerAttack = 20,     -- each point of damage expected on the intent's target (an object, or a figure it hunts)
   steerScreen = 2,      -- each space a screen stands beyond 2 from the piece it screens
   steerGuard = 4,       -- attacking a figure that threatens the piece it screens
+  -- (S5) two more, used only when the option says so, so the Rebel floor's terms are as S4 measured them:
+  steerHold = 12,       -- ending on the very square a stand intent names (option.hold: Under Siege's capture sites)
+  steerChase = 1,       -- each space nearer the figure a hunt names (option.chase: the Empire after the runner)
+  steerFocus = 8,       -- each point of damage expected on the plan's focus (S.focus: the Empire's priority target)
 }
 function S.settings(t)
   local out = {}
@@ -632,6 +643,23 @@ function jobNodes(ctx)
           local done = doneBy and true or (tk and tk.active==false)
           local o = add(ctx, {id='interact:'..t, kind='interact', target=t, name=t, place=squaresOfThing(ctx, t), test=r.test,
             by=r.by, rule=r.id, takes=r.takes, progress=done and 1 or 0})
+          gated(ctx, o)
+          out[#out+1] = o.id
+        end
+      end
+    end
+  end
+  -- (S5) the places a control rule lets the Empire secure (Under Siege's capture sites): an Imperial figure standing on
+  -- one at the end of a round secures it, so each is a stand job, and a counted ending counts them. The Rebel side's
+  -- control rules are left as they were (S4's measured plans don't use them).
+  if side=='imperial' then
+    for _,r in ipairs(activeRules(ctx.view, side, 'control')) do
+      for _,t in ipairs(targetsOf(ctx, r.target)) do
+        local tk = s.tokens and s.tokens[t]
+        if tk and tk.active~=false then
+          local claimed = type(ctx.view.secured)=='table' and ctx.view.secured[t]==true
+          local o = add(ctx, {id='stand:'..t, kind='stand', target=t, name='at '..t, place=squaresOfThing(ctx, t), control=r.id,
+            progress=claimed and 1 or 0})
           gated(ctx, o)
           out[#out+1] = o.id
         end
@@ -1366,7 +1394,8 @@ end
 -- Read a view once: everything the adapter's calls give.
 local function read(view, side, set)
   local ctx = derive(view, side, set)
-  if side=='imperial' then protects(ctx, view) end
+  -- the Rebels' situation as the Empire sees it, kept for the Imperial plan (S5: who the Rebels' runner is)
+  if side=='imperial' then ctx.rebel = protects(ctx, view) end
   finish(ctx)
   nameObjectives(ctx)
   -- the clock: the earliest round limit in the endings the side knows of
@@ -1384,6 +1413,14 @@ local function read(view, side, set)
   ctx.deadline = deadline
   for _,o in ipairs(ctx.objectives) do if deadline and not o.deadline then o.deadline = deadline end end
   ctx.templates = templatesFor(ctx)
+  -- (S5) the Rebels' situation the Empire keeps gets the same clock and its own templates, so the Imperial plan can
+  -- estimate when the Rebels would finish (imperial-plan.lua)
+  if ctx.rebel then
+    nameObjectives(ctx.rebel)
+    ctx.rebel.deadline = deadline
+    for _,o in ipairs(ctx.rebel.objectives) do if deadline and not o.deadline then o.deadline = deadline end end
+    ctx.rebel.templates = templatesFor(ctx.rebel)
+  end
   ctx.features = featuresOf(ctx)
   if side=='imperial' then
     local h = view.hidden or {}
@@ -1416,8 +1453,12 @@ function S.steer(intent, option, set)
   local task, kind = intent.task, option.type
   if task=='work' or task=='enable' or task=='hunt' then
     if kind=='place' then
-      if task=='hunt' or type(option.spaces)~='number' then return 0 end
-      return -w*set.steerMove*math.max(0, option.spaces)
+      if type(option.spaces)~='number' then return 0 end
+      if option.chase then return -w*set.steerChase*math.max(0, option.spaces) end
+      if task=='hunt' then return 0 end
+      local v = -w*set.steerMove*math.max(0, option.spaces)
+      if option.hold and option.spaces<=0 and (intent.kind=='stand' or intent.block) then v = v+w*set.steerHold end
+      return v
     elseif kind=='interact' then
       if option.target~=nil and option.target==intent.object and task~='hunt' then return w*set.steerWork end
     elseif kind=='attack' then
@@ -1429,6 +1470,24 @@ function S.steer(intent, option, set)
     if kind=='attack' and option.threatens then return w*set.steerGuard*math.min(1, math.max(0, tonumber(option.ev) or 1)) end
   end
   return 0
+end
+
+-- For the Imperial plan (S5, imperial-plan.lua), which adds objectives of its own to the Imperial situation:
+-- S.rateIn(ctx, piece, objective, from, memo) is the adapter's rate on any situation read here (the Rebels' one the
+-- Empire keeps as ctx.rebel included), worked in the named IAEval memo; S.spacesIn(ctx, objective, figure) the walking
+-- spaces to an objective's place (every door open); S.gatedIn(ctx, objective) adds the door it waits behind.
+function S.rateIn(ctx, p, o, from, memo) return privately(memo or ('plan-'..ctx.side), pieceRate, ctx, p, o, from) end
+function S.spacesIn(ctx, o, f) return spacesTo(ctx, o, f) end
+function S.gatedIn(ctx, o) return gated(ctx, o) end
+
+-- S.focus(plan, option, settings) -> the term for an attack on the plan's focus, the figure a whole side's plan puts
+-- first (S5: the Empire's priority target, the Rebels' runner): steerFocus for each point of damage expected on it,
+-- for every piece of the side, whatever its own task. plan is a seat's copy (plan.focus a figure id).
+function S.focus(plan, option, set)
+  set = set or S.DEFAULTS
+  if type(plan)~='table' or plan.focus==nil or type(option)~='table' or option.type~='attack' then return 0 end
+  if option.target~=plan.focus then return 0 end
+  return set.steerFocus*math.max(0, tonumber(option.ev) or 0)
 end
 
 -- The adapter ---------------------------------------------------------------------------------------------------------
@@ -1524,5 +1583,11 @@ function S.imperialView(m)
   out.ruleOn = deep(ms.rules or {})
   out.done, out.doneBy = deep(m.done or {}), deep(m.doneBy or {})
   out.round = m.s.round
+  -- (S5) the places the Empire has secured so far (Under Siege's capture sites): public, the token is claimed in front
+  -- of the table, and by the rules each counts once
+  out.secured = {}
+  for _,f in ipairs(m.facts or {}) do
+    if f.on=='secured' and f.side=='imperial' and f.target~=nil then out.secured[f.target] = true end
+  end
   return out
 end

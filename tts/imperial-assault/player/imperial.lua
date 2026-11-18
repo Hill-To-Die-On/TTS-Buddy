@@ -17,6 +17,10 @@
 --     choose       a mission's choice for the Empire (ask.effect, a choose effect)
 --     stage        any other list of choices, such as agenda cards or upgrades between missions (ask.choices, each
 --                  {id=, text=, value=}): the rules-based answer is the highest value, then the first
+-- The Imperial team plan (strategy S5): when the view's hidden part holds a plan copy (view.hidden.plan, from
+--   IAImperialPlan.team; only with IAMatch.new{imperialPlan=true}), each group's intent adds IASituation.steer's terms
+--   (nearer its place, standing on a capture site or the Rebels' way out, damage on its target) and every attack on the
+--   plan's focus, the Rebels' runner, adds IASituation.focus's term. With no plan every term is 0.
 -- IAImperial.DEFAULTS are the weights, by name, as Horrified's Buddy keeps them, so they can be tuned in the
 -- benchmark and kept in game memory; IAImperial.settings(t) merges stored ones over the defaults and checks them.
 IAImperial = IAImperial or {}
@@ -115,6 +119,13 @@ local function contextFor(s, view, set)
     c.urgency[o.id] = near<=set.urgent and 1 or (near>=99 and 0.15 or set.urgent/near)
     if not c.mostUrgent or c.urgency[o.id]>c.urgency[c.mostUrgent.id] then c.mostUrgent = o end
   end
+  -- The Imperial team plan (strategy S5): each group's intent, from the plan copy in the view's hidden part.
+  c.intent = {}
+  local plan = c.view.hidden and c.view.hidden.plan
+  if type(plan)=='table' and IASituation and IASituation.steer then
+    for _,i in ipairs(plan.intents or {}) do if i.piece~=nil then c.intent[i.piece] = i end end
+    c.plan = plan
+  end
   -- Doorways the heroes need: a shut door with a terminal behind it that no hero can walk to. The squares beside it on
   -- the heroes' side are worth standing in, so no hero can open it.
   c.doorway = {}
@@ -139,8 +150,67 @@ local function contextFor(s, view, set)
   return c
 end
 
+-- The team plan's terms (strategy S5) ----------------------------------------------------------------------------
+-- The intent for an Imperial figure's group, and IASituation.steer's term for one option under it. With no plan in
+-- the view, every term is 0, so the floor plays as it did before S5.
+local function intentOf(c, f)
+  if not c.intent or not f then return nil end
+  return c.intent[f.group] or c.intent[f.id]
+end
+local function steer(i, option)
+  if not i then return 0 end
+  return IASituation.steer(i, option)
+end
+-- Standing at (x, y): walking spaces to a working intent's place (less the reach the work needs), to the figure a
+-- hunt names, or to the group a screen covers.
+local function planPlace(c, f, x, y)
+  local i = intentOf(c, f)
+  if not i or (i.weight or 0)<=0 then return 0 end
+  local spaces, opt = nil, {type='place'}
+  if (i.task=='work' or i.task=='enable') and type(i.place)=='table' and #i.place>0 then
+    c.planCounts = c.planCounts or {}
+    local counts = c.planCounts[i.target]
+    if not counts then
+      -- a hunt follows its figures where they stand now, not where they stood when the plan was made
+      local place = i.place
+      if i.kind=='hunt' and type(i.figures)=='table' then
+        place = {}
+        for _,fid in ipairs(i.figures) do
+          local t = c.s.figures[fid]
+          if t and t.alive then for _,sq in ipairs(T.squaresOf(t)) do place[#place+1] = sq end end
+        end
+      end
+      counts = E.counts(c.s, place)
+      c.planCounts[i.target] = counts
+    end
+    local d = counts[key(x, y)]
+    if d then
+      local reach = 1
+      if i.kind=='destroy' or i.kind=='hunt' then
+        local w = f.unit.attack
+        reach = (w and w.type=='ranged') and 4 or ((w and w.reach) and 2 or 1)
+      elseif i.kind=='stand' or i.block then reach = 0; opt.hold = true
+      elseif i.object~=nil and c.s.map.doors[i.object] then reach = 0 end
+      spaces = math.max(0, d-reach)
+      if i.kind=='hunt' then opt.chase = true end
+    end
+  elseif (i.task=='screen' or i.task=='escort') and i.target~=nil then
+    local g = c.s.groups and c.s.groups[i.target]
+    for _,fid in ipairs(g and g.figures or {}) do
+      local tf = c.s.figures[fid]
+      if tf and tf.alive and tf.id~=f.id then
+        local d = math.max(math.abs(tf.x-x), math.abs(tf.y-y))
+        if not spaces or d<spaces then spaces = d end
+      end
+    end
+  end
+  if spaces==nil then return 0 end
+  opt.spaces = spaces
+  return steer(i, opt)
+end
+
 -- What an attack is worth --------------------------------------------------------------------------------------
-local function attackValue(c, f, t, distance, o)
+local function floorAttackValue(c, f, t, distance, o)
   local set = c.set
   if E.isObject(t) then
     -- an object the Empire's ending needs destroyed; or a door in its way it may break down
@@ -159,6 +229,25 @@ local function attackValue(c, f, t, distance, o)
     return E.expected(d, left, set.damage, finish)
   end
   return E.expected(d, left, set.damage*0.6, set.wound*0.5)
+end
+-- The floor's value, plus the plan's term when the target is the intent's (its object, or a figure its hunt names).
+local function named(list, id)
+  for _,x in ipairs(type(list)=='table' and list or {}) do if x==id then return true end end
+  return false
+end
+local function attackValue(c, f, t, distance, o)
+  local v = floorAttackValue(c, f, t, distance, o)
+  if not c.plan or t.side==f.side then return v end
+  local i = intentOf(c, f)
+  local mine = i and (i.weight or 0)>0 and (t.id==i.object or named(i.figures, t.id))
+  if E.isObject(t) and not (t.by=='imperial' or t.by=='any') then mine = false end
+  local focus = c.plan.focus~=nil and t.id==c.plan.focus
+  if not mine and not focus then return v end
+  local d = E.dealt(c.s, f, t, distance, o)
+  local option = {type='attack', target=t.id, ev=d.ev}
+  local extra = IASituation.focus(c.plan, option)
+  if mine then extra = extra+steer(i, option) end
+  return math.max(v, 0)+extra
 end
 
 -- The best attack figure f could make from (x, y): its value and the target.
@@ -228,6 +317,8 @@ local function quickValue(c, f, x, y)
       if o.id~=f.id and math.max(math.abs(o.x-x), math.abs(o.y-y))<=2 then v = v+set.officerRange end
     end
   end
+  -- the team plan's place for this group (S5): in the quick score too, so the squares nearest it get the close look
+  v = v+planPlace(c, f, x, y)
   -- a rough guess of the attack to come, for ranking: melee next to a hero, ranged within six spaces
   return v, near
 end
@@ -358,6 +449,8 @@ local function chooseAction(c, legal)
       local tk = s.tokens[o.target]
       if want[o.target] or (tk and want[tk.kind]) then v = posValue(c, f, f.x, f.y, false)+50
       else v = -900 end
+      local i = intentOf(c, f)
+      if i and i.object~=nil and i.object==o.target then v = math.max(v, posValue(c, f, f.x, f.y, false))+steer(i, {type='interact', target=o.target}) end
     elseif o.type~='move' and o.type~='spend' then
       v = -1000
     end

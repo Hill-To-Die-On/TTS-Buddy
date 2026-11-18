@@ -1,5 +1,6 @@
 [
   "tts/imperial-assault/strategy/roles.lua",
   "tts/imperial-assault/strategy/situation.lua",
-  "tts/imperial-assault/strategy/rebel-plan.lua"
+  "tts/imperial-assault/strategy/rebel-plan.lua",
+  "tts/imperial-assault/strategy/imperial-plan.lua"
 ]

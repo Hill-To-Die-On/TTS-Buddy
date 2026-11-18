@@ -21,8 +21,9 @@
 -- IAMatch.notify(m, f)  -> a fact reported as the host would (IARunner.fact).
 -- Team plans (strategy phase S4, docs/strategy.md section 3): plan=true gives the Rebels a planner
 --   (IARebelPlan.new(planSettings)), m.plans.rebel, whose plan each Rebel player's view carries as rv.team (the Rebel
---   Buddies steer by it; the scripted person ignores it); imperialPlan=true gives the Empire one, m.plans.imperial,
---   whose plan reaches the Imperial view as view.hidden.plan (steering nothing until S5). Each planner is fed only its
+--   Buddies steer by it; the scripted person ignores it); imperialPlan=true gives the Empire one, m.plans.imperial
+--   (IAImperialPlan.new when imperial-plan.lua is loaded, strategy S5), whose plan reaches the Imperial view as
+--   view.hidden.plan and steers IAImperial's groups. Each planner is fed only its
 --   own side's view (IAMatch.planView) and keeps its own state and IAEval memo; m.planTimes lists the Rebel planner's
 --   seconds per planning decision. Both off by default. Needs the strategy files loaded (IARebelPlan, IASituation).
 -- IAMatch.planView(m, side) -> the view a side's planner reads: IAView.rebel of the side (no seat's own or partners,
@@ -80,7 +81,12 @@ function M.new(o)
   m.planTimes = {}
   if o.plan then m.plans.rebel = IARebelPlan.new(o.planSettings and assert(IARebelPlan.settings(o.planSettings)) or nil) end
   if o.imperialPlan then
-    m.plans.imperial = IARebelPlan.planner('imperial', o.imperialPlanSettings and assert(IARebelPlan.settings(o.imperialPlanSettings)) or nil)
+    -- (S5) the Imperial plan's own adapter and templates when imperial-plan.lua is loaded; S4's bare planner otherwise
+    if IAImperialPlan and IAImperialPlan.new then
+      m.plans.imperial = IAImperialPlan.new(o.imperialPlanSettings and assert(IAImperialPlan.settings(o.imperialPlanSettings)) or nil)
+    else
+      m.plans.imperial = IARebelPlan.planner('imperial', o.imperialPlanSettings and assert(IARebelPlan.settings(o.imperialPlanSettings)) or nil)
+    end
   end
   -- The setup's decisions, answered by the players.
   for _=1,100 do

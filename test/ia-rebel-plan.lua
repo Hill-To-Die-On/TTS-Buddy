@@ -275,4 +275,7 @@ do
   yes(too<2 and siege<2, 'within the 2 s budget')
 end
 
+-- The Imperial team plan (strategy S5) has its own file, run from here so src/run-lua.js runs it with this suite.
+dofile('test/ia-imperial-plan.lua')
+
 print('Imperial Assault Rebel team plan tests passed')

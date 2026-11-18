@@ -59,6 +59,13 @@ export const SCENARIOS = [
     bars: [{ text: 'Empire wins by securing the sites', ending: 'overrun', atLeast: 6 }],
     provisional: true,
   },
+  {
+    id: 'breaking-point-empire',
+    text: "In Breaking Point, the Empire destroys five supply caches against three scripted Rebels in at least 10 of 20 seeds (provisional: strategy S5's Imperial plan did it in 10 of 20, today's floor Empire in 0 of 20; this run plays the floor Empire until --empire plan is built here).",
+    mission: 'breaking-point', heroes: ['fenn', 'gaarkhan', 'diala'], rebels: undefined,
+    bars: [{ text: 'Empire wins by destroying the caches', ending: 'supplies-gone', atLeast: 10 }],
+    provisional: true,
+  },
 ];
 
 // Games meeting one bar.

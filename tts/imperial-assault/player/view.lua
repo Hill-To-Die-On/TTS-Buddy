@@ -12,7 +12,8 @@
 --   hidden (Imperial only)                               reserved groups not yet deployed and events not yet revealed:
 --                                                        the games master's secrets, never in a Rebel view; and plan,
 --                                                        a copy of the Imperial team plan when the match has an
---                                                        Imperial planner (strategy S4)
+--                                                        Imperial planner (strategy S4; the planner's own team
+--                                                        copy when it has one, IAImperialPlan.team in S5)
 --   secret (Rebel only)                                  what the Rebel players keep to themselves (their plans)
 -- Players read the board (figures, doors, line of sight) from the tactics state, which is all public, and everything
 -- else only from the view.
@@ -98,7 +99,7 @@ function V.of(match, side)
     end
     v.hidden = {reserved=reserved, events=events, hand=match.hand and match.hand() or {}}
     local planner = match.plans and match.plans.imperial
-    if planner and IARebelPlan then v.hidden.plan = IARebelPlan.team(planner) end
+    if planner and IARebelPlan then v.hidden.plan = (planner.team or IARebelPlan.team)(planner) end
   else
     v.secret = match.secret.rebel
   end
