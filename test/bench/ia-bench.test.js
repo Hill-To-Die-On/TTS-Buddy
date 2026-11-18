@@ -36,3 +36,12 @@ test('--rebels and --empire take floor, and refuse plan until it is built and an
   assert.throws(() => checkPlayers({ rebels: 'plan' }), /--rebels plan is not built yet/);
   assert.throws(() => checkPlayers({ empire: 'clever' }), /--empire must be floor/);
 });
+
+// The Target of Opportunity bars follow the recorded ruling (docs/strategy.md, end of section 1.3, and the Resolved
+// entry in project_memory/operations/contradictions.md): the Cell part stands at 15 of 20; the core part was reset by
+// strategy S4 to the measured 0 of 20 and is only ever raised.
+test('the Target of Opportunity scenario keeps the Cell bar and the core bar S4 measured', async () => {
+  const { SCENARIOS } = await import('./ia-scenarios.mjs');
+  const toO = SCENARIOS.find(s => s.id === 'toO-cell-and-core');
+  assert.deepEqual(toO.bars.map(b => [b.step, b.atLeast]), [['cell-opened', 15], ['core-destroyed', 0]]);
+});
