@@ -1,12 +1,13 @@
 // One worker thread for the Horrified benchmark (hr-bench.mjs): its own rules engine, playing whole games it is
-// sent with one player at every seat: the Node rules-based Buddy (heuristic) or the bench's look-ahead player.
+// sent with one player at every seat: the Node rules-based Buddy (heuristic), the same Buddy steered by the team plan
+// (plan, the teamPlan setting; docs/strategy.md phase S10) or the bench's look-ahead player.
 // node --test loads every file under test/, so outside a worker thread this does nothing.
 import { isMainThread, parentPort } from 'node:worker_threads';
 
 if (!isMainThread && parentPort) {
   const { HorrifiedEngine } = await import('./horrified-engine.mjs');
   const { rulebookBag } = await import('./horrified-bags.mjs');
-  const { chooseHorrifiedRules, defaultHorrifiedSettings, validateHorrifiedPublic, validateHorrifiedSeatView } = await import('../../src/horrified.js');
+  const { chooseHorrifiedRules, defaultHorrifiedSettings, teamPlanStats, validateHorrifiedPublic, validateHorrifiedSeatView } = await import('../../src/horrified.js');
   const engine = new HorrifiedEngine();
   const bags = { rulebook: rulebookBag() };
   parentPort.on('message', ({ id, game, close }) => {
@@ -19,7 +20,9 @@ if (!isMainThread && parentPort) {
   });
 
   function playGame(engine, { seed, seats, monsters, settings = {}, bag = 'made-up', player = 'heuristic', weights }) {
-    const chosen = { ...defaultHorrifiedSettings, ...settings };
+    const chosen = { ...defaultHorrifiedSettings, ...settings, ...(player === 'plan' && { teamPlan: true }) };
+    teamPlanStats.max = 0;
+    const plansBefore = { ...teamPlanStats };
     engine.newGame({ seed, seats: seats.map(colour => ({ colour })), monsters, blockFromTerror: chosen.blockFromTerror, ...(bags[bag] && { items: bags[bag] }) });
     const actions = {};
     let unused = 0;
@@ -47,6 +50,7 @@ if (!isMainThread && parentPort) {
       seed, seats, monsters, bag, player, won: state.phase === 'won', reason: state.reason, turns: state.turns, terror: state.terror,
       defeated: monsters.length - left, events: state.events, drawn: state.drawn, progress: state.progress, villagersOut: state.villagersOut,
       actions, unusedPerTurn: turns ? unused / turns : 0,
+      plans: teamPlanStats.plans - plansBefore.plans, planMs: teamPlanStats.ms - plansBefore.ms, planMax: teamPlanStats.max,
     };
   }
 }

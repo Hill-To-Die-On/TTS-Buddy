@@ -9,9 +9,12 @@
 // Monsters (from the six; Frankenstein brings the Bride). The Item bag is made up (see horrified-engine.lua): most
 // real tokens haven't been seen yet, so the numbers are a guide for comparing players, not a measure of the real game.
 // Options: --games N per cell (200), --first-seed N (1), --workers N, --out PATH (raw results; default in the temp folder),
-// --bag made-up|rulebook (horrified-bags.mjs), --player heuristic|lookahead (the bench's look-ahead player, for
-// comparison), --heroes 1,2,3,4, --monsters 2,3,4, --monster-set dracula,creature for one fixed set of Monsters, and
-// --settings name=value,... for the rules-based player.
+// --bag made-up|rulebook (horrified-bags.mjs), --player heuristic|plan|lookahead (plan: the rules-based player steered
+// by the team plan, the teamPlan setting of docs/strategy.md phase S10; lookahead: the bench's look-ahead player, for
+// comparison), --heroes 1,2,3,4, --monsters 2,3,4, --monster-set dracula,creature for one fixed set of Monsters,
+// --settings name=value,... for the rules-based player, and --against heuristic|plan|lookahead, which plays the same
+// games with a second player too and reports the paired comparison: only games won by exactly one count, and the
+// first player is better when the lower end of the 95% interval of its share of those is above 50%.
 import { writeFileSync } from 'node:fs';
 import { availableParallelism, constants, setPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -130,7 +133,12 @@ async function main(argv) {
     say('--games, --first-seed, --workers, --heroes and --monsters must be whole numbers.');
     return 1;
   }
-  if (!['made-up', 'rulebook'].includes(bag) || !['heuristic', 'lookahead'].includes(player)) { say('--bag is made-up or rulebook; --player is heuristic or lookahead.'); return 1; }
+  const against = option(argv, 'against', null);
+  const players = ['heuristic', 'plan', 'lookahead'];
+  if (!['made-up', 'rulebook'].includes(bag) || !players.includes(player) || (against !== null && !players.includes(against))) {
+    say('--bag is made-up or rulebook; --player and --against are heuristic, plan or lookahead.');
+    return 1;
+  }
   if (ttsOpen) say(`Tabletop Simulator is open, so the benchmark runs below normal priority on ${workers} of ${cores} cores.`);
   say(`Horrified benchmark: the ${player} player at every seat, the ${bag} Item bag, ${fixed ? 'Monsters ' + fixed : 'Monsters chosen by seed'}, ` +
     `${games} games a cell on seeds ${firstSeed} to ${firstSeed + games - 1}, ${workers} workers.`);
@@ -141,12 +149,13 @@ async function main(argv) {
     const jobs = [];
     for (const heroes of heroCounts) {
       for (const monsters of monsterCounts) {
-        const cell = { heroes, monsters, results: [] };
+        const cell = { heroes, monsters, results: [], other: [] };
         cells.push(cell);
         for (let seed = firstSeed; seed < firstSeed + games; seed++) {
           const game = gameFor(seed, heroes, monsters);
           if (fixed) game.monsters = fixed.split(',');
           jobs.push(races.play({ ...game, bag, player, settings }).then(result => cell.results.push(result)));
+          if (against) jobs.push(races.play({ ...game, bag, player: against, settings }).then(result => cell.other.push(result)));
         }
       }
     }
@@ -179,6 +188,36 @@ async function main(argv) {
     say(`   tasks: ${Object.entries(d.progress).map(([monster, p]) => `${monster} ${Object.entries(p).map(([k, v]) => `${k} ${k === 'defeatedShare' ? pct(v) : v.toFixed(2)}`).join(' ')}`).join('; ')}`);
     say(`   actions a game: ${Object.entries(d.actionsPerGame).sort((a, b) => b[1] - a[1]).map(([type, count]) => `${type} ${count.toFixed(1)}`).join(', ')}`);
   }
+  // The team plan's cost: plans made a game and the time each took.
+  const planned = cells.flatMap(cell => cell.results).filter(result => result.plans);
+  if (planned.length) {
+    const plans = planned.reduce((total, result) => total + result.plans, 0);
+    const ms = planned.reduce((total, result) => total + result.planMs, 0);
+    say(`Team plans: ${(plans / planned.length).toFixed(1)} a game, ${(ms / plans).toFixed(1)} ms each on average, the slowest ${Math.max(...planned.map(result => result.planMax)).toFixed(0)} ms.`);
+  }
+  if (against) {
+    say('');
+    say(`Paired with the ${against} player on the same games (only games won by exactly one count):`);
+    for (const cell of cells) {
+      const bySeed = new Map(cell.other.map(result => [result.seed, result]));
+      let mine = 0;
+      let theirs = 0;
+      for (const result of cell.results) {
+        const other = bySeed.get(result.seed);
+        if (!other || result.won === other.won) continue;
+        if (result.won) mine++; else theirs++;
+      }
+      const apart = mine + theirs;
+      const [low, high] = apart ? wilson(mine, apart) : [0, 1];
+      const otherWon = cell.other.filter(result => result.won).length;
+      const terror = list => list.filter(result => !result.won && result.reason === 'terror').length / Math.max(1, list.filter(result => !result.won).length);
+      cell.paired = { against, mine, theirs, apart, interval95: [low, high], otherWon, otherWinRate: otherWon / cell.other.length,
+        terrorShare: terror(cell.results), otherTerrorShare: terror(cell.other) };
+      say(`${cell.heroes} seats, ${cell.monsters} Monsters: ${player} ${cell.results.filter(r => r.won).length} won, ${against} ${otherWon}; ` +
+        `apart ${apart}: ${player} ${mine}, ${against} ${theirs} (${apart ? pct(mine / apart) : '-'}, 95% ${pct(low)} to ${pct(high)}) ` +
+        `${low > 0.5 ? 'BETTER' : high < 0.5 ? 'WORSE' : 'not settled'}; losses to Terror ${pct(cell.paired.terrorShare)} against ${pct(cell.paired.otherTerrorShare)}.`);
+    }
+  }
   const allDrawn = {};
   for (const cell of cells) for (const [k, v] of Object.entries(cell.detail.drawnStrengths)) allDrawn[k] = (allDrawn[k] ?? 0) + v;
   const total = Object.values(allDrawn).reduce((a, b) => a + b, 0);
@@ -186,7 +225,7 @@ async function main(argv) {
   const minutes = (Date.now() - started) / 60000;
   say(`${cells.reduce((sum, cell) => sum + cell.results.length, 0)} games in ${minutes.toFixed(1)} minutes.`);
   writeFileSync(out, JSON.stringify({ tool: 'test/bench/hr-bench.mjs', argv, startedAt: new Date(started).toISOString(), minutes, games, firstSeed, workers, bag, player,
-    cells: cells.map(cell => ({ heroes: cell.heroes, monsters: cell.monsters, summary: cell.summary, results: cell.results })) }, null, 1));
+    against, cells: cells.map(cell => ({ heroes: cell.heroes, monsters: cell.monsters, summary: cell.summary, paired: cell.paired, results: cell.results, other: cell.other })) }, null, 1));
   say('Raw results: ' + out);
   return 0;
 }

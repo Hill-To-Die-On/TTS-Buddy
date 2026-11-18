@@ -36,6 +36,7 @@ const suites = [
   ['test/horrified-rules.lua', 'Horrified rules tests passed'],
   ['test/horrified-tutorial.lua', 'Horrified tutorial tests passed'],
   ['test/horrified-agent.lua', 'Horrified agent tests passed', [horrifiedBundle]],
+  ['test/horrified-strategy.lua', 'Horrified strategy tests passed', ['tts/workshop/json.lua', 'tts/horrified/data.lua', ...JSON.parse(readFileSync('tts/strategy/files.json', 'utf8')), 'tts/horrified/strategy.lua']],
   ['test/ia-maps.lua', 'Imperial Assault Aftermath grid tests passed'],
   ['test/ia-profile.lua', 'Imperial Assault profile tests passed'],
   ['test/ia-tactics.lua', 'Imperial Assault tactics tests passed'],
