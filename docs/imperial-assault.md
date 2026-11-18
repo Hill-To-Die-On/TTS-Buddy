@@ -201,7 +201,7 @@ The other mod, the Scripted Skirmish Table, is two players only with no campaign
   - attacks can't target objects, so terminals stand on their squares as objects;
   - a mission's door lock stops the heroes too;
   - the state check refuses the Self-Destruct pause.
-- **The benchmark** (`test/bench/ia-bench.mjs`, outside `npm test`, 4 workers by default) plays Aftermath, the only mission with a grid so far. Buddy's Empire plays against the scripted Fenn, Gaarkhan and Diala.
+- **The benchmark** (`test/bench/ia-bench.mjs`, outside `npm test`, 4 workers by default) plays every mission with a grid (all 30 Core missions and the Tutorial; the figures below are from when Aftermath was the only one). Buddy's Empire plays against the scripted Fenn, Gaarkhan and Diala.
   - **The Empire won 48 of 60 games on fresh seeds (101 to 160): 80.0%, with a 95% interval of 68.2 to 88.2%.**
     - 12 games ended with every terminal destroyed. The other 48 ended at round 6 or with every hero wounded.
     - Games lasted 5.0 rounds on average. 1.2 terminals were left, 2.75 heroes were wounded and 2.3 Imperial figures were defeated.

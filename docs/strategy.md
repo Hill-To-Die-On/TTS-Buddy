@@ -46,6 +46,63 @@ What this says:
 
 The 30-mission run of 14 November (`test/ia-runner-missions.lua`) already found the pattern: the Rebels reach their win in 20 of 30 missions only with hints, and never in Target of Opportunity, The Source, Homecoming, Desperate Hour, Last Stand, Captured, Wanted or Temptation.
 
+### The baseline across every Core mission (strategy phase S0)
+Run on 17 November 2026 by `test/bench/ia-bench.mjs` on the code before ia-player's Target of Opportunity fix: Buddy's Empire against three scripted Rebels (Fenn, Gaarkhan and Diala), 8 games a mission on seeds 201 to 208 (the three missions that name a hero used a party that includes them: Gideon, Jyn, Mak), a cap of 1,000 choices a game (`--step-cap`; the first sweep with a 3,000 cap was too slow to finish). It covers all 30 Core missions and the Tutorial. Eight games are a coarse read: a 95% interval is wide (0 of 8 is 0 to 32%). Steps are the Rebel objective chain the mission script implies (events a fact sets off, then the Rebel endings), with a hand-written chain for Target of Opportunity. The person-and-Buddy sweep is left for S4. Raw results are not kept in Git.
+
+| Mission | Rebels won (95%) | Rounds | Kills, wounds | Stalls | Rebel steps reached (games of 8, mean first round) |
+|---|---|---|---|---|---|
+| a-new-threat | 2 of 8 (7 to 59%) | 6.6 | 1.9, 2.6 | 0 | defence-protocols 8 @1.1; revelation-red 6 @3.2; revelation-blue 5 @4.4; revelation-green 7 @4.9; investigated 2 @6.5 |
+| a-simple-task | 0 of 8 (0 to 32%) | 6.8 | 1.5, 3.0 | 0 | lightly-guarded 8 @1.1; too-quiet 8 @2.0; sound-the-alarms 8 @2.8; open-from-terminal-hangar 2 @3.0; open-from-terminal-north-east 8 @1.1; open-from-terminal-pool 8 @2.0; formula-stolen 0 |
+| aftermath | 6 of 8 (41 to 93%) | 5.0 | 2.5, 1.8 | 0 | fortified 8 @2.4; terminals-destroyed 6 @5.2 |
+| breaking-point | 8 of 8 (68 to 100%) | 5.0 | 0.3, 1.0 | 0 | held-out 8 @5.0 |
+| brushfire | 2 of 8 (7 to 59%) | 5.0 | 1.5, 2.0 | 0 | disarm 8 @1.0; retrieve 8 @1.8; drop 2 @3.5; plant 7 @3.7; small-victory 0; last-stand 8 @4.0; all-disarmed 2 @5.0 |
+| captured | 0 of 8 (0 to 32%) | 17.9 | 0.3, 0.3 | 8 | items-recovered 8 @2.0; escape 8 @2.0; red-passages 8 @3.0; yellow-passages 0; doors-open 0; departed 0 |
+| chain-of-command | 0 of 8 (0 to 32%) | 4.8 | 0.6, 3.0 | 0 | terminal-used 0; invulnerable 0; weiss-defeated 0 |
+| desperate-hour | 0 of 8 (0 to 32%) | 6.1 | 1.4, 2.8 | 0 | respite 0; bitter-end 0; weiss-defeated-twice 0 |
+| drawn-in | 0 of 8 (0 to 32%) | 11.5 | 1.6, 2.6 | 2 | station-down 8 @3.4; arrival 8 @7.1; departed 0 |
+| fly-solo | 4 of 8 (22 to 78%) | 6.3 | 4.1, 2.1 | 0 | strange-patrons 8 @2.9; time-to-run 8 @2.9; han-escapes 4 @7.0 |
+| friends-of-old | 8 of 8 (68 to 100%) | 3.0 | 0.4, 0.6 | 0 | squad-red 6 @1.7; squad-blue 7 @2.0; squad-green 7 @1.9; squad-yellow 5 @1.2; revealed-under-fire 0; reunion 8 @3.0 |
+| generous-donations | 0 of 8 (0 to 32%) | 4.5 | 0.1, 3.0 | 0 | clear-the-area 8 @2.0; the-virus 8 @3.5; disable-terminal-pool 0; disable-terminal-west 0; disable-terminal-middle 0 |
+| high-moon | 2 of 8 (7 to 59%) | 12.5 | 7.9, 2.6 | 1 | gunfight 8 @1.0; szark-recovers 8 @1.0; szark-defeated 2 @19.0 |
+| homecoming | 0 of 8 (0 to 32%) | 4.8 | 2.9, 0.3 | 0 | open-doors 8 @3.0; luke-escapes 0 |
+| imperial-hospitality | 0 of 8 (0 to 32%) | 6.3 | 1.1, 2.0 | 0 | the-data 8 @3.0; captive-escapes 0 |
+| impounded | 0 of 8 (0 to 32%) | 5.0 | 1.0, 1.1 | 0 | clamps-released 2 @3.0; pilot-retrieved 8 @2.1; prep-for-takeoff 2 @3.5; pilot-departs 0 |
+| incoming | 4 of 8 (22 to 78%) | 5.9 | 0.4, 2.4 | 0 | bombardment 8 @1.0; schematics 8 @2.6; hidden-passage 7 @4.9; passage-opened 4 @5.8 |
+| indebted | 4 of 8 (22 to 78%) | 5.3 | 0.5, 1.8 | 0 | terminal-1-disabled 4 @4.3; terminal-2-disabled 7 @3.3; terminal-3-disabled 8 @1.0; ...; cannon-green-strain 4 @1.0; divert-power 8 @2.5; shortatha-rescued 4 @5.0 |
+| last-stand | 0 of 8 (0 to 32%) | 4.5 | 0.5, 3.0 | 0 | vader-defeated 0 |
+| loose-cannon | 1 of 8 (2 to 47%) | 7.0 | 7.0, 1.9 | 0 | press-the-advantage 0; facility-cleared 1 @7.0 |
+| luxury-cruise | 1 of 8 (2 to 47%) | 8.3 | 5.8, 2.9 | 0 | desperation 8 @2.0; secured-terminal-north 3 @6.0; secured-terminal-north-west 3 @6.0; secured-terminal-centre 7 @4.4; secured-terminal-east 8 @3.6; secured-terminal-south-west 8 @2.0; ship-secured 1 @8.0 |
+| means-of-production | 7 of 8 (53 to 98%) | 4.3 | 0.1, 0.6 | 0 | guarded 8 @1.3; red-hangar-north-door 0; yellow-hangar-north-door 0; ...; burn-core-door 0; burn-hangar-east-door 0; core-destroyed 7 @4.1 |
+| sorry-about-the-mess | 0 of 8 (0 to 32%) | 42.8 | 22.9, 0.8 | 8 | old-friends 0; gerrin-defeated 0 |
+| target-of-opportunity | 0 of 8 (0 to 32%) | 6.0 | 3.1, 0.4 | 0 | terminal-test 8 @3.0; cell-unlocked 8 @3.0; cell-opened 1 @6.0; saboteurs-joined 1 @6.0; archive-opened 0; core-destroyed 0 |
+| temptation | 0 of 8 (0 to 32%) | 4.8 | 4.6, 0.5 | 0 | faltered 4 @2.5; wounds 4 @3.5; hatred 0; vader-falls 0 |
+| the-source | 0 of 8 (0 to 32%) | 8.0 | 3.4, 0.6 | 0 | awaiting-departure 0; on-board 0; terminal-secured 0 |
+| the-spice-job | 2 of 8 (7 to 59%) | 4.9 | 1.6, 0.6 | 0 | defend-the-spice 8 @4.5; heroes-down 0; chewbacca-down 0; spice-claimed 2 @4.5 |
+| tutorial | 0 of 8 (0 to 32%) | 2.4 | 1.5, 0.9 | 0 | imperials-defeated 0 |
+| under-siege | 8 of 8 (68 to 100%) | 8.0 | 0.0, 0.0 | 0 | site-secured 2 @8.0; held-out 8 @8.0 |
+| vipers-den | 2 of 8 (7 to 59%) | 4.3 | 1.1, 2.9 | 0 | find-the-droid 8 @2.1; core-recovered 2 @4.0 |
+| wanted | 0 of 8 (0 to 32%) | 6.0 | 2.9, 1.5 | 0 | hunted-down 7 @4.0; exit-opened 5 @5.2; departed 0 |
+
+Stalls: captured seeds 201, 202, 203, 204, 205, 206, 207, 208 (round 18); drawn-in seeds 204, 205 (round 15); high-moon seeds 205 (round 27); sorry-about-the-mess seeds 201, 202, 203, 204, 205, 206, 207, 208 (round 43)
+
+What the sweep adds:
+- **Chains are lost at a step, not at the end.** Reached-but-not-finished is the common shape: Target of Opportunity's Cell never opens (terminal test passed in 8 of 8, Cell opened in 1), Homecoming and Wanted open their way and never get out, Desperate Hour, Chain of Command, Last Stand and The Source reach no step at all. Mission scripts with plain objectives (Breaking Point, Friends of Old, Means of Production, Aftermath) are won.
+- **Stalled games are a finding.** Captured (all 8 seeds, round 17 to 18), Sorry About the Mess (all 8, about round 43, with 22.9 kills a game), Drawn In (seeds 204 and 205) and High Moon (seed 205, round 27) reached the cap with no ending: the players keep moving and the mission has no clock the Rebels or the Empire can finish. The last choices are in the raw results; they are moves and rest actions, so it looks like play that never closes the mission, not a loop on one choice. The owners of the players and the runner should look at them.
+- **No refused answers** except Friends of Old (5 over 8 games).
+
+### Scenario runs: before and after ia-player's fix
+`node test/bench/ia-scenarios.mjs --run`, 20 seeds each, floor players on both sides. Before is this branch's code as first run; after is the same scenarios on the merge of `feature/workshop-attach` at 2e25b76, which holds ia-player's fix.
+
+| Scenario (bar) | Before | After (2e25b76) |
+|---|---|---|
+| Target of Opportunity, two Rebel Buddies (Jyn, Gaarkhan): Cell open by round 3 in 15 of 20 | fail, 0 of 20 | pass, 19 of 20 |
+| Same: data core destroyed in 8 of 20 | fail, 0 of 20 | fail, 0 of 20 |
+| A Simple Task, two Buddies: formula stolen in 14 of 20 (provisional) | pass, 15 of 20 | pass, 15 of 20 |
+| The Source, three Buddies: terminal secured in 8 of 20 (provisional) | fail, 0 of 20 | fail, 0 of 20 |
+| Under Siege: the Empire wins in 6 of 20 (provisional) | fail, 0 of 20 | fail, 0 of 20 |
+
+Target of Opportunity, before: the terminal test passed in 20 of 20 (round 2.5) and the Cell door was unlocked, then never opened, so the Saboteurs never joined and nothing later was reached; the Empire held 20 of 20. After: the test and unlock come in round 1.0, the Cell opens in 20 of 20 (round 2.3) and the Saboteurs join, but the Archive door is opened in 0 of 20, so the data core is never reached and the Empire still holds 20 of 20. That is the gap this design's plan has to close. A Simple Task's provisional bar already passes, so it guards against regressions rather than measuring a gain. The provisional bars are to be fixed from the first planned run and only raised.
+
 ### Target of Opportunity, traced
 A trace of every Rebel choice over seeds 1 to 6 with three scripted heroes (Fenn, Gaarkhan, Diala; the same player as the Rebel Buddy in script mode):
 
