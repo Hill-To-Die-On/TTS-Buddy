@@ -39,6 +39,8 @@
 -- IASituation.steer(intent, option, settings) -> the floor's term for one option under a seat's copy of an intent (S4;
 --   pure, so a Rebel seat scores its options from rv.team alone).
 -- Each side's IAEval work is done in a memo of its own ('plan-rebel', 'plan-imperial'); the caller's is put back.
+-- IASituation.adapter(side, settings, {memo=name}) names another memo: the opponent model (strategy S6, reads.lua)
+-- reads the other side's graph in its reader's own memo ('reads-rebel', 'reads-imperial'), never that side's planner's.
 IASituation = IASituation or {}
 local S = IASituation
 local T, E, V = IATactics, IAEval, IAView
@@ -81,7 +83,7 @@ local function other(side) if side=='rebel' then return 'imperial' end return 'r
 local deep = V.deepCopy
 
 -- IAEval's memo for each side's planner ---------------------------------------------------------------------------------
-local NAMES = {'imperial', 'rebel', 'other', 'roles', 'plan-rebel', 'plan-imperial'}
+local NAMES = {'imperial', 'rebel', 'other', 'roles', 'plan-rebel', 'plan-imperial', 'reads-rebel', 'reads-imperial'}
 local function currentMemo()
   local was, markers = {}, {}
   for i,who in ipairs(NAMES) do
@@ -1435,10 +1437,10 @@ end
 local PUBLIC_FACT ={kind=true, by=true, target=true, round=true, amount=true, damage=true, figure=true, group=true,
   side=true, at=true, to=true, from=true, result=true, card=true, door=true, token=true, strain=true}
 
-function S.adapter(side, settings)
+function S.adapter(side, settings, opts)
   assert(side=='rebel' or side=='imperial', 'a side')
   local set = settings or S.DEFAULTS
-  local memoName = 'plan-'..side
+  local memoName = (opts and opts.memo) or ('plan-'..side)
   local a = {side=side}
   local last = {view=nil, ctx=nil}
   local facts = {}

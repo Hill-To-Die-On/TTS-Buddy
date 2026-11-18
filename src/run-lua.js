@@ -23,6 +23,7 @@ writeFileSync(iaBundle, agentBundle(iaManifest.files.map(file => readFileSync(fi
 const suites = [
   ['test/rules.lua', 'Rule preview checks passed'],
   ['test/strategy-core.lua', 'Strategy core tests passed', JSON.parse(readFileSync('tts/strategy/files.json', 'utf8'))],
+  ['test/strategy-opponent.lua', 'Strategy opponent model tests passed', JSON.parse(readFileSync('tts/strategy/files.json', 'utf8'))],
   ['test/table.lua', 'Signal Run tutorial table tests passed'],
   ['test/presentation.lua', 'Physical marker presentation tests passed'],
   ['test/tutorial.lua', 'Flamme Rouge tutorial tests passed'],
@@ -52,6 +53,7 @@ const suites = [
   ['test/ia-roles.lua', 'Imperial Assault role profiles tests passed'],
   ['test/ia-situation.lua', 'Imperial Assault situation tests passed'],
   ['test/ia-rebel-plan.lua', 'Imperial Assault Rebel team plan tests passed'],
+  ['test/ia-reads.lua', 'Imperial Assault reads tests passed'],
   ['test/ia-mission-format.lua', 'Imperial Assault mission format tests passed'],
   ['test/ia-mission-hidden-endings.lua', 'Imperial Assault hidden ending tests passed'],
   ['test/ia-missions.lua', 'Imperial Assault mission tests passed'],

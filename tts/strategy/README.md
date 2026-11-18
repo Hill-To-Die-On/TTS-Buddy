@@ -8,8 +8,9 @@ Pure Lua 5.2 with no Tabletop Simulator calls, no game's files and no random num
 |---|---|
 | `core.lua` | `StrategyCore`: the adapter contract, situations, plan search, evaluation, re-planning, intents and explanation parts |
 | `explain.lua` | `StrategyExplain`: short British English lines from a plan's explanation parts |
+| `opponent.lua` | `StrategyOpponent`: the opponent model (phase S6), reads from public views and tendencies from memory, as bounded adjustments |
 
-Tests: `test/strategy-core.lua` (marker `Strategy core tests passed`, a few seconds), on toy games written in the test. It prints the planner's timing on a toy of 6 pieces and 8 objectives, the approximation of Imperial Assault's largest case.
+Tests: `test/strategy-core.lua` (marker `Strategy core tests passed`, a few seconds), on toy games written in the test. It prints the planner's timing on a toy of 6 pieces and 8 objectives, the approximation of Imperial Assault's largest case. `test/strategy-opponent.lua` (marker `Strategy opponent model tests passed`) checks the opponent model on a toy game.
 
 ## The adapter
 
@@ -55,3 +56,20 @@ A game supplies one table of calls, each optional (a missing call counts as empt
 ## Timing
 
 On 17 November 2026, in Fengari on Joel's PC, the toy of 6 pieces, 8 objectives (with needs and two enablers) and 12 templates planned in about 0.43 s (worst of three 0.47 s), and a re-check of an unchanged position took about 0.47 s, against the design's budget of 2 s. The adapter's `rate` is called once per piece, objective and starting point for each situation, so a costly rate (IA's `IAEval`) is paid 48 times plus the moves between steps, not per evaluation.
+
+## The opponent model (S6)
+
+`StrategyOpponent` (`opponent.lua`) is what one seat may read about the other side, for any game. Its full contract is the file's header. Built on 18 November 2026; nothing plans with it yet (S5 and S7 wire it in).
+
+- **Reads** of the current position. A game half (Imperial Assault's is `IAReads`, in `tts/imperial-assault/strategy/reads.lua`) turns a seat's view into its public part (`public`), keeps a small snapshot of it (`snapshot`; the last `keep` are in `model.history`), reads it (`read`) and gives the public facts the tendencies learn from (`facts`). A view the game can't read as public, because it holds a seat's secrets, is refused, and nothing is kept.
+- **Tendencies** come from the Node side (`src/tendencies.js`, kept by `src/learnings.js`) as a digest: `{schema=1, game, side, tendencies={name={lean, seen, bound}}}`. A model takes only the digest for its own seat's side and its own game, with names its game knows and plain numbers.
+- **Bounded.** `StrategyOpponent.adjust(model, name, estimate)` moves an estimate by at most `bound` times its size: the lean is held to -1 to 1, and the bound is the smaller of the digest's and the model's `bound` (0.2), never above `MAX_BOUND` (0.5). A tendency seen fewer than `minSeen` (5) times moves nothing. `StrategyOpponent.move` is the pure rule; `src/tendencies.js` has the same one (`moveEstimate`).
+- **For the evaluation:** `StrategyOpponent.weight(model, id)` is the reads' share for an objective the other side is going for, and `bias(model, id)` is a factor from 1 to 1 plus `bound` for the reading side's own objective that counters it.
+- **Each model is its own.** `StrategyOpponent.new` copies its settings, and a game half keeps its caches per model, so two seats' models share no table (separation test 7 in `test/ia-separation.lua`).
+
+| Setting | Default | What it is |
+|---|---|---|
+| `bound` | 0.2 | the most a tendency or a read may move an estimate, as a share of it (at most 0.5) |
+| `minSeen` | 5 | observations a tendency needs before it is used (whole) |
+| `keep` | 8 | public snapshots kept in the history (whole, at least 1) |
+| `facts` | 400 | public facts kept until the Node side takes them (whole) |

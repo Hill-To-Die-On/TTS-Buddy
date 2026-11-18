@@ -13,8 +13,9 @@ for _,f in ipairs({'missions/campaign.lua', 'missions/core-campaign.lua', 'campa
   'campaign/upgrades.lua', 'player/eval.lua', 'player/view.lua', 'player/imperial.lua', 'player/rebel.lua', 'runner/runner.lua', 'runner/rules.lua', 'runner/effects.lua', 'player/match.lua'}) do
   dofile('tts/imperial-assault/'..f)
 end
-for _,f in ipairs({'tts/strategy/core.lua', 'tts/strategy/explain.lua', 'tts/imperial-assault/strategy/roles.lua',
-  'tts/imperial-assault/strategy/situation.lua', 'tts/imperial-assault/strategy/rebel-plan.lua'}) do dofile(f) end
+for _,f in ipairs({'tts/strategy/core.lua', 'tts/strategy/explain.lua', 'tts/strategy/opponent.lua',
+  'tts/imperial-assault/strategy/roles.lua', 'tts/imperial-assault/strategy/situation.lua',
+  'tts/imperial-assault/strategy/rebel-plan.lua', 'tts/imperial-assault/strategy/reads.lua'}) do dofile(f) end
 local T, E, V, P, R, M = IATactics, IAEval, IAView, IAImperial, IARebel, IAMatch
 
 local function eq(a, b, what) if a~=b then error((what or 'value')..': expected '..tostring(b)..', got '..tostring(a), 2) end end
@@ -494,6 +495,121 @@ do -- 4 and 5: no table of either plan is reachable from the other side's view, 
   local inImperial = tablesOf(mi)
   for t in pairs(tablesOf(mr)) do yes(not inImperial[t], 'no table is in both planners\' memos') end
   for _,who in ipairs({'rebel', 'imperial'}) do yes(E.memoOf(who)~=mr and E.memoOf(who)~=mi, 'the planners\' memos are not the players\'') end
+end
+
+-- Opponent models (strategy S6, docs/strategy.md section 3, "Extending the separation tests" 6 and 7) -----------------
+-- Each seat's opponent model (StrategyOpponent, with IAReads for the game) is built from the public view alone:
+-- IAReads.publicView(m), or a Rebel seat's own view stripped to its public part. Test 7's other half, the memory files
+-- per side, is on the Node side: test/tendencies.test.js.
+local OM, RD = StrategyOpponent, IAReads
+local function modelText(model) return render({reads=model.reads, history=model.history, facts=model.facts}) end
+
+do -- 6a. a whole game with every secret of both sides trapped while both opponent models read
+  local m = planned(97)
+  local models = {imperial=RD.model('imperial'), rebel=RD.model('rebel')}
+  local reads = 0
+  for step=1,150 do
+    if m.over then break end
+    if step%3==1 then
+      local armed = arm(m)
+      local ok, err = pcall(trapped, m, {'rebel', 'imperial'}, {'plan-rebel', 'plan-imperial', 'rebel'}, {'rebel'}, function()
+        for _,side in ipairs({'imperial', 'rebel'}) do assert(RD.update(models[side], RD.publicView(m))) end
+      end)
+      disarm(m, armed)
+      yes(ok, tostring(err))
+      reads = reads+1
+    end
+    M.step(m)
+  end
+  yes(reads>=20, 'enough reads during play ('..reads..')')
+  yes(#models.imperial.history>0 and #models.rebel.history>0, 'both models kept their history')
+end
+
+do -- 6b. paired matches: hidden information of either side changes nothing in either opponent model
+  local A = IAMissions.aftermath
+  local m = planned(98)
+  local real = {imperial=RD.model('imperial'), rebel=RD.model('rebel')}
+  local other = {imperial=RD.model('imperial'), rebel=RD.model('rebel')}
+  local compared = 0
+  for step=1,120 do
+    if m.over then break end
+    if step%4==1 then
+      for _,side in ipairs({'imperial', 'rebel'}) do RD.update(real[side], RD.publicView(m)) end
+      -- the other world: other unrevealed events, reserves, hand, agenda, settings and plans of both sides
+      local saved = {events=A.events, reserved=A.setup.reserved, reserve=m.reserve, isecret=m.secret.imperial,
+        rsecret=m.secret.rebel, settings=m.settings, iplan=m.plans.imperial, rplan=m.plans.rebel}
+      local events = {}
+      for i,e in ipairs(A.events) do
+        if m.tracker.fired[e.id] then events[i] = e
+        else events[i] = {id=e.id, text='Something else entirely.', when={on='endOfRound', round=2},
+          effects={{kind='deploy', group='atst', to={point='red'}}}} end
+      end
+      A.events, A.setup.reserved, m.reserve = events, {'atst', 'royalGuard', 'nexu'}, {'atst', 'royalGuard', 'nexu'}
+      m.secret.imperial, m.secret.rebel = {agendaHand={'aCard'}, classCards={'somethingNasty'}}, {plan='go round the back'}
+      m.settings = P.settings({guard=99, damage=1})
+      m.plans.imperial = {side='imperial', plan={id='other', tasks={}, assign={}, steps={}}, times={}}
+      m.plans.rebel = {side='rebel', plan={id='rush:somewhere', tasks={}, assign={}, steps={}}, times={}}
+      for _,side in ipairs({'imperial', 'rebel'}) do RD.update(other[side], RD.publicView(m)) end
+      A.events, A.setup.reserved, m.reserve, m.secret.imperial, m.secret.rebel, m.settings, m.plans.imperial, m.plans.rebel =
+        saved.events, saved.reserved, saved.reserve, saved.isecret, saved.rsecret, saved.settings, saved.iplan, saved.rplan
+      for _,side in ipairs({'imperial', 'rebel'}) do
+        eq(modelText(other[side]), modelText(real[side]), 'step '..step..': the '..side..' opponent model whatever is hidden')
+      end
+      compared = compared+1
+    end
+    M.step(m)
+  end
+  yes(compared>=15, 'enough steps compared ('..compared..')')
+  -- and a Rebel seat's own view, team plan and secret included, gives the model the public view gives
+  local seat, pub = RD.model('rebel'), RD.model('rebel')
+  RD.update(seat, M.rebelView(m, m.rebels[2], M.legal(m)))
+  RD.update(pub, RD.publicView(m))
+  eq(modelText(seat), modelText(pub), 'a seat\'s own secrets and plan stay out of its opponent model')
+  -- an Imperial view, which holds the games master's secrets, is refused outright
+  eq((RD.update(RD.model('imperial'), IAView.of(m, 'imperial'))), nil, 'an Imperial view is not read')
+  eq((RD.update(RD.model('imperial'), IASituation.imperialView(m))), nil, 'nor the Imperial planner\'s view')
+end
+
+do -- 6c. The Spice Job: which figure holds the keycard changes neither side's opponent model
+  local function spiceMatch(swap)
+    local m = team(IAMissions['the-spice-job'], 5)
+    if swap then
+      local holderOf = {}
+      for _,id in ipairs(m.s.order) do for tid in pairs(m.s.figures[id].carrying or {}) do holderOf[tid] = id end end
+      local a, b = m.s.figures[holderOf.keycard], m.s.figures[holderOf['decoy-1']]
+      a.carrying.keycard, b.carrying['decoy-1'] = nil, nil
+      a.carrying['decoy-1'], b.carrying.keycard = true, true
+    end
+    return m
+  end
+  local m1, m2 = spiceMatch(false), spiceMatch(true)
+  for _,side in ipairs({'imperial', 'rebel'}) do
+    local a, b = RD.model(side), RD.model(side)
+    RD.update(a, RD.publicView(m1)); RD.update(b, RD.publicView(m2))
+    eq(modelText(a), modelText(b), 'the '..side..' model, whichever figure holds the keycard')
+    for _,tid in ipairs({'keycard', 'decoy-1', 'decoy-2'}) do
+      yes(not modelText(a):find(tid, 1, true), 'the token id '..tid..' is in the '..side..' opponent model')
+    end
+  end
+end
+
+do -- 7 (the Lua half). A seat takes only its own side's tendencies; the two sides' models share no table
+  local m = planned(99)
+  local ri, rr = RD.model('imperial'), RD.model('rebel')
+  local function digest(side) return {schema=1, game='imperial-assault', side=side, tendencies={objective={lean=1, seen=9, bound=0.2}}} end
+  yes(not OM.tendencies(rr, digest('imperial')), 'a Rebel seat cannot load the Empire\'s tendencies')
+  yes(not OM.tendencies(ri, digest('rebel')), 'nor the Empire the Rebels\'')
+  yes(OM.tendencies(rr, digest('rebel')) and OM.tendencies(ri, digest('imperial')), 'each loads its own')
+  for _=1,30 do M.step(m) end
+  RD.update(ri, RD.publicView(m)); RD.update(rr, RD.publicView(m))
+  local shared = sharedOK(m.s)
+  local inImperial = tablesOf(ri, nil, shared)
+  for t in pairs(tablesOf(rr, nil, shared)) do yes(not inImperial[t], 'the two sides\' opponent models share a table') end
+  local mr, mi = E.memoOf('reads-rebel'), E.memoOf('reads-imperial')
+  yes(mr and mi and mr~=mi, 'each reader has its own IAEval memo')
+  for _,who in ipairs({'rebel', 'imperial', 'plan-rebel', 'plan-imperial'}) do
+    yes(E.memoOf(who)~=mr and E.memoOf(who)~=mi, 'the readers\' memos are not the players\' or the planners\'')
+  end
 end
 
 do -- IAEval.current names the memo in use, so a caller can put it back

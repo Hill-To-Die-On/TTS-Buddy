@@ -1,9 +1,13 @@
 // What Buddy learns about a game and keeps in its memory (docs/game-memory.md): tuned settings for Flamme Rouge's
 // rules-based play and Horrified's, and benchmark results that say which models have been tested on the game. Each is a learned
-// part at trust level tested, with the evidence in its basis.
+// part at trust level tested, with the evidence in its basis. Also the tendencies each side's seats learned about a play
+// group (strategy S6), kept and cleared per play group.
+import { join } from 'node:path';
 import { checkFlammeRougeSettings, defaultFlammeRougeSettings, describeFlammeRougeSettings } from './flamme-rouge.js';
 import { dayText } from './game-memory.js';
 import { checkHorrifiedSettings, defaultHorrifiedSettings, describeHorrifiedSettings, monsterNames } from './horrified.js';
+import { isPlayGroup } from './ia-campaign.js';
+import { checkTendencies, emptyTendencies, learnGame, tendencyDigest, tendencyGames, tendencySettings } from './tendencies.js';
 
 // Wilson score interval for a win rate.
 export function wilson(wins, n, z = 1.96) {
@@ -229,4 +233,82 @@ export function saveLearnedItems(memory, learned) {
   let basis = `The numbers on ${names.length} Item ${names.length === 1 ? 'token' : 'tokens'}, as ${tested ? 'people at the table read them' : 'the table was told them, not all checked by a person'}: ${listedItems}.`;
   if (basis.length > 400) basis = basis.slice(0, 396).replace(/[ ,]*[^ ,]*$/, '') + '...';
   return memory.save({ id: 'items', kind: 'items', title: 'Item numbers', trust: tested ? 'tested' : 'drafted', basis, data: { schema: 1, game: memory.index.game, items } });
+}
+
+// Tendencies per play group (docs/strategy.md section 5, strategy S6): what each side's Buddy seats learned about how
+// a play group plays, from public facts only (src/tendencies.js). One learned part per side, `tendencies-<side>`,
+// holds every play group's state for that side. A seat's store is bound to one side's file and one play group: it has
+// no call that names a side, so a Rebel seat can't open the Empire's tendencies, and the reverse. A person clears one
+// group's learnings (both sides) with forgetGroupLearnings; resetting the game's learnings clears them all.
+const tendencyPartOf = side => `tendencies-${side}`;
+const tendencyBasis = side => `How each play group plays, as Buddy's ${side} seats saw it, counted from public moves only. ` +
+  `A tendency is used once it has ${tendencySettings.minSeen} observations, and moves an estimate by at most ${Math.round(100 * tendencySettings.bound)}%.`;
+
+function tendencyFile(memory, side) {
+  const data = memory.read(tendencyPartOf(side));
+  if (data?.schema !== 1 || data.game !== memory.index.game || data.side !== side || !data.groups || typeof data.groups !== 'object' || Array.isArray(data.groups)) return null;
+  return data;
+}
+
+function saveTendencyFile(memory, side, groups) {
+  const id = tendencyPartOf(side);
+  if (!Object.keys(groups).length) return memory.forgetPart(id);
+  return memory.save({ id, kind: 'tendencies', title: `Tendencies seen by the ${side} side`, trust: 'drafted', basis: tendencyBasis(side),
+    data: { schema: 1, game: memory.index.game, side, groups } });
+}
+
+export function tendencyStore(memory, { group, side }) {
+  const game = memory?.index?.game;
+  const def = tendencyGames[game];
+  if (!def) throw Error('Buddy keeps no tendencies for this game');
+  if (!def.sides.includes(side)) throw Error(`Not a side of this game: ${side}`);
+  if (!isPlayGroup(group)) throw Error('Not a play group name Buddy can keep learnings for');
+  const part = tendencyPartOf(side);
+  const load = () => checkTendencies(tendencyFile(memory, side)?.groups?.[group], game, side) ?? emptyTendencies(game, side);
+  const save = state => {
+    const groups = { ...(tendencyFile(memory, side)?.groups ?? {}) };
+    groups[group] = state;
+    saveTendencyFile(memory, side, groups);
+    return state;
+  };
+  return Object.freeze({
+    game, side, group, part, file: join(memory.folder, `${part}.json`),
+    load,
+    // What the table's opponent model for this side takes (StrategyOpponent.tendencies).
+    digest: () => tendencyDigest(load()),
+    // One game's public facts learned and kept: {facts}. A record naming another side is refused.
+    learn: record => {
+      if (record?.side !== undefined && record.side !== side) throw Error('A seat learns only into its own side\'s tendencies');
+      return save(learnGame(load(), { game, side, facts: record?.facts ?? [] }));
+    },
+    clear: () => {
+      const groups = { ...(tendencyFile(memory, side)?.groups ?? {}) };
+      if (!(group in groups)) return false;
+      delete groups[group];
+      saveTendencyFile(memory, side, groups);
+      return true;
+    },
+  });
+}
+
+// Clears one play group's learnings, every side's. Returns the sides that had any.
+export function forgetGroupLearnings(memory, group) {
+  const def = tendencyGames[memory?.index?.game];
+  if (!def) return [];
+  return def.sides.filter(side => tendencyStore(memory, { group, side }).clear());
+}
+
+// Every play group's learnings, for the settings page and the memory command: [{group, side, games, tendencies}].
+export function groupLearnings(memory) {
+  const def = tendencyGames[memory?.index?.game];
+  if (!def) return [];
+  const out = [];
+  for (const side of def.sides) {
+    for (const group of Object.keys(tendencyFile(memory, side)?.groups ?? {})) {
+      if (!isPlayGroup(group)) continue;
+      const state = tendencyStore(memory, { group, side }).load();
+      out.push({ group, side, games: state.games, tendencies: tendencyDigest(state).tendencies });
+    }
+  }
+  return out.sort((a, b) => a.group.localeCompare(b.group) || a.side.localeCompare(b.side));
 }
