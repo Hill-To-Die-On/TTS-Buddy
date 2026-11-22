@@ -14,7 +14,8 @@ for _,f in ipairs({'missions/campaign.lua', 'missions/core-campaign.lua', 'campa
   dofile('tts/imperial-assault/'..f)
 end
 for _,f in ipairs({'tts/strategy/core.lua', 'tts/strategy/explain.lua', 'tts/imperial-assault/strategy/roles.lua',
-  'tts/imperial-assault/strategy/situation.lua', 'tts/imperial-assault/strategy/rebel-plan.lua'}) do dofile(f) end
+  'tts/imperial-assault/strategy/situation.lua', 'tts/imperial-assault/strategy/rebel-plan.lua',
+  'tts/imperial-assault/strategy/imperial-plan.lua'}) do dofile(f) end
 local T, E, V, P, R, M = IATactics, IAEval, IAView, IAImperial, IARebel, IAMatch
 
 local function eq(a, b, what) if a~=b then error((what or 'value')..': expected '..tostring(b)..', got '..tostring(a), 2) end end
@@ -414,7 +415,7 @@ do -- 3. paired plans: hidden information of one side changes nothing in the oth
     return render(team)..'#'..choice
   end
   local function imperialSide()
-    local p = RP.planner('imperial')
+    local p = IAImperialPlan.new()
     RP.update(p, M.planView(m, 'imperial'))
     local view = IAView.of(m, 'imperial'); view.legal = M.legal(m)
     local c = P.choose(m.s, m.tracker, view, m.settings)
@@ -494,6 +495,114 @@ do -- 4 and 5: no table of either plan is reachable from the other side's view, 
   local inImperial = tablesOf(mi)
   for t in pairs(tablesOf(mr)) do yes(not inImperial[t], 'no table is in both planners\' memos') end
   for _,who in ipairs({'rebel', 'imperial'}) do yes(E.memoOf(who)~=mr and E.memoOf(who)~=mi, 'the planners\' memos are not the players\'') end
+end
+
+-- The Imperial plan steers the Empire (strategy S5) ------------------------------------------------------------------
+-- Now that the Imperial plan changes what the Empire does, it is checked again on both sides: it never reaches a Rebel
+-- seat's view or rv.team, and the Imperial planner reads only IASituation.imperialView. Each check is also run on a
+-- deliberate leak, to show it would catch one.
+local IPLAN = IAImperialPlan
+local MARK = 'S5-IMPERIAL-PLAN-MARKER'
+local function bothPlanned(seed)
+  return M.new{mission=IAMissions.aftermath, heroes={'diala', 'fenn'}, seed=seed, plan=true, imperialPlan=true,
+    rebels={{id='diala-seat', kind='buddy', heroes={'diala'}}, {id='fenn-seat', kind='buddy', heroes={'fenn'}}}}
+end
+-- Why a Rebel seat's view leaks the Imperial plan, or nil: the marker planted in it, or one of its tables.
+local function rebelLeak(m)
+  local shared = sharedOK(m.s)
+  local planTables = tablesOf(m.plans.imperial, nil, shared)
+  for t in pairs(tablesOf(IAView.of(m, 'imperial').hidden.plan, nil, shared)) do planTables[t] = true end
+  for _,ctrl in ipairs(m.rebels) do
+    local rv = M.rebelView(m, ctrl, M.legal(m))
+    if render(rv):find(MARK, 1, true) then return 'the marker is in '..ctrl.id..'\'s view' end
+    if render(rv.team or {}):find(MARK, 1, true) then return 'the marker is in '..ctrl.id..'\'s rv.team' end
+    for t in pairs(tablesOf(rv, nil, shared)) do if planTables[t] then return 'an Imperial plan table in '..ctrl.id..'\'s view' end end
+  end
+  return nil
+end
+
+do -- the Rebel views and rv.team never carry the Imperial plan, during play with both sides planning
+  local m = bothPlanned(97)
+  local p = m.plans.imperial
+  -- plant the marker in every Imperial plan as it is made: its name, its explanation and its copy's focus reason
+  local baseUpdate = RP.update
+  RP.update = function(planner, view)
+    local plan, changed = baseUpdate(planner, view)
+    if planner==p and planner.plan then
+      planner.plan.name = MARK..' '..tostring(planner.plan.name)
+      planner.plan.why = planner.plan.why or {}
+      planner.plan.why.marker = MARK
+      if planner.obj and planner.obj['hunt:runner'] then planner.obj['hunt:runner'].runnerWhy = MARK end
+    end
+    return plan, changed
+  end
+  local checks, seenMark = 0, false
+  local ok, err = pcall(function()
+    for step=1,300 do
+      if m.over then break end
+      M.step(m)
+      if step%25==0 and p.plan then
+        local iv = IAView.of(m, 'imperial')
+        if render(iv.hidden.plan):find(MARK, 1, true) then seenMark = true end
+        local why = rebelLeak(m)
+        if why then error(why, 0) end
+        checks = checks+1
+      end
+    end
+  end)
+  -- a deliberate leak: a Rebel view that carries the Imperial plan's copy is caught
+  local caught = nil
+  if ok then
+    local baseView = M.rebelView
+    M.rebelView = function(mm, ctrl, legal, extra)
+      local rv = baseView(mm, ctrl, legal, extra)
+      rv.team = rv.team or {}
+      rv.team.leak = IAView.of(mm, 'imperial').hidden.plan
+      return rv
+    end
+    caught = rebelLeak(m)
+    M.rebelView = baseView
+  end
+  RP.update = baseUpdate
+  yes(ok, tostring(err))
+  yes(seenMark, 'the marker reached the Imperial view, where it belongs')
+  yes(checks>=3, 'checked during play ('..checks..')')
+  yes(caught, 'a deliberate leak into rv.team is caught')
+  yes(#p.times>0, 'the Empire planned')
+end
+
+do -- the Imperial planner reads only IASituation.imperialView
+  local m = bothPlanned(98)
+  for _=1,60 do if m.over then break end M.step(m) end
+  local shared = sharedOK(m.s)
+  local iv = M.planView(m, 'imperial')
+  -- nothing in its view is a table of the live state, the tracker, the Rebel plan or the Rebels' secret
+  local live = tablesOf({m.s, m.tracker, m.plans.rebel, m.secret.rebel}, nil, shared)
+  for t in pairs(tablesOf(iv, nil, shared)) do yes(not live[t], 'a live table reached the Imperial planner\'s view') end
+  -- and with the whole match trapped, the planner plans from that view alone
+  local FIELDS = {'s', 'tracker', 'plans', 'secret', 'reserve', 'hand', 'objects', 'done', 'doneBy', 'revealed', 'hidden',
+    'mission', 'activePoints', 'grid'}
+  local function trapMatch()
+    local saved = {}
+    for _,k in ipairs(FIELDS) do saved[k] = m[k]; m[k] = trap('the match\'s '..k) end
+    return saved
+  end
+  local function untrap(saved) for _,k in ipairs(FIELDS) do m[k] = saved[k] end end
+  local saved = trapMatch()
+  local ok, err = pcall(function()
+    local p = IPLAN.new()
+    RP.update(p, iv)
+    return IPLAN.team(p)
+  end)
+  untrap(saved)
+  yes(ok, tostring(err))
+  -- a deliberate leak is caught: a view carrying the live state reads the trapped match
+  local leaky = M.planView(m, 'imperial')
+  saved = trapMatch()
+  leaky.state = m.s
+  local ok2 = pcall(function() RP.update(IPLAN.new(), leaky) end)
+  untrap(saved)
+  yes(not ok2, 'a planner handed the live state is caught')
 end
 
 do -- IAEval.current names the memo in use, so a caller can put it back

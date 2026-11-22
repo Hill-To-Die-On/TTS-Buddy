@@ -2,7 +2,7 @@
 
 Written 17 November 2026 for [the strategy design](../../../docs/strategy.md). Pure Lua 5.2 with no Tabletop Simulator calls, tested offline in Fengari through `src/run-lua.js`. This folder holds the Imperial Assault side of the strategy layer; the game-agnostic core is `tts/strategy/`.
 
-Load order (`files.json`): `strategy/roles.lua`, `strategy/situation.lua`, then `strategy/rebel-plan.lua`, after the tactics (`dice`, `units`, `map`, `sight`, `rules`), `player/eval.lua`, `player/view.lua` and the shared core (`tts/strategy/files.json`).
+Load order (`files.json`): `strategy/roles.lua`, `strategy/situation.lua`, `strategy/rebel-plan.lua`, then `strategy/imperial-plan.lua`, after the tactics (`dice`, `units`, `map`, `sight`, `rules`), `player/eval.lua`, `player/view.lua` and the shared core (`tts/strategy/files.json`).
 
 ## Files
 
@@ -11,8 +11,9 @@ Load order (`files.json`): `strategy/roles.lua`, `strategy/situation.lua`, then 
 | `roles.lua` | `IARoles`: role profiles derived from the rules data (phase S2, design section 2). |
 | `situation.lua` | `IASituation`: the IA adapter for `StrategyCore`, the situation and objective graph each side reads from its own view (phase S3, design sections 1.2 and 4), and the floor's intent term `IASituation.steer` (S4). |
 | `rebel-plan.lua` | `IARebelPlan`: one planner per side, fed only that side's view, and the team copy each Rebel seat gets (phase S4, design section 3). |
+| `imperial-plan.lua` | `IAImperialPlan`: the Empire's planner, its templates (the clock, the race against the Rebels, the runner hunted) and the plan copy `IAImperial` steers by (phase S5). |
 
-Tests: `test/ia-roles.lua`, `test/ia-situation.lua`, `test/ia-rebel-plan.lua`; the separation tests for plans are in `test/ia-separation.lua`.
+Tests: `test/ia-roles.lua`, `test/ia-situation.lua`, `test/ia-rebel-plan.lua`, `test/ia-imperial-plan.lua` (run from `test/ia-rebel-plan.lua`); the separation tests for plans are in `test/ia-separation.lua`.
 
 ## Role profiles
 
@@ -63,3 +64,17 @@ Where the public rules don't say how a step is reached, the graph guesses and ma
 - **The team copy** (`IARebelPlan.team`): plain data for a seat. Each intent carries its objective's `kind`, `object` (the door, terminal, token or object id), `place` (its squares) and `figures` (for a hunt, or a secret token's possible holders), so the floor can score options without the planner's state.
 - **Steering** (`IASituation.steer(intent, option, settings)`), in the floor's own points times the intent's weight: `steerMove` 3 for each walking space nearer a working intent's place (less the reach the work needs: none for a door, whose squares are the ones beside it; 1 for a token; 4 for a ranged attack), `steerWork` 30 for the interaction that works the objective, `steerAttack` 20 for each point of damage expected on its target, and for a screen `steerScreen` 2 for each space beyond 2 from the piece it screens and `steerGuard` 4 for attacking a figure that threatens it. Reserve and unknown tasks get 0, so a missing or stale plan plays as today.
 - **Situation fixes made for it:** a rule naming tokens the view doesn't show stands for every secret token (`hidden-N`), each holder as likely as the next, and a dropped one is a place to take it; a step never needs itself (A Simple Task's hangar terminal sits beside the door it opens); the hero carrying what an escape needs is the only one who can leave with it, and before anyone carries it a piece's way out is measured by the token and the team copy gives the exit no place to steer to (the core can't tell the piece that takes the token from one waiting at the exit; A Simple Task fell from 28 to 11 of 40 while Fenn was sent to wait there).
+
+## The Imperial plan (S5)
+
+`IAImperialPlan` (`imperial-plan.lua`) is the Empire's planner. Its full contract is the file's header. It is the same machine as the Rebels' (`IARebelPlan.update` and `IARebelPlan.team` over `StrategyCore`), on an adapter that wraps `IASituation.adapter('imperial')`, so it reads only `IASituation.imperialView(match)`. `IAMatch.new{imperialPlan=true}` turns it on; it is off by default.
+
+- **The clock** is a piece of its own, and the only one that works the hold, at a rate that runs it out at the round limit. Before S5 every Imperial group worked the hold at the clock's rate, so six idle groups held six times faster. Now what makes the hold surer is what slows the Rebels: guards on their next steps (`protectFactor` 1.25 each) and the runner hunted (`runnerFactor` 1.5).
+- **The race.** `IAImperialPlan.rebelFinish` runs the core on the Rebels' situation as the Empire sees it. That situation is kept as `ctx.rebel`, built from the Imperial view, planned with the Rebels' own weights, with its IAEval work in the Imperial planner's memo. The hold's deadline is when the Rebels would finish, so its chance is the Rebels' finish less the round limit. Every other Imperial step must be done by then too. Endings that are only a hold (Breaking Point, Under Siege) don't count: there the clock is the Rebels' threat.
+- **The runner** (`IAImperialPlan.runner`) is a Rebel figure carrying a mission token. Failing that, with nothing left to take, it is the figure nearest the way out. Failing that, it is the one with the fewest rounds to finish a step the Rebels can work now. It becomes `hunt:runner` (worth `runner`, 0.2 of an ending) and the plan copy's `focus`.
+- **Templates added:** `hunt:<goal>` for a hold or every-hero-wounded goal (the runner first, with the guards). The base ones stay: hold, screen, focus and the Empire's own endings.
+- **The Empire's own objectives,** read in `situation.lua`: a `control` rule's targets are stand jobs for the Empire (Under Siege's capture sites), so a counted ending counts them. A site the Empire has secured is done: `imperialView` lists them as `secured` (public facts), because by the rules each counts once.
+- **Core weights** (`IAImperialPlan.CORE`): `risk` 0.1, `stepTempo` 2, `partial` 0. With the Rebels' `partial` 3, a hold that ran out just after the round limit scored about three times one that ran out before it.
+- **The plan copy** (`IAImperialPlan.team`) is `IARebelPlan.team` less the clock's intent, plus `focus` (the runner) and `focusWhy`. A guard on the Rebels' way out is marked `block`. It reaches `view.hidden.plan`: `IAView.of` uses the planner's own `team`.
+- **Steering** (`player/imperial.lua`): each group's intent adds `IASituation.steer`'s terms to its position values, attacks and interactions. The position term is in the quick score too, so the squares nearest the plan's place get the close look. Two option fields are set only by the Imperial floor: `hold` (ending on a stand or block intent's very square, `steerHold` 12) and `chase` (each space nearer the figure a hunt names, `steerChase` 1). Every attack on the focus adds `IASituation.focus`'s term, `steerFocus` 8 a point of damage, whatever the attacker's task. With no plan in the view every term is 0.
+- **Measured** on 18 November 2026 (tables in [the strategy design, as built in S5](../../../docs/strategy.md)): no significant gain against the plan Rebels in Aftermath, A Simple Task and Target of Opportunity, so it stays off by default. Against three scripted heroes it reaches the Empire's own endings: Breaking Point 10 of 20 and Under Siege 18 of 20, where the floor Empire wins none. Planning takes 0.2 to 0.4 s a decision (median), 1.1 s at worst.
