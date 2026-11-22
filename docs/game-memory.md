@@ -111,6 +111,8 @@ Both ask you to type yes first and never touch a built-in pack.
 
 **Table interaction** (added 17 November 2026, [mod study](mod-study.md#what-was-built)). `start-buddy.cmd --study <Workshop ID>` keeps the mod scan and the model-written study as the learned part `table-<id>` (kind `table-interaction`), always drafted, in the game's folder, with the mod's Notebook text kept beside it (colour-private tabs for their colour only); a mod with no game of its own gets `games/workshop-<id>/`. `--study-show <id>` and `--study-forget <id>` view and remove it. A reset of learnings removes it with the other learned parts, and forgetting the game deletes it with the folder. The settings page shows it read-only.
 
+**Tendencies** (added 18 November 2026, [strategy S6](strategy.md#as-built-in-s6-18-november-2026)). What each side's Buddy seats learned about how a play group plays, counted from public moves only, is kept as one learned part per side: `tendencies-rebel` and `tendencies-imperial` (kind `tendencies`, drafted) in Imperial Assault's folder, each holding every play group's counts. A seat opens only its own side's file. `forgetGroupLearnings` in `src/learnings.js` clears one play group's, both sides; a reset of learnings removes them with the other learned parts. Nothing shows or clears them from the window or the settings page yet (S11).
+
 **Still to check live:** that the folder and index are created on a real first start and read back on the next, and that the tuned settings play sensibly on the real table.
 
 ## Done means (for the first steps)
