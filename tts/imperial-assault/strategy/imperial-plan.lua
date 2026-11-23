@@ -29,6 +29,15 @@
 -- IAImperialPlan.new(settings) -> the Imperial planner: {side='imperial', adapter=, set=, plan=, times=, made=}, brought
 --   up to date by IARebelPlan.update; IAImperialPlan.team(planner) -> its plan as IARebelPlan.team gives it, less the
 --   clock's own intent.
+-- Opponent reads (strategy S6, docs/strategy.md section 5): with an opponent model on the planner (planner.opponent,
+--   IAReads.forPlanner on the public view only; IAMatch.new{reads=true}), the reads move the Imperial situation by
+--   bounded factors, b = StrategyOpponent.bias(model, id), from 1 to 1 + bound (0.2 by default):
+--   guards       a guard on a Rebel step the reads say the Rebels are going for is worth b times more, and raises the
+--                hold by b times more (factor 1 + (protectFactor - 1) * b);
+--   the runner   when no Rebel figure carries a token and none is on its way out, the read runner (who leads on what
+--                the Rebels are going for) is the priority target, why 'read', worth b of what it leads on.
+--   IAImperialPlan.runner(ctx, model) takes the model for that. IAImperialPlan.adapter(settings, planner) reads the
+--   planner's model each time a situation is read. Without a model, everything is as above.
 IAImperialPlan = IAImperialPlan or {}
 local P = IAImperialPlan
 local T, E, S = IATactics, IAEval, IASituation
@@ -77,7 +86,16 @@ end
 local function rebelFigure(f) return f and f.alive and f.side=='rebel' and not E.isObject(f) end
 local function carries(f) for _ in pairs(f.carrying or {}) do return true end return false end
 
-function P.runner(ctx)
+-- The read runner, if the model has one that is a Rebel figure still on the board.
+local function readRunner(ctx, model)
+  local r = model and model.reads
+  local fid = r and r.runner
+  local f = fid and ctx and ctx.rebel and ctx.rebel.s.figures[fid]
+  if rebelFigure(f) then return fid end
+  return nil
+end
+
+function P.runner(ctx, model)
   local r = ctx and ctx.rebel
   if not r then return nil end
   local s = r.s
@@ -117,6 +135,9 @@ function P.runner(ctx)
       if who then return who, 'escape' end
     end
   end
+  -- (S6) the runner the board shows: who leads on what the Rebels are read as going for
+  local read = readRunner(ctx, model)
+  if read then return read, 'read' end
   -- 3. the fewest rounds to finish a step the Rebels can work now: travel and work, from the Rebel situation's rates
   local best, who = INF, nil
   for _,id in ipairs(ready) do
@@ -164,11 +185,25 @@ end
 local CLOCK = 'clock'
 
 -- What the Imperial plan adds to the Imperial situation, once per situation read.
-local function augment(ctx, set)
+local function augment(ctx, set, model)
   if ctx.s5 then return end
   ctx.s5 = true
   local mine = set.imperial
   local hold = ctx.obj.hold
+  if not (model and model.reads) then model = nil end
+  -- (S6) a guard on what the Rebels are read as going for: worth more, and raising the hold more
+  if model then
+    for _,o in ipairs(ctx.objectives) do
+      if o.kind=='protect' and o.of~=nil then
+        local b = StrategyOpponent.bias(model, o.of)
+        if b>1 then
+          o.value = (o.value or 0)*b
+          for _,en in ipairs(o.enables or {}) do en.factor = 1+((en.factor or 1)-1)*b end
+          o.read = b
+        end
+      end
+    end
+  end
   -- the clock: a piece of its own that alone works the hold, running it out at the round limit
   ctx.pieces[#ctx.pieces+1] = {id=CLOCK, name='the clock', acts=1, figures={}, clock=true, roles={}, hero=false}
   if hold then hold.limit = hold.deadline end
@@ -184,12 +219,14 @@ local function augment(ctx, set)
     elseif finish<INF and (not o.deadline or by<o.deadline) then o.deadline = by end
   end
   -- the Rebels' runner, hunted
-  local fid, why = P.runner(ctx)
+  local fid, why = P.runner(ctx, model)
   local f = fid and ctx.s.figures[fid]
   if f and f.alive then
+    local value = ctx.set.ending*mine.runner
+    if why=='read' then value = value*StrategyOpponent.bias(model, model.reads.top) end
     local o = {id='hunt:runner', kind='hunt', target=fid, name='the runner, '..tostring(f.unit and f.unit.name or fid),
       figures={fid}, place=T.squaresOf(f), runner=fid, runnerWhy=why, needs={}, progress=0,
-      value=ctx.set.ending*mine.runner, deadline=finish<INF and by or ctx.deadline}
+      value=value, deadline=finish<INF and by or ctx.deadline}
     ctx.obj[o.id] = o
     ctx.objectives[#ctx.objectives+1] = o
     S.gatedIn(ctx, o)
@@ -214,14 +251,14 @@ local function augment(ctx, set)
   end
 end
 
-function P.adapter(settings)
+function P.adapter(settings, planner)
   local set = settings or assert(P.settings())
   local base = S.adapter('imperial', set.situation)
   local a = {side='imperial'}
   for k,v in pairs(base) do a[k] = v end
   local function ctxOf(view)
     local ctx = base.read(view)
-    augment(ctx, set)
+    augment(ctx, set, planner and planner.opponent)
     return ctx
   end
   a.read = ctxOf
@@ -258,7 +295,7 @@ function P.adapter(settings)
   end
   a.templates = function(sit)
     local ctx = base.read(sit and sit.view)
-    augment(ctx, set)
+    augment(ctx, set, planner and planner.opponent)
     return ctx.templates
   end
   return a
@@ -266,7 +303,9 @@ end
 
 function P.new(settings)
   local set = settings or assert(P.settings())
-  return {side='imperial', adapter=P.adapter(set), set=set, plan=nil, times={}, made=0, team=P.team}
+  local p = {side='imperial', set=set, plan=nil, times={}, made=0, team=P.team}
+  p.adapter = P.adapter(set, p)
+  return p
 end
 
 function P.team(p)
