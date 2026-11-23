@@ -59,7 +59,7 @@ On 17 November 2026, in Fengari on Joel's PC, the toy of 6 pieces, 8 objectives 
 
 ## The opponent model (S6)
 
-`StrategyOpponent` (`opponent.lua`) is what one seat may read about the other side, for any game. Its full contract is the file's header. Built on 18 November 2026; nothing plans with it yet (S5 and S7 wire it in).
+`StrategyOpponent` (`opponent.lua`) is what one seat may read about the other side, for any game. Its full contract is the file's header. Built on 18 November 2026; since 23 November 2026 both Imperial Assault team plans can plan with it, offline and behind a setting (`IAMatch.new{reads=true}`, [the IA strategy README](../imperial-assault/strategy/README.md#planning-with-the-reads)); the live path is S7's.
 
 - **Reads** of the current position. A game half (Imperial Assault's is `IAReads`, in `tts/imperial-assault/strategy/reads.lua`) turns a seat's view into its public part (`public`), keeps a small snapshot of it (`snapshot`; the last `keep` are in `model.history`), reads it (`read`) and gives the public facts the tendencies learn from (`facts`). A view the game can't read as public, because it holds a seat's secrets, is refused, and nothing is kept.
 - **Tendencies** come from the Node side (`src/tendencies.js`, kept by `src/learnings.js`) as a digest: `{schema=1, game, side, tendencies={name={lean, seen, bound}}}`. A model takes only the digest for its own seat's side and its own game, with names its game knows and plain numbers.

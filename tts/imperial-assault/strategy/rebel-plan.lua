@@ -19,6 +19,15 @@
 --   round, expect={finish, chance}, intents={{piece, task, target, weight, because, kind, object, place, figures}},
 --   why}. object is the objective's target (a door, terminal, token or object id), place its squares, figures the
 --   figures a hunt names: what the floor needs to score an option against the intent without the planner's state.
+-- Opponent reads (strategy S6, docs/strategy.md section 5): a planner may keep an opponent model, planner.opponent
+--   (IAReads.forPlanner, fed only the public view; IAMatch.new{reads=true}). Without one, everything is as above. With
+--   one, the Rebel planner's rates move by bounded factors (StrategyOpponent's bound, 0.2 by default):
+--   a step the Empire is read as guarding ('protect:'..step in the reads' goingFor) is slower: rate over
+--     StrategyOpponent.bias(model, 'protect:'..id), so the plan leans to the steps and pieces the Empire isn't closing on;
+--   a hunt is faster by IARebelPlan.readFactor: 1 + bound times the share of its figures read low or alone.
+--   The Imperial planner's reads are imperial-plan.lua's. Either way the read's leading objective and runner join the
+--   re-plan signature, so a new read is a trigger.
+-- IARebelPlan.readFactor(model, objective) -> the factor a hunt's rate is multiplied by (1 for anything else, or no model).
 IARebelPlan = IARebelPlan or {}
 local P = IARebelPlan
 
@@ -49,9 +58,39 @@ function P.settings(t)
   return {core=c, situation=s}
 end
 
+-- The reads' factor on a hunt: the share of its figures the reads mark low or alone, times the bound.
+function P.readFactor(model, o)
+  local r = model and model.reads
+  if not r or type(o)~='table' or o.kind~='hunt' or type(o.figures)~='table' or #o.figures==0 then return 1 end
+  local n = 0
+  for _,fid in ipairs(o.figures) do
+    local f = r.figures and r.figures[fid]
+    if f and (f.low or f.isolated) then n = n+1 end
+  end
+  return 1+model.set.bound*n/#o.figures
+end
+
+-- The Rebel adapter with the reads' factors on its rates (none without a model).
+local function withReads(base, p)
+  local a = {}
+  for k,v in pairs(base) do a[k] = v end
+  a.rate = function(piece, o, sit, from)
+    local rate, travel, risk = base.rate(piece, o, sit, from)
+    local model = p.opponent
+    if model and model.reads and type(rate)=='number' and type(o)=='table' then
+      rate = rate*P.readFactor(model, o)/StrategyOpponent.bias(model, 'protect:'..tostring(o.id))
+    end
+    return rate, travel, risk
+  end
+  return a
+end
+
 function P.planner(side, settings)
   local set = settings or assert(P.settings())
-  return {side=side, adapter=IASituation.adapter(side, set.situation), set=set, plan=nil, times={}, made=0}
+  local p = {side=side, set=set, plan=nil, times={}, made=0}
+  p.adapter = IASituation.adapter(side, set.situation)
+  if side=='rebel' then p.adapter = withReads(p.adapter, p) end
+  return p
 end
 function P.new(settings) return P.planner('rebel', settings) end
 
@@ -108,6 +147,8 @@ local function clock() return os.clock and os.clock() or 0 end
 function P.update(p, view)
   local round = view.round or (view.state and view.state.round)
   local sig = signature(view)
+  local r = p.opponent and p.opponent.reads
+  if r then sig = sig..';reads:'..tostring(r.top)..','..tostring(r.runner) end
   if p.plan and p.sig==sig then return p.plan, false end
   local triggers = {}
   if p.plan then

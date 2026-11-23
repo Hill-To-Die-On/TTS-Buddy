@@ -721,6 +721,104 @@ do -- 7 (the Lua half). A seat takes only its own side's tendencies; the two sid
   end
 end
 
+-- Opponent models wired into the plans (strategy S6, IAMatch.new{reads=true}) ------------------------------------------
+-- With reads on, each planner keeps its own opponent model (IAReads.forPlanner, fed IAReads.publicView) and plans with
+-- it. Each model is built from the public view alone, with every secret of both sides trapped while it reads; nothing
+-- of one side's model reaches the other side's views, its planner's view or rv.team; and a deliberate leak is caught.
+local function readsMatch(seed)
+  return M.new{mission=IAMissions.aftermath, heroes={'diala', 'fenn'}, seed=seed, plan=true, imperialPlan=true, reads=true,
+    rebels={{id='diala-seat', kind='buddy', heroes={'diala'}}, {id='fenn-seat', kind='buddy', heroes={'fenn'}}}}
+end
+
+do -- 8a. each planner's model reads only the public view: both sides' secrets, plans and planner memos trapped
+  local m = readsMatch(89)
+  local basePub, baseFor = RD.publicView, RD.forPlanner
+  local reads = {rebel=0, imperial=0}
+  local function guarded(fn, ...)
+    local armed = arm(m)
+    local ok, a, b = pcall(trapped, m, {'rebel', 'imperial'}, {'plan-rebel', 'plan-imperial', 'rebel'}, {'rebel'}, fn, ...)
+    disarm(m, armed)
+    if not ok then error(a, 0) end
+    return a, b
+  end
+  RD.publicView = function(mm) return guarded(basePub, mm) end
+  RD.forPlanner = function(p, view) reads[p.side] = reads[p.side]+1 return guarded(baseFor, p, view) end
+  local ok, err = pcall(M.play, m, 3000)
+  RD.publicView, RD.forPlanner = basePub, baseFor
+  yes(ok, tostring(err))
+  yes(reads.rebel>=10 and reads.imperial>=10, 'both models read during play ('..reads.rebel..', '..reads.imperial..')')
+  yes(m.plans.rebel.opponent.reads and m.plans.imperial.opponent.reads, 'both planners planned with reads')
+  -- and a model handed a view with a secret in it is caught: the Imperial planner's view is refused
+  local p = IPLAN.new()
+  eq((RD.forPlanner(p, M.planView(m, 'imperial'))), nil, 'the Imperial planner\'s view is not read')
+end
+
+do -- 8b. nothing of one side's model reaches the other side's views or rv.team; a deliberate leak is caught
+  local m = readsMatch(87)
+  local IM, RM = 'S6-IMPERIAL-READS-MARKER', 'S6-REBEL-READS-MARKER'
+  local baseFor = RD.forPlanner
+  -- plant a marker in each model's reads as it is made, and in the names of what it reads the other side going for
+  RD.forPlanner = function(p, view)
+    local r, why = baseFor(p, view)
+    if r then
+      local mark = p.side=='imperial' and IM or RM
+      r.marker = mark
+      for _,g in ipairs(r.goingFor or {}) do g.name = mark..' '..tostring(g.name) end
+    end
+    return r, why
+  end
+  local function leakOf(mm)
+    local shared = sharedOK(mm.s)
+    local im = tablesOf(mm.plans.imperial.opponent, nil, shared)
+    local rm = tablesOf(mm.plans.rebel.opponent, nil, shared)
+    for t in pairs(rm) do if im[t] then return 'the two sides\' models share a table' end end
+    for _,ctrl in ipairs(mm.rebels) do
+      local rv = M.rebelView(mm, ctrl, M.legal(mm))
+      if render(rv):find(IM, 1, true) then return 'the Imperial model\'s marker is in '..ctrl.id..'\'s view' end
+      if render(rv.team or {}):find(IM, 1, true) then return 'the Imperial model\'s marker is in '..ctrl.id..'\'s rv.team' end
+      for t in pairs(tablesOf(rv, nil, shared)) do if im[t] then return 'an Imperial model table in '..ctrl.id..'\'s view' end end
+    end
+    for t in pairs(tablesOf({M.planView(mm, 'rebel'), RD.publicView(mm)}, nil, shared)) do
+      if im[t] then return 'an Imperial model table in the Rebel planner\'s or the public view' end
+    end
+    local iv = IAView.of(mm, 'imperial')
+    if render(iv):find(RM, 1, true) then return 'the Rebel model\'s marker is in the Imperial view' end
+    for t in pairs(tablesOf({iv, M.planView(mm, 'imperial'), RD.publicView(mm)}, nil, shared)) do
+      if rm[t] then return 'a Rebel model table in an Imperial view or the public view' end
+    end
+    return nil
+  end
+  local checks = 0
+  local ok, err = pcall(function()
+    for step=1,300 do
+      if m.over then break end
+      M.step(m)
+      if step%20==0 and m.plans.imperial.opponent and m.plans.rebel.opponent then
+        local why = leakOf(m)
+        if why then error(why, 0) end
+        checks = checks+1
+      end
+    end
+  end)
+  -- a deliberate leak: a Rebel seat's rv.team carrying the Imperial model's reads is caught
+  local caught = nil
+  if ok then
+    local baseView = M.rebelView
+    M.rebelView = function(mm, ctrl, legal, extra)
+      local rv = baseView(mm, ctrl, legal, extra)
+      rv.team = rv.team or {}
+      rv.team.leak = mm.plans.imperial.opponent.reads
+      return rv
+    end
+    caught = leakOf(m)
+    M.rebelView = baseView
+  end
+  RD.forPlanner = baseFor
+  yes(ok, tostring(err))
+  yes(checks>=3, 'checked during play ('..checks..')')
+  yes(caught, 'a deliberate leak into rv.team is caught')
+end
+
 do -- IAEval.current names the memo in use, so a caller can put it back
   E.use('rebel')
   eq(E.current(), 'rebel')

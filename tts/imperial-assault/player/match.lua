@@ -5,7 +5,7 @@
 --
 -- IAMatch.new{mission=, heroes={'fenn', ...}, activations=, seed=, random=, settings=, rebelSettings=, rebels=, ask=,
 --   accept=, check=, threatLevel=, heroCards={hero={card, ...}}, imperialCards={...}, attachments={[card]=unitId},
---   partyRewards=false, open={unit...}, plan=, planSettings=, imperialPlan=, imperialPlanSettings=}
+--   partyRewards=false, open={unit...}, plan=, planSettings=, imperialPlan=, imperialPlanSettings=, reads=}
 --   Sets the mission up through IARunner.new and answers the setup's decisions (open groups, optional deployment,
 --   where heroes start, Heroic's token). rebels, if given, splits the heroes between Rebel players: {{id=,
 --   kind='buddy'|'person'|'script', heroes={...}, choose=fn}, ...}. 'buddy' is the Rebel Buddy (IARebel, a teammate who
@@ -29,6 +29,12 @@
 -- IAMatch.planView(m, side) -> the view a side's planner reads: IAView.rebel of the side (no seat's own or partners,
 --   no legal list), or IASituation.imperialView(m).
 -- IAMatch.plan(m, side) -> brings that side's plan up to date (IARebelPlan.update), if it has a planner.
+-- Opponent reads (strategy S6, docs/strategy.md section 5): reads=true gives each planner an opponent model
+--   (IAReads.forPlanner, made for the planner's side on first use), fed IAReads.publicView(m), the public view every
+--   seat may know, just before each IARebelPlan.update; the plans then use the reads (rebel-plan.lua, imperial-plan.lua).
+--   reads='rebel' or 'imperial' gives the model to that side's planner only (the paired benchmark's one-side runs).
+--   Each read's seconds go to the planner's readTimes, and each planning decision's read and plan together to its
+--   decisionTimes. Off by default; needs reads.lua loaded.
 --
 -- The match is the runner itself (m.s, m.tracker, m.objects, m.activePoints, m.reserve, m.secret, m.hand()), with the
 -- players and statistics added, so the players' views read it as they read the live table.
@@ -46,6 +52,10 @@ function M.new(o)
   -- (hints=true, tests only: M.hints)
   m.settings, m.rebelSettings, m.askHook, m.check = o.settings, o.rebelSettings, o.ask, o.check
   m.accept = o.accept~=false
+  assert(o.reads==nil or o.reads==true or o.reads==false or o.reads=='rebel' or o.reads=='imperial',
+    'reads is true, false, \'rebel\' or \'imperial\'')
+  m.reads = o.reads or false
+  assert(not m.reads or (IAReads and IAReads.forPlanner), 'reads needs tts/imperial-assault/strategy/reads.lua')
   m.useHints = o.hints
   m.questions = {}
   local st = m.stats
@@ -112,8 +122,21 @@ function M.plan(m, side)
   local p = m.plans and m.plans[side]
   if not p then return nil end
   local n = #p.times
+  local read = 0
+  if m.reads==true or m.reads==side then
+    -- the opponent model reads the public view only, before the plan is brought up to date
+    local t0 = clock()
+    IAReads.forPlanner(p, IAReads.publicView(m))
+    read = clock()-t0
+    p.readTimes = p.readTimes or {}
+    p.readTimes[#p.readTimes+1] = read
+  end
   local plan = IARebelPlan.update(p, M.planView(m, side))
-  if side=='rebel' and #p.times>n then m.planTimes[#m.planTimes+1] = p.times[#p.times] end
+  if #p.times>n then
+    if side=='rebel' then m.planTimes[#m.planTimes+1] = p.times[#p.times] end
+    p.decisionTimes = p.decisionTimes or {}
+    p.decisionTimes[#p.decisionTimes+1] = read+p.times[#p.times]
+  end
   return plan
 end
 
